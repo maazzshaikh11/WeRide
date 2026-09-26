@@ -11,6 +11,7 @@ import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
 import com.facebook.react.flipper.ReactNativeFlipper
 import com.facebook.soloader.SoLoader
+import org.slf4j.LoggerFactory
 
 class MainApplication : Application(), ReactApplication {
 
@@ -35,6 +36,11 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // Background-geolocation (TransistorSoft TSLog) casts slf4j loggers to
+    // logback's Logger on a background thread during startup. Bind slf4j here
+    // on the main thread first: lazy binding races that cast and crashes with
+    // ClassCastException (SubstituteLogger). See app/build.gradle logging deps.
+    LoggerFactory.getLogger(MainApplication::class.java)
     SoLoader.init(this, false)
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
       // If you opted-in for the New Architecture, we load the native entry point for this app.

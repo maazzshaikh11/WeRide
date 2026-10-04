@@ -25,6 +25,7 @@ import { EmberIconButton } from '../../components/ember/EmberTopbar';
 import { EmberAvatar } from '../../components/ember/EmberAvatar';
 import InviteSheet from './sheets/InviteSheet';
 import RideItSheet, { RideMode } from './sheets/RideItSheet';
+import { useUnits, formatKm } from '../../utils/units';
 
 function speedKmh(mps: number): string {
   return `${Math.round(mps * 3.6)} KM/H`;
@@ -39,6 +40,7 @@ export default function GroupDetailScreen({ navigation, route }: any) {
   const riders = useRidersStore((s) => s.riders);
   const routeData = useRouteStore((s) => s.route);
   const push = useToastStore((s) => s.push);
+  const units = useUnits();
 
   const [group, setGroup] = useState<Group | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -110,8 +112,7 @@ export default function GroupDetailScreen({ navigation, route }: any) {
         <View style={styles.statRow}>
           <View style={styles.stat}>
             <Text style={styles.statValue}>
-              {routeData ? routeData.distance_km.toFixed(0) : '—'}
-              <Text style={styles.statUnit}> km</Text>
+              {routeData ? formatKm(routeData.distance_km, units) : '—'}
             </Text>
             <Text style={styles.statLabel}>ROUTE</Text>
           </View>

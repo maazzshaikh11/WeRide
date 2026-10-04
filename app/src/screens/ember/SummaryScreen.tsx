@@ -13,6 +13,7 @@ import { useToastStore } from '../../store/toastStore';
 import { EmberColors, EmberFonts, EmberRadius } from '../../theme/ember';
 import EmberButton from '../../components/ember/EmberButton';
 import EmberTopbar from '../../components/ember/EmberTopbar';
+import { useUnits, formatKm, formatSpeedKmh } from '../../utils/units';
 
 export default function SummaryScreen({ navigation, route }: any) {
   const paramGroup: string | undefined = route?.params?.groupId;
@@ -21,6 +22,7 @@ export default function SummaryScreen({ navigation, route }: any) {
   const rideStartedAt = useAppStore((s) => s.rideStartedAt);
   const routeData = useRouteStore((s) => s.route);
   const push = useToastStore((s) => s.push);
+  const units = useUnits();
   const [stars, setStars] = useState(0);
 
   const mins = rideStartedAt ? Math.max(1, Math.round((Date.now() - rideStartedAt) / 60000)) : null;
@@ -50,7 +52,7 @@ export default function SummaryScreen({ navigation, route }: any) {
 
         <View style={styles.statRow}>
           <View style={styles.stat}>
-            <Text style={styles.statValue}>{routeData ? routeData.distance_km.toFixed(1) : '—'}<Text style={styles.unit}> km</Text></Text>
+            <Text style={styles.statValue}>{routeData ? formatKm(routeData.distance_km, units) : '—'}</Text>
             <Text style={styles.statLabel}>DISTANCE</Text>
           </View>
           <View style={styles.stat}>
@@ -58,7 +60,7 @@ export default function SummaryScreen({ navigation, route }: any) {
             <Text style={styles.statLabel}>DURATION</Text>
           </View>
           <View style={styles.stat}>
-            <Text style={styles.statValue}>{avgKmh ?? '—'}<Text style={styles.unit}> km/h</Text></Text>
+            <Text style={styles.statValue}>{avgKmh != null ? formatSpeedKmh(avgKmh, units) : '—'}</Text>
             <Text style={styles.statLabel}>AVG SPEED</Text>
           </View>
         </View>

@@ -18,6 +18,7 @@ import { useRidePlanStore } from '../../store/ridePlanStore';
 import { useStopsStore } from '../../store/stopsStore';
 import { useToastStore } from '../../store/toastStore';
 import { GeoResult, geocodeSearch } from '../../utils/geocode';
+import { useUnits, formatKm } from '../../utils/units';
 import { EmberColors, EmberFonts, EmberRadius } from '../../theme/ember';
 import EmberButton from '../../components/ember/EmberButton';
 import EmberCard from '../../components/ember/EmberCard';
@@ -52,6 +53,7 @@ export default function PlanScreen({ navigation, route }: any) {
   const lastValidLocation = useRouteStore((s) => s.lastValidLocation);
   const activeClusters = useRouteStore((s) => s.activeClusters);
   const setDestination = useRidePlanStore((s) => s.setDestination);
+  const units = useUnits();
   const push = useToastStore((s) => s.push);
 
   const [query, setQuery] = useState('');
@@ -106,7 +108,7 @@ export default function PlanScreen({ navigation, route }: any) {
         found.push({
           key: v.key,
           label: v.label,
-          detail: `${res.distance_km.toFixed(1)} KM · ${mins >= 60 ? `${Math.floor(mins / 60)} HR ${mins % 60} MIN` : `${mins} MIN`}`,
+          detail: `${formatKm(res.distance_km, units).toUpperCase()} · ${mins >= 60 ? `${Math.floor(mins / 60)} HR ${mins % 60} MIN` : `${mins} MIN`}`,
           route: res,
         });
       }

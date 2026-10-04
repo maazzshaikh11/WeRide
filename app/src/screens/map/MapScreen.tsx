@@ -32,10 +32,12 @@ import { useRidersStore } from '../../store/ridersStore';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useToastStore } from '../../store/toastStore';
 import { useAlertDotStore } from '../../store/alertDotStore';
+import { useSettingsStore } from '../../store/settingsStore';
 import { useEmergencyContactsStore } from '../../store/emergencyContactsStore';
 import { useRidePlanStore } from '../../store/ridePlanStore';
 import { useStopsStore } from '../../store/stopsStore';
 import { haversineMeters } from '../../utils/geoUtils';
+import { useUnits, formatKm, formatSpeedKmh } from '../../utils/units';
 import { triggerSos, resolveSos } from '@hazard/services/sosService';
 import { resolveHazard } from '@hazard/services/hazardService';
 import { GroupService } from '@routing/group/groupService';
@@ -82,6 +84,8 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
   const hasNewAlerts = useAlertDotStore((s) => s.hasNew);
   const reportAlerts = useAlertDotStore((s) => s.report);
   const contactCount = useEmergencyContactsStore((s) => s.contacts.length);
+  const units = useUnits();
+  const crashDetection = useSettingsStore((s) => s.crashDetection);
 
   // UI state
   const [signalMenuOpen, setSignalMenuOpen] = useState(false);
@@ -315,7 +319,7 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
       <EmberToastStack top={112} />
 
       {/* Crash-detection status while tracking is armed */}
-      {userId ? (
+      {userId && crashDetection ? (
         <View style={styles.crashbar}>
           <View style={styles.pulseGo} />
           <Text style={styles.crashText}>CRASH DETECTION ACTIVE</Text>
@@ -425,11 +429,11 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
         <View style={styles.grab} />
         <View style={styles.teleRow}>
           <View style={styles.tele}>
-            <Text style={styles.teleValue}>{myKmh ?? '—'}<Text style={styles.teleUnit}> km/h</Text></Text>
+            <Text style={styles.teleValue}>{myKmh != null ? formatSpeedKmh(myKmh, units) : '—'}</Text>
             <Text style={styles.teleLabel}>SPEED</Text>
           </View>
           <View style={styles.tele}>
-            <Text style={styles.teleValue}>{routeData ? routeData.distance_km.toFixed(1) : '—'}<Text style={styles.teleUnit}> km</Text></Text>
+            <Text style={styles.teleValue}>{routeData ? formatKm(routeData.distance_km, units) : '—'}</Text>
             <Text style={styles.teleLabel}>TO GO</Text>
           </View>
           <View style={styles.tele}>
@@ -450,7 +454,7 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
                 <View>
                   <Text style={styles.pillName}>{id === userId ? 'You' : `Rider ${id.slice(-4)}`}</Text>
                   <Text style={styles.pillMeta}>
-                    {kmh} km/h{toDest != null ? ` · ${toDest < 10 ? toDest.toFixed(1) : Math.round(toDest)} km to go` : ''}
+                    {formatSpeedKmh(kmh, units)}{toDest != null ? ` · ${formatKm(toDest, units)} to go` : ''}
                   </Text>
                 </View>
               </View>

@@ -2,7 +2,7 @@
  * Live map screen — Ember rebuild of MapScreen (prototype v-live).
  * All Person A/B/C wiring is preserved exactly (TrackingService lifecycle,
  * riders subscribe + seed, ride-plan load, hazard/SOS/route overlays,
- * quick signals via SignalMenu, SOS resolve):
+ * quick signals (inline chips, same real 'signal:send' event), SOS resolve):
  *  - Header: back + live pill (real group name) + alerts bell + new-hazard dot
  *  - Crash-detection banner while tracking is armed
  *  - Destination banner in nav mode (real destination + km remaining —
@@ -49,7 +49,6 @@ import EmberToastStack from '../../components/ember/EmberToastStack';
 import HoldToConfirm from '../../components/ember/HoldToConfirm';
 import SosCountdownModal from '../../components/ember/SosCountdownModal';
 import { EmberAvatar } from '../../components/ember/EmberAvatar';
-import SignalMenu from '../../components/SignalMenu';
 import HazardSheet from '../ember/sheets/HazardSheet';
 import StopsSheet from '../ember/sheets/StopsSheet';
 import VoiceSheet from '../ember/sheets/VoiceSheet';
@@ -62,6 +61,15 @@ import { LocationPublisher } from '@tracking/locationPublisher';
 import { TrackingService } from '@tracking/trackingService';
 import { loadHlc } from '@tracking/hlcStore';
 import { getLocationSocket } from '../../services/socketService';
+
+// Quick-signal chips (prototype sigrow) — same labels + same real
+// 'signal:send' socket event as SignalMenu; inline per the demo.
+const QUICK_SIGNALS = [
+  { emoji: '✋', label: 'Wait for me' },
+  { emoji: '🅿️', label: 'Pull over' },
+  { emoji: '⛽', label: 'Need fuel' },
+  { emoji: '👍', label: 'All good' },
+];
 
 MapboxGL.setAccessToken(MAPBOX_TOKEN ?? '');
 
@@ -89,7 +97,6 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
   const crashDetection = useSettingsStore((s) => s.crashDetection);
 
   // UI state
-  const [signalMenuOpen, setSignalMenuOpen] = useState(false);
   const [countdownOpen, setCountdownOpen] = useState(false);
   const [hazardOpen, setHazardOpen] = useState(false);
   const [stopsOpen, setStopsOpen] = useState(false);
@@ -217,6 +224,26 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
     setHzDismissed(nearestHazard.id);
     push('Rerouting around it', 'success');
   }, [nearestHazard, avoidHazardTypes, setAvoidHazardTypes, push]);
+
+  const sendSignal = useCallback((label: string) => {
+    try {
+      getLocationSocket().emit('signal:send', { group_id: groupId, rider_id: userId ?? '', label });
+    } catch {
+      // offline — toast still confirms locally
+    }
+    push(`Signal sent: ${label}`, 'success');
+  }, [groupId, userId, push]);
+
+  // Shared arrival label for the rider pills (one real route ETA for all
+  // riders — the backend returns a single eta_minutes, never per-rider).
+  const arrivalLabel = useMemo(() => {
+    if (!routeData) return null;
+    const at = new Date(Date.now() + routeData.eta_minutes * 60000);
+    let h = at.getHours() % 12;
+    if (h === 0) h = 12;
+    const m = String(at.getMinutes()).padStart(2, '0');
+    return `${h}:${m} ${at.getHours() >= 12 ? 'PM' : 'AM'}`;
+  }, [routeData]);
 
   const zoomBy = (delta: number) => {
     const next = Math.max(4, Math.min(20, zoom + delta));
@@ -444,7 +471,9 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
             <Text style={styles.teleLabel}>SPEED</Text>
           </View>
           <View style={styles.tele}>
-            <Text style={styles.teleValue}>{routeData ? formatKm(routeData.distance_km, units) : '—'}</Text>
+            <Text style={styles.teleValue}>
+              {kmToGo != null ? formatKm(kmToGo, units) : routeData ? formatKm(routeData.distance_km, units) : '—'}
+            </Text>
             <Text style={styles.teleLabel}>TO GO</Text>
           </View>
           <View style={styles.tele}>
@@ -455,22 +484,35 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
           {riderList.map(([id, entry]) => {
-            const kmh = Math.round(entry.location.speed_mps * 3.6);
-            const toDest = destPoint
-              ? haversineMeters(entry.location.lat, entry.location.lng, destPoint.lat, destPoint.lng) / 1000
-              : null;
+            const lagging = entry.markerState !== 'GREEN';
             return (
               <View key={id} style={styles.pill}>
                 <EmberAvatar label={id === userId ? 'You' : id} size={30} />
                 <View>
                   <Text style={styles.pillName}>{id === userId ? 'You' : `Rider ${id.slice(-4)}`}</Text>
-                  <Text style={styles.pillMeta}>
-                    {formatSpeedKmh(kmh, units)}{toDest != null ? ` · ${formatKm(toDest, units)} to go` : ''}
+                  <Text style={[styles.pillMeta, lagging && styles.pillMetaWarn]}>
+                    {arrivalLabel
+                      ? `ETA ${arrivalLabel}`
+                      : formatSpeedKmh(Math.round(entry.location.speed_mps * 3.6), units)}
                   </Text>
                 </View>
               </View>
             );
           })}
+        </ScrollView>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sigrow}>
+          {QUICK_SIGNALS.map((s) => (
+            <Text
+              key={s.label}
+              style={styles.sigbtn}
+              onPress={() => sendSignal(s.label)}
+              accessibilityLabel={`Send signal ${s.label}`}
+              accessibilityRole="button"
+            >
+              {s.emoji} {s.label}
+            </Text>
+          ))}
         </ScrollView>
 
         <View style={styles.btnRow}>
@@ -480,21 +522,17 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
           <View style={styles.btnFlex}>
             <EmberButton title="Stops" variant="ghost" onPress={() => setStopsOpen(true)} accessibilityLabel="Open stops" />
           </View>
-          <View>
-            <EmberButton title="Signal" variant="ghost" onPress={() => setSignalMenuOpen(true)} accessibilityLabel="Send a quick signal" />
-          </View>
-          <View>
-            <EmberButton title="End" variant="ghost" onPress={() => setEndOpen(true)} accessibilityLabel="End ride" />
+          <View style={styles.btnFlex}>
+            <EmberButton
+              title="End"
+              variant="ghost"
+              onPress={() => setEndOpen(true)}
+              accessibilityLabel="End ride"
+              style={styles.endBtn}
+            />
           </View>
         </View>
       </View>
-
-      <SignalMenu
-        visible={signalMenuOpen}
-        groupId={groupId}
-        riderId={userId ?? ''}
-        onSend={() => setSignalMenuOpen(false)}
-      />
 
       <HazardSheet visible={hazardOpen} onClose={() => setHazardOpen(false)} />
       <StopsSheet visible={stopsOpen} onClose={() => setStopsOpen(false)} />
@@ -600,6 +638,22 @@ const styles = StyleSheet.create({
   },
   pillName: { fontFamily: EmberFonts.uiSemiBold, fontSize: 12.5, color: EmberColors.t1 },
   pillMeta: { fontFamily: EmberFonts.mono, fontSize: 10.5, color: EmberColors.go, marginTop: 1 },
+  pillMetaWarn: { color: EmberColors.warn },
+  sigrow: { gap: 8, marginVertical: 12, paddingBottom: 4, paddingRight: 4 },
+  sigbtn: {
+    fontFamily: EmberFonts.uiSemiBold,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: EmberColors.t1,
+    backgroundColor: EmberColors.bg3,
+    borderWidth: 1,
+    borderColor: EmberColors.hair2,
+    borderRadius: EmberRadius.pill,
+    paddingVertical: 11,
+    paddingHorizontal: 15,
+    overflow: 'hidden',
+  },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
   btnFlex: { flex: 1 },
+  endBtn: { backgroundColor: EmberColors.bg3 },
 });

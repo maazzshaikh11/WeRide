@@ -1,88 +1,59 @@
 /**
- * MainTabNavigator — 6-tab bottom navigator (spec §2.2).
- * Home / Stops / Voice / Family / Alerts / History.
- * Tab bar: dark #0d0d0dee, orange active, grey inactive, Space Mono 9px labels.
+ * MainTabNavigator — Ember 4-tab navigator (prototype flow map).
+ * Home / Groups / History / Profile rendered through EmberTabBar.
+ * Alerts live behind the header bell icon — there is no alerts tab.
+ * Voice + Stops live as sheets on the Live screen, not tabs.
  */
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { View, Text, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import MapScreen from '../screens/map/MapScreen';
-import StopsScreen from '../screens/StopsScreen';
-import VoiceScreen from '../screens/VoiceScreen';
-import FamilyScreen from '../screens/FamilyScreen';
-import AlertsScreen from '../screens/AlertsScreen';
+import HomeScreen from '../screens/ember/HomeScreen';
+import GroupListScreen from '../screens/GroupListScreen';
 import HistoryScreen from '../screens/HistoryScreen';
-import { WeRideColors, WeRideFonts } from '../theme/theme';
+import ProfileScreen from '../screens/ember/ProfileScreen';
+import EmberTabBar, { EmberTab } from '../components/ember/EmberTabBar';
 
 export type MainTabParamList = {
-  Home: { groupId: string };
-  Stops: undefined;
-  Voice: undefined;
-  Family: undefined;
-  Alerts: undefined;
+  Home: undefined;
+  Groups: undefined;
   History: undefined;
+  Profile: undefined;
 };
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
-const TABS = [
-  { name: 'Home', label: 'HOME', icon: '🏠', component: MapScreen },
-  { name: 'Stops', label: 'STOPS', icon: '📍', component: StopsScreen },
-  { name: 'Voice', label: 'VOICE', icon: '🎙️', component: VoiceScreen },
-  { name: 'Family', label: 'FAMILY', icon: '👪', component: FamilyScreen },
-  { name: 'Alerts', label: 'ALERTS', icon: '⚠️', component: AlertsScreen },
-  { name: 'History', label: 'HISTORY', icon: '🏆', component: HistoryScreen },
-] as const;
+const ROUTE_TO_TAB: Record<keyof MainTabParamList, EmberTab> = {
+  Home: 'home',
+  Groups: 'groups',
+  History: 'history',
+  Profile: 'profile',
+};
+
+const TAB_TO_ROUTE: Record<EmberTab, keyof MainTabParamList> = {
+  home: 'Home',
+  groups: 'Groups',
+  history: 'History',
+  profile: 'Profile',
+};
+
+export const TAB_ORDER: (keyof MainTabParamList)[] = ['Home', 'Groups', 'History', 'Profile'];
 
 export default function MainTabNavigator() {
-  const insets = useSafeAreaInsets();
-
   return (
     <Tab.Navigator
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarShowLabel: true,
-        tabBarStyle: {
-          backgroundColor: '#0d0d0dee',
-          borderTopWidth: 1,
-          borderTopColor: WeRideColors.border,
-          height: 56 + insets.bottom,
-          paddingBottom: insets.bottom / 2,
-        },
-        tabBarActiveTintColor: WeRideColors.primary,
-        tabBarInactiveTintColor: WeRideColors.textSub,
-        tabBarLabel: ({ color }) => {
-          const tab = TABS.find((t) => t.name === route.name);
-          return (
-            <Text style={[styles.label, { color }]}>{tab?.label ?? route.name}</Text>
-          );
-        },
-        tabBarIcon: ({ color, focused }) => {
-          const tab = TABS.find((t) => t.name === route.name);
-          return (
-            <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
-              <Text style={styles.icon}>{tab?.icon ?? ''}</Text>
-            </View>
-          );
-        },
-      })}
-    >
-      {TABS.map((tab) => (
-        <Tab.Screen
-          key={tab.name}
-          name={tab.name}
-          component={tab.component}
+      initialRouteName="Home"
+      screenOptions={{ headerShown: false }}
+      tabBar={({ state, navigation }) => (
+        <EmberTabBar
+          active={ROUTE_TO_TAB[state.routes[state.index].name as keyof MainTabParamList]}
+          onTab={(tab) => navigation.navigate(TAB_TO_ROUTE[tab])}
         />
-      ))}
+      )}
+    >
+      <Tab.Screen name="Home" component={HomeScreen} />
+      <Tab.Screen name="Groups" component={GroupListScreen} />
+      <Tab.Screen name="History" component={HistoryScreen} />
+      <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
 }
-
-const styles = StyleSheet.create({
-  iconWrap: { alignItems: 'center', paddingTop: 6 },
-  iconWrapActive: { transform: [{ translateY: -2 }] },
-  icon: { fontSize: 18 },
-  label: { fontFamily: WeRideFonts.mono, fontSize: 9, fontWeight: '700' },
-});

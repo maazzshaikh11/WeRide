@@ -10,7 +10,7 @@
  */
 import { create } from 'zustand';
 
-export type TabName = 'Home' | 'Stops' | 'Voice' | 'Family' | 'Alerts' | 'History';
+export type TabName = 'Home' | 'Groups' | 'History' | 'Profile';
 
 interface AppState {
   userId: string | null;

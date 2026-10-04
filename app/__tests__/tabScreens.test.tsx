@@ -141,51 +141,15 @@ jest.mock('../src/store/ridersStore', () => {
 // --- imports -----------------------------------------------------------------
 
 import { useAppStore } from '../src/store/appStore';
-import { useStopsStore } from '../src/store/stopsStore';
 import { useToastStore } from '../src/store/toastStore';
-import StopsScreen from '../src/screens/StopsScreen';
-import VoiceScreen from '../src/screens/VoiceScreen';
 import FamilyScreen from '../src/screens/FamilyScreen';
 import AlertsScreen from '../src/screens/AlertsScreen';
 import HistoryScreen from '../src/screens/HistoryScreen';
 
 // -----------------------------------------------------------------------------
 
-describe('StopsScreen', () => {
-  test('renders header, progress and stop timeline', () => {
-    useStopsStore.getState().reset();
-    const tree = render(<StopsScreen />).root;
-    const texts = tree.findAll((n) => (n.type as unknown) === 'Text').map((n) => JSON.stringify(n.props.children));
-    const joined = texts.join(' ');
-    expect(joined).toContain('Planned Stops');
-    expect(joined).toContain('Destination');
-    expect(joined).toContain('Up next'); // demo tag label, not the raw 'current' status
-  });
-
-  test('tapping the current stop marks it done and pushes a toast', () => {
-    useStopsStore.getState().reset();
-    useToastStore.setState({ toasts: [] });
-    const tree = render(<StopsScreen />).root;
-    // Find the pressable for the current stop (the only stop node with onPress)
-    const pressables = tree.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel?.includes('Stop'));
-    expect(pressables.length).toBeGreaterThan(0);
-    act(() => {
-      pressables[0].props.onPress();
-    });
-    const stops = useStopsStore.getState().stops;
-    expect(stops[stops.length - 1].status === 'done' || stops.every((s) => s.status === 'done')).toBe(true);
-  });
-});
-
-describe('VoiceScreen', () => {
-  test('renders participant grid and VOX zone', () => {
-    useAppStore.setState({ userId: 'user-1', groupId: 'group-1' });
-    const tree = render(<VoiceScreen />).root;
-    const joined = tree.findAll((n) => (n.type as unknown) === 'Text').map((n) => JSON.stringify(n.props.children)).join(' ');
-    expect(joined).toContain('Group Voice');
-    expect(joined).toContain('You');
-  });
-});
+// Stops + Voice now live as sheets on the Live screen (Ember flow map),
+// not tabs — their coverage moved to the sheet-level suites.
 
 describe('FamilyScreen', () => {
   test('renders toggle card, link row and member cards', () => {

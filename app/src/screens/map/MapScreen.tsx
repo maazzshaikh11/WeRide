@@ -37,6 +37,7 @@ import { useEmergencyContactsStore } from '../../store/emergencyContactsStore';
 import { useRidePlanStore } from '../../store/ridePlanStore';
 import { useStopsStore } from '../../store/stopsStore';
 import { haversineMeters } from '../../utils/geoUtils';
+import { isLiveHazard } from '../../utils/hazardFreshness';
 import { useUnits, formatKm, formatSpeedKmh } from '../../utils/units';
 import { triggerSos, resolveSos } from '@hazard/services/sosService';
 import { resolveHazard } from '@hazard/services/hazardService';
@@ -102,6 +103,13 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
 
   const cameraRef = useRef<any>(null);
   const serviceRef = useRef<TrackingService | null>(null);
+  // Wall-clock ms when this live session started — the hazard card only
+  // interrupts for clusters created after this (never pre-existing ones).
+  const liveSince = useRef(Date.now());
+  useEffect(() => {
+    liveSince.current = Date.now();
+    setHzDismissed(null);
+  }, [groupId]);
 
   // Tracking lifecycle (Person A, unchanged from the previous MapScreen).
   useEffect(() => {
@@ -186,12 +194,15 @@ export default function MapScreen({ navigation, route: navRoute }: any) {
     return `${h}:${m}${ap}`;
   }, [routeData]);
 
-  // Nearest active cluster to me (real distance) for the hazard card.
+  // Nearest live-session cluster to me (real distance) for the hazard card.
+  // Only clusters created after going live interrupt — pre-existing ones
+  // stay on the map markers + Alerts screen without popping the card.
   const nearestHazard = useMemo(() => {
     if (!me || activeClusters.length === 0) return null;
     let best: { id: string; type: string; meters: number } | null = null;
     for (const c of activeClusters) {
       if (c.status !== 'active' || c.cluster_id === hzDismissed) continue;
+      if (!isLiveHazard(c.created_at_hlc, liveSince.current)) continue;
       const meters = haversineMeters(me.location.lat, me.location.lng, c.centroid_lat, c.centroid_lng);
       if (!best || meters < best.meters) best = { id: c.cluster_id, type: c.hazard_type, meters };
     }

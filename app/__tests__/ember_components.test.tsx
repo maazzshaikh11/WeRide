@@ -52,6 +52,8 @@ import HoldToConfirm from '../src/components/ember/HoldToConfirm';
 import SlideToCancel from '../src/components/ember/SlideToCancel';
 import SosCountdownModal from '../src/components/ember/SosCountdownModal';
 import EmberToast from '../src/components/ember/EmberToast';
+import EmberToastStack, { TOAST_TTL_MS } from '../src/components/ember/EmberToastStack';
+import { useToastStore } from '../src/store/toastStore';
 
 describe('EmberButton', () => {
   it('renders the title and fires onPress', () => {
@@ -275,5 +277,23 @@ describe('EmberToast', () => {
       tree.root.findByProps({ accessibilityLabel: 'Notification: Joined group' }).props.onPress();
     });
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('EmberToastStack', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('auto-dismisses toasts after 3s', () => {
+    const store = useToastStore.getState();
+    render(<EmberToastStack />);
+    act(() => {
+      store.push('Banner says hi');
+    });
+    expect(useToastStore.getState().toasts).toHaveLength(1);
+    act(() => {
+      jest.advanceTimersByTime(TOAST_TTL_MS);
+    });
+    expect(useToastStore.getState().toasts).toHaveLength(0);
   });
 });

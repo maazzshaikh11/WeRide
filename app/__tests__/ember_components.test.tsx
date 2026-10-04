@@ -94,8 +94,8 @@ describe('EmberBadge', () => {
 
 describe('EmberAvatar', () => {
   it('derives initials from the label', () => {
-    const tree = render(<EmberAvatar label="Aarav" />);
-    expect(tree.root.findByProps({ children: 'AA' })).toBeDefined();
+    const tree = render(<EmberAvatar label="Rider One" />);
+    expect(tree.root.findByProps({ children: 'RI' })).toBeDefined();
   });
 
   it('stack renders an overflow chip past max', () => {

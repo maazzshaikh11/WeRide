@@ -48,7 +48,7 @@ export default function RoutePanel({
   const distance = route ? route.distance_km.toFixed(1) : null;
   const safety = route?.safety_score ?? null;
 
-  // Demo meta: "Pune → Lonavala · started 38 min ago" (spec §3.3.8).
+  // Meta line: "<origin> → <destination> · started N min ago" from the real ride plan.
   const shortLabel = (label?: string | null) => label?.split(',')[0] ?? null;
   const originLabel = shortLabel(planStart?.label);
   const destLabel = shortLabel(planDestination?.label);
@@ -60,7 +60,7 @@ export default function RoutePanel({
     ? 'Recalculating…'
     : [routeLabel, startedAgo].filter(Boolean).join(' · ') || 'Route active';
 
-  // Next stop from the real stops store (demo: "☕ Chai Pt").
+  // Next stop from the real stops store.
   const currentStop = stops.find((s) => s.status === 'current') ?? stops.find((s) => s.status === 'upcoming');
   const nextStopText = currentStop ? `${currentStop.icon} ${currentStop.name}` : '—';
 

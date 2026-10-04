@@ -48,7 +48,7 @@ export default function ContactSheet({ visible, onClose }: Props) {
       <Text style={styles.klabel}>NAME</Text>
       <TextInput
         style={styles.field}
-        placeholder="Dad"
+        placeholder="Name"
         placeholderTextColor={EmberColors.t3}
         value={name}
         onChangeText={setName}

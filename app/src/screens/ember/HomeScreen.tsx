@@ -45,7 +45,7 @@ function dateLine(count: number): string {
 function userInitials(): string {
   const u = firebaseAuth.currentUser;
   const base = u?.displayName ?? u?.email ?? 'Rider';
-  return base.replace(/[^a-zA-Z]/g, '').slice(0, 2).toUpperCase() || 'YO';
+  return base.replace(/[^a-zA-Z]/g, '').slice(0, 2).toUpperCase() || '··';
 }
 
 export default function HomeScreen({ navigation }: any) {

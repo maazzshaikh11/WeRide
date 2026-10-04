@@ -70,7 +70,7 @@ export default function CreateGroupSheet({ visible, onClose, onCreated }: Props)
       <Text style={styles.klabel}>GROUP NAME</Text>
       <TextInput
         style={styles.field}
-        placeholder="Saturday Coast Run"
+        placeholder="Group name"
         placeholderTextColor={EmberColors.t3}
         value={name}
         onChangeText={setName}

@@ -16,7 +16,7 @@ import EmberButton from '../../components/ember/EmberButton';
 import EmberCard from '../../components/ember/EmberCard';
 import EmberTopbar from '../../components/ember/EmberTopbar';
 import { EmberAvatar } from '../../components/ember/EmberAvatar';
-import { useUnits, formatKm } from '../../utils/units';
+import { useUnits, formatKm, formatSpeedKmh } from '../../utils/units';
 
 MapboxGL.setAccessToken(MAPBOX_TOKEN ?? '');
 
@@ -141,7 +141,7 @@ export default function RideDetailScreen({ navigation }: any) {
               <EmberAvatar label={id} size={38} />
               <View style={styles.mt}>
                 <Text style={styles.mname}>Rider {id.slice(-4)}</Text>
-                <Text style={styles.msub}>{Math.round((riders.get(id)?.location.speed_mps ?? 0) * 3.6)} KM/H</Text>
+                <Text style={styles.msub}>{formatSpeedKmh((riders.get(id)?.location.speed_mps ?? 0) * 3.6, units).toUpperCase()}</Text>
               </View>
             </View>
           ))}

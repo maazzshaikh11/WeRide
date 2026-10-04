@@ -25,10 +25,10 @@ import { EmberIconButton } from '../../components/ember/EmberTopbar';
 import { EmberAvatar } from '../../components/ember/EmberAvatar';
 import InviteSheet from './sheets/InviteSheet';
 import RideItSheet, { RideMode } from './sheets/RideItSheet';
-import { useUnits, formatKm } from '../../utils/units';
+import { useUnits, formatKm, formatSpeedKmh } from '../../utils/units';
 
-function speedKmh(mps: number): string {
-  return `${Math.round(mps * 3.6)} KM/H`;
+function speedLabel(mps: number, units: 'km' | 'mi'): string {
+  return formatSpeedKmh(mps * 3.6, units).toUpperCase();
 }
 
 export default function GroupDetailScreen({ navigation, route }: any) {
@@ -146,7 +146,7 @@ export default function GroupDetailScreen({ navigation, route }: any) {
             memberIds.map((id, i) => {
               const entry = riders.get(id);
               const you = id === userId;
-              const speed = entry ? speedKmh(entry.location.speed_mps) : null;
+              const speed = entry ? speedLabel(entry.location.speed_mps, units) : null;
               const state = entry ? entry.markerState : null;
               const status =
                 state === 'GREEN' ? `ONLINE${speed ? ` · ${speed}` : ''}`

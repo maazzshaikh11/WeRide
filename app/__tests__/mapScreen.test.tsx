@@ -207,6 +207,17 @@ jest.mock('@hazard/services/hazardService', () => ({
   submitHazardReport: jest.fn(),
   subscribeToHazardClusters: jest.fn(() => jest.fn()),
 }));
+// VoiceSheet (Ember live panel) pulls Person D's vox stack — mock at boundary.
+jest.mock('@flvoice/vox/voxClient', () => ({
+  VoxClient: jest.fn().mockImplementation(() => ({
+    start: jest.fn().mockResolvedValue(undefined),
+    stop: jest.fn().mockResolvedValue(undefined),
+    setVoiceActive: jest.fn(),
+  })),
+}));
+jest.mock('@flvoice/vox/micPermission', () => ({
+  requestMicrophonePermission: jest.fn(() => Promise.resolve(true)),
+}));
 
 // ---- imports ----------------------------------------------------------------
 

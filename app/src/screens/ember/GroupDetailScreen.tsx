@@ -24,6 +24,7 @@ import EmberTopbar from '../../components/ember/EmberTopbar';
 import { EmberIconButton } from '../../components/ember/EmberTopbar';
 import { EmberAvatar } from '../../components/ember/EmberAvatar';
 import InviteSheet from './sheets/InviteSheet';
+import RideItSheet, { RideMode } from './sheets/RideItSheet';
 
 function speedKmh(mps: number): string {
   return `${Math.round(mps * 3.6)} KM/H`;
@@ -41,6 +42,7 @@ export default function GroupDetailScreen({ navigation, route }: any) {
 
   const [group, setGroup] = useState<Group | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [forkOpen, setForkOpen] = useState(false);
 
   useEffect(() => {
     if (!groupId) return;
@@ -180,7 +182,7 @@ export default function GroupDetailScreen({ navigation, route }: any) {
             <EmberButton
               title="▶ Live"
               variant="go"
-              onPress={() => navigation.navigate('Live', { groupId })}
+              onPress={() => setForkOpen(true)}
               accessibilityLabel="Go live"
             />
           </View>
@@ -190,6 +192,15 @@ export default function GroupDetailScreen({ navigation, route }: any) {
       </ScrollView>
 
       <InviteSheet visible={inviteOpen} groupId={groupId} onClose={() => setInviteOpen(false)} />
+      <RideItSheet
+        visible={forkOpen}
+        groupName={group?.name ?? 'Ride'}
+        onClose={() => setForkOpen(false)}
+        onPick={(mode: RideMode) => {
+          setForkOpen(false);
+          navigation.navigate('Live', { groupId, mode });
+        }}
+      />
     </SafeAreaView>
   );
 }

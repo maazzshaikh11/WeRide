@@ -18,3 +18,4 @@ export { default as SlideToCancel } from './SlideToCancel';
 export { default as SosCountdownModal } from './SosCountdownModal';
 export { default as EmberToast } from './EmberToast';
 export type { EmberToastVariant } from './EmberToast';
+export { default as EmberToastStack } from './EmberToastStack';

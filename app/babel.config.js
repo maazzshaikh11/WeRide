@@ -7,5 +7,7 @@ module.exports = {
       safe: false,
       allowUndefined: true,
     }],
+    // Reanimated plugin must be listed last (Phase 0).
+    'react-native-reanimated/plugin',
   ],
 };

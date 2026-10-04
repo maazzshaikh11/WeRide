@@ -1,190 +1,204 @@
 /**
- * Group List / Join / Create Ride screen (P0) — dark restyle (spec §3.2).
- * Owned by Person C. Auth flow preserved: tap group → setGroupId → MainApp.
+ * GroupListScreen — Ember Groups tab (prototype v-groups).
+ * Create / Join (real GroupService) + Active (real active_ride_id) /
+ * Upcoming sections from myGroups. No Past section: no ride-history
+ * backend exists (see HistoryScreen empty state).
  */
-import React, { useState, useEffect } from 'react';
-import { View, TextInput, FlatList, TouchableOpacity, Text, StyleSheet, Pressable, Alert, ActivityIndicator } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { firebaseAuth } from '../services/firebaseService';
 import { useAppStore } from '../store/appStore';
-import { WeRideColors, WeRideFonts } from '../theme/theme';
+import { useToastStore } from '../store/toastStore';
+import { EmberColors, EmberFonts } from '../theme/ember';
+import EmberButton from '../components/ember/EmberButton';
+import EmberCard from '../components/ember/EmberCard';
+import EmberFab from '../components/ember/EmberFab';
+import { EmberAvatar } from '../components/ember/EmberAvatar';
+import CreateGroupSheet from './ember/sheets/CreateGroupSheet';
+import JoinSheet from './ember/sheets/JoinSheet';
 import { GroupService, Group } from '@routing/group/groupService';
-import CreateRideModal from '../components/CreateRideModal';
+
+function avatarVariant(name: string): 'ember' | 'ice' | 'go' | 'warn' {
+  const variants = ['ember', 'ice', 'go', 'warn'] as const;
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 997;
+  return variants[h % variants.length];
+}
 
 export default function GroupListScreen({ navigation }: any) {
-  const [joinCode, setJoinCode] = useState('');
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(false);
-  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [joinOpen, setJoinOpen] = useState(false);
   const uid = firebaseAuth.currentUser?.uid;
   const setGroupId = useAppStore((s) => s.setGroupId);
-  const groupService = new GroupService();
+  const push = useToastStore((s) => s.push);
+  const [joinCode, setJoinCode] = useState('');
 
-  // Subscribe to groups on mount
   useEffect(() => {
     if (!uid) return;
     setLoading(true);
-    const unsubscribe = groupService.myGroups((fetchedGroups) => {
-      setGroups(fetchedGroups);
+    const unsub = new GroupService().myGroups((fetched) => {
+      setGroups(fetched);
       setLoading(false);
     });
-    return unsubscribe;
+    return unsub;
   }, [uid]);
 
-  const joinGroup = async () => {
+  const openGroup = (id: string) => {
+    setGroupId(id);
+    navigation.navigate('GroupDetail', { groupId: id });
+  };
+
+  const quickJoin = async () => {
     const code = joinCode.trim();
     if (!code) {
-      Alert.alert('Error', 'Please enter a join code');
+      push('Enter an invite code first', 'warn');
       return;
     }
     try {
-      await groupService.joinGroup(code);
+      await new GroupService().joinGroup(code);
       setJoinCode('');
+      push('Joined group', 'success');
+      openGroup(code);
     } catch (e: any) {
-      console.error('Join group failed:', e);
-      Alert.alert('Error', e.message || 'Failed to join group');
+      push(e?.message ?? 'Failed to join group', 'error');
     }
   };
 
+  const active = groups.filter((g) => g.active_ride_id);
+  const upcoming = groups.filter((g) => !g.active_ride_id);
+
+  const row = (g: Group, live: boolean) => (
+    <Pressable
+      key={g.id}
+      onPress={() => openGroup(g.id)}
+      accessibilityLabel={`Open ride ${g.name}`}
+      accessibilityRole="button"
+    >
+      <EmberCard style={styles.row}>
+        <EmberAvatar label={g.name} variant={avatarVariant(g.name)} size={48} />
+        <View style={styles.rowText}>
+          <Text style={styles.rowName} numberOfLines={1}>{g.name}</Text>
+          <Text style={[styles.rowMeta, live && styles.rowMetaLive]}>
+            {live
+              ? `● LIVE · ${g.member_ids.length} RIDERS`
+              : `${g.member_ids.length} MEMBER${g.member_ids.length === 1 ? '' : 'S'}`}
+          </Text>
+        </View>
+        <Text style={styles.chev}>›</Text>
+      </EmberCard>
+    </Pressable>
+  );
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <Text style={styles.title}>My Rides</Text>
+      <View style={styles.topbar}>
+        <View>
+          <Text style={styles.title}>Groups</Text>
+          <Text style={styles.sub}>RIDE WITH YOUR CREW</Text>
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.ctaRow}>
+          <View style={styles.half}>
+            <EmberButton title="＋ Create" onPress={() => setCreateOpen(true)} accessibilityLabel="Create new ride" />
+          </View>
+          <View style={styles.half}>
+            <EmberButton title="Join" variant="ghost" onPress={() => setJoinOpen(true)} accessibilityLabel="Join group" />
+          </View>
         </View>
 
         <View style={styles.joinRow}>
           <TextInput
-            style={styles.input}
+            style={styles.field}
             placeholder="Join code"
-            placeholderTextColor={WeRideColors.textSub}
+            placeholderTextColor={EmberColors.t3}
             value={joinCode}
             onChangeText={setJoinCode}
+            autoCapitalize="none"
             accessibilityLabel="Join code input"
           />
-          <Pressable
-            style={({ pressed }) => [styles.joinButton, pressed && styles.joinButtonPressed]}
-            onPress={joinGroup}
-            accessibilityLabel="Join group"
-            accessibilityRole="button"
-          >
-            <Text style={styles.joinButtonText}>Join</Text>
-          </Pressable>
+          <EmberButton title="Join" variant="ghost" onPress={quickJoin} accessibilityLabel="Join group with code" />
         </View>
 
-        {loading ? <ActivityIndicator color={WeRideColors.primary} style={styles.loader} /> : null}
+        {loading ? <ActivityIndicator color={EmberColors.ember} /> : null}
 
-        <FlatList
-          data={groups}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={styles.groupItem}
-              onPress={() => {
-                setGroupId(item.id);
-                navigation.navigate('MainApp', { groupId: item.id });
-              }}
-              accessibilityLabel={`Open ride ${item.name}`}
-              accessibilityRole="button"
-            >
-              <Text style={styles.groupName}>{item.name}</Text>
-              <Text style={styles.groupMeta}>
-                {item.member_ids.length} member{item.member_ids.length !== 1 ? 's' : ''}
-              </Text>
-            </TouchableOpacity>
-          )}
-          ListEmptyComponent={
-            !loading ? (
-              <View style={styles.empty}>
-                <Text style={styles.emptyText}>No rides yet</Text>
-                <Text style={styles.emptySubtext}>Create one or join using a code</Text>
-              </View>
-            ) : null
-          }
-        />
+        <Text style={styles.klabel}>ACTIVE</Text>
+        {active.length === 0 && !loading ? <Text style={styles.empty}>No live rides right now.</Text> : null}
+        {active.map((g) => row(g, true))}
 
-        <Pressable
-          style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
-          onPress={() => setCreateModalOpen(true)}
-          accessibilityLabel="Create new ride"
-          accessibilityRole="button"
-        >
-          <Text style={styles.fabText}>+</Text>
-        </Pressable>
+        <Text style={styles.klabel}>UPCOMING</Text>
+        {upcoming.length === 0 && !loading ? <Text style={styles.empty}>No upcoming groups — create one below.</Text> : null}
+        {upcoming.map((g) => row(g, false))}
+      </ScrollView>
 
-        <CreateRideModal
-          visible={createModalOpen}
-          onClose={() => setCreateModalOpen(false)}
-          onCreated={(groupId) => {
-            setCreateModalOpen(false);
-            navigation.navigate('MainApp', { groupId });
-          }}
-        />
+      <View style={styles.fabWrap} pointerEvents="box-none">
+        <EmberFab onPress={() => setCreateOpen(true)} accessibilityLabel="Create new ride">
+          <Text style={styles.fabGlyph}>＋</Text>
+        </EmberFab>
       </View>
+
+      <CreateGroupSheet
+        visible={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(id) => {
+          setCreateOpen(false);
+          openGroup(id);
+        }}
+      />
+      <JoinSheet
+        visible={joinOpen}
+        onClose={() => setJoinOpen(false)}
+        onJoined={(id) => {
+          setJoinOpen(false);
+          openGroup(id);
+        }}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: WeRideColors.dark },
-  container: { flex: 1 },
-  header: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 },
-  title: { fontFamily: WeRideFonts.heading, fontSize: 28, color: WeRideColors.text },
-  joinRow: { flexDirection: 'row', padding: 16, alignItems: 'center', gap: 8 },
-  input: {
+  safe: { flex: 1, backgroundColor: EmberColors.bg1 },
+  topbar: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 10 },
+  title: { fontFamily: EmberFonts.display, fontSize: 24, color: EmberColors.t1 },
+  sub: { fontFamily: EmberFonts.mono, fontSize: 10, letterSpacing: 1.8, color: EmberColors.t3, marginTop: 2 },
+  content: { paddingHorizontal: 20, paddingBottom: 120 },
+  ctaRow: { flexDirection: 'row', gap: 10, marginBottom: 6 },
+  half: { flex: 1 },
+  joinRow: { flexDirection: 'row', gap: 10, alignItems: 'center', marginVertical: 10 },
+  field: {
     flex: 1,
-    height: 48,
+    backgroundColor: EmberColors.bg2,
     borderWidth: 1,
-    borderColor: WeRideColors.border,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    color: WeRideColors.text,
-    backgroundColor: WeRideColors.dark3,
-    fontFamily: WeRideFonts.body,
-    fontSize: 14,
-  },
-  joinButton: {
+    borderColor: EmberColors.hair2,
+    borderRadius: 12,
+    paddingVertical: 13,
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: WeRideColors.dark3,
-    borderWidth: 1,
-    borderColor: WeRideColors.border,
-    borderRadius: 8,
+    fontFamily: EmberFonts.ui,
+    fontSize: 15,
+    color: EmberColors.t1,
   },
-  joinButtonPressed: { backgroundColor: WeRideColors.primaryDim },
-  joinButtonText: { fontFamily: WeRideFonts.body, fontSize: 12, fontWeight: '700', color: WeRideColors.primary },
-  loader: { marginTop: 8 },
-  listContent: { paddingHorizontal: 16 },
-  groupItem: {
-    backgroundColor: WeRideColors.dark3,
-    borderWidth: 1,
-    borderColor: WeRideColors.border,
-    borderRadius: 14,
-    padding: 12,
-    marginBottom: 8,
+  klabel: {
+    fontFamily: EmberFonts.mono,
+    fontSize: 10,
+    letterSpacing: 1.8,
+    color: EmberColors.t3,
+    textTransform: 'uppercase',
+    marginTop: 18,
+    marginBottom: 10,
   },
-  groupName: { fontFamily: WeRideFonts.body, fontSize: 13, fontWeight: '700', color: WeRideColors.text },
-  groupMeta: { fontFamily: WeRideFonts.body, fontSize: 10, color: WeRideColors.textSub, marginTop: 2 },
-  empty: { paddingVertical: 48, alignItems: 'center' },
-  emptyText: { fontFamily: WeRideFonts.body, fontSize: 16, fontWeight: '600', color: WeRideColors.text },
-  emptySubtext: { fontFamily: WeRideFonts.body, fontSize: 13, color: WeRideColors.textSub, marginTop: 4 },
-  fab: {
-    position: 'absolute',
-    bottom: 24,
-    right: 24,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: WeRideColors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  fabPressed: { opacity: 0.85, transform: [{ scale: 0.92 }] },
-  fabText: { color: WeRideColors.onPrimary, fontSize: 28, fontWeight: '300' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 },
+  rowPress: { flexShrink: 0 },
+  rowText: { flex: 1 },
+  rowName: { fontFamily: EmberFonts.uiSemiBold, fontSize: 15, color: EmberColors.t1 },
+  rowMeta: { fontFamily: EmberFonts.mono, fontSize: 11.5, color: EmberColors.t3 },
+  rowMetaLive: { color: EmberColors.danger, fontWeight: '700' },
+  chev: { fontSize: 22, color: EmberColors.t3 },
+  empty: { fontFamily: EmberFonts.ui, fontSize: 13, color: EmberColors.t3, marginBottom: 6 },
+  fabWrap: { position: 'absolute', right: 20, bottom: 100 },
+  fabGlyph: { fontSize: 28, color: '#0B0500', lineHeight: 30 },
 });

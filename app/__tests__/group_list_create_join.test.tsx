@@ -26,6 +26,12 @@ jest.mock('react-native/Libraries/Linking/Linking', () => ({
 
 // Mock FlatList to prevent virtualization issues
 jest.mock('react-native/Libraries/Lists/FlatList', () => 'FlatList');
+// Mock native clipboard (GroupListScreen invite/join sheets use it)
+jest.mock('@react-native-clipboard/clipboard', () => ({
+  default: { setString: jest.fn(), getString: jest.fn(() => Promise.resolve('')) },
+  setString: jest.fn(),
+  getString: jest.fn(() => Promise.resolve('')),
+}));
 jest.mock('@react-native/virtualized-lists/Lists/VirtualizedList', () => 'VirtualizedList');
 jest.mock('@react-native/virtualized-lists', () => ({
   FlatList: 'FlatList',

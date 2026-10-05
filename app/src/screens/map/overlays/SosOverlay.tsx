@@ -263,10 +263,9 @@ const styles = StyleSheet.create({
     marginTop: -2,
   },
   infoCard: {
-    position: 'absolute',
-    bottom: 0,
-    left: 16,
-    right: 16,
+    // NOTE: must stay in normal flow (no absolute positioning) — the parent
+    // ScrollView sizes to its content, so an absolute card would render in a
+    // zero-height strip and never be visible (Cancel SOS unreachable).
     backgroundColor: '#161616f7',
     borderWidth: 1,
     borderColor: WeRideColors.border,
@@ -275,6 +274,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 16,
     paddingBottom: 16,
+    marginHorizontal: 16,
     marginBottom: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },

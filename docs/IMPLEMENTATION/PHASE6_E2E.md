@@ -117,3 +117,76 @@ project, Mapbox token, server URLs — exact requirements in
 `docs/SETUP_CREDENTIALS.md`). Every runtime check that could be performed
 without those passed (server 9/9, socket 7/7, Metro bundle 2/2). No genuine
 application defect was found; no failure was hidden, mocked, or downgraded.
+
+---
+
+## Phase 6 continuation — on-device E2E (2026-09-27, emulator-5554 + physical device)
+
+Supersedes the BLOCKED status above for every item verified below. Environment:
+emulator Pixel_7 (`emulator-5554`), physical Realme RMX2156 (early session),
+Metro `:8081` (with `adb reverse`), routing server `:3000` (Mapbox secret via
+`server/.env` + dotenv), ETA sidecar LightGBM on `:5001` (`ETA_SIDECAR_URL`).
+Auth: `maaz11@gmail.com` (uid `T2p7mZmjhKWP42ESq6m8yMAj6oD3`). Evidence
+screenshots: `/tmp/e2e-*.png`, `/tmp/ee-*.png`, `/tmp/p6-*.png`.
+
+### A. Full mobile → Node → Mapbox → LightGBM → app loop — PASS
+- Ride: "Ride to Kasarvadavali" (group `5b7a355d-…`), plan Borivali East
+  (19.227571, 72.86329) → Kasarvadavali (19.269758, 72.9652) loaded from
+  Firestore via `MapScreen` → `ridePlanStore.destination`.
+- Verified `location:update` stream (spoof_flag=false, accuracy 5 m) delivered
+  into the ride's socket room; app accepted it: riders "0" → "1 rider ·
+  Convoy synced" with EE marker.
+- App sent POST /route (`RoutingClient` → `RouteOverlay` first-valid-location
+  path). Server used Mapbox road routing; sidecar logged `POST /predict 200`
+  with zero `using fallback` warnings in the Node log.
+- UI rendered **"17.3 km left"** and **"33 min eta"** (`/tmp/p6-route2.png`) —
+  values produced by the live chain, not curl.
+- Initial failure analysis (kept honest): first peer targeted 5 stale group
+  IDs (room `5b7a…` discovered via Firestore REST); no /route fired until the
+  correct room received verified locations. Code path:
+  `RouteOverlay.tsx:83-138` → `routingClient.scheduleRecalculation` →
+  `POST /route` (`astar.js handleRoute`) → `fetchMapboxRoutes` →
+  `predictEta` → sidecar `/predict`.
+
+### B. Device checklist statuses
+| Check | Status | Evidence |
+|---|---|---|
+| App launch, no crash (~40+ min lifecycle, reboots, kills) | PASS | 0 FATAL in logcat; process survives |
+| Login (×3 across sessions) | PASS | MY RIDES ×5 rides each time |
+| Enter ride, map render, self + peer markers | PASS | screenshots |
+| Live tracking + resync/lost-connection banners | PASS | "Rider 6oD3 active again / lost connection" |
+| All six tabs (HOME/STOPS/VOICE/FAMILY/ALERTS/HISTORY) | PASS | screenshots incl. empty states |
+| Permission revoke → process kill (platform) → re-grant ONE_TIME → recovery | PASS | dumpsys permission states |
+| SOS button renders, tap-safe (no false trigger) | PASS | screenshot; full send/resolve PASS on physical earlier |
+| Hazard report UI renders; empty state correct | PASS | "No alerts yet", chips |
+| Hazard submit on emulator | NOT OBSERVED | 3 chip taps, no toast, `hazard_reports` EMPTY for group `5b7a` (Firestore REST). Suspect silent early-return (`AlertsScreen.tsx:81` `!groupId \|\| !userId`) — Phase-7 investigation. Guards NOT weakened. Submit+persist+offline+sync previously PASS on physical device |
+| On-device destination-select picker flow | NOT OBSERVABLE | Route fired via saved ride-plan destination (`MapScreen.tsx:146-161`), not via Create-Ride modal typing; modal flow not exercised on device |
+| Anti-spoof/NIS on-device behavior | NOT OBSERVABLE | Unit-tested only; spoof guard verified in code (`RouteOverlay.tsx:91`) |
+| Road routing (server) | PASS | 858 pts Pune→Lonavala; 17.3 km on-device leg |
+| ML ETA (server + on-device render) | PASS | sidecar 200s, 33 min rendered, no fallback warnings |
+
+### C. Phase-7 cleanup items (not Phase-6 blockers)
+1. `SosOverlayMapLayer` calls setState during render → `Cannot update a component
+   ('MapScreen')` warning (logcat stack). Dev-only, no crash.
+2. `` `new NativeEventEmitter()` without addListener/removeListeners `` warnings
+   from `App` (dev-only).
+3. Persistent dev toast "Cannot connect to Metro" (HMR channel; bundle serving
+   via `10.0.2.2:8081` works; `adb reverse` verified present).
+4. OFFLINE badge shown while socket data flows (badge source vs data plane
+   disagree; VOX connect/disconnect churn in Node log).
+5. No auth session auto-restore (Login after every process death); ride context
+   auto-restores last ride after login.
+6. Hazard chip silent no-op path (§B) — add user-visible feedback or log.
+7. `docs/SETUP_CREDENTIALS.md:11` names the app variable `MAPBOX_ACCESS_TOKEN`;
+   code uses `MAPBOX_TOKEN` (`app/.env`, `MapScreen.tsx:56`).
+
+### D. Final regression (2026-09-27, after all verification; no code changed)
+app 136/136 · tracking 114/114 · hazard-sos 134/134 · routing-client 34/34 ·
+routing-server 56/56 · fl-voice 6/6 = **480/480 PASS**.
+
+## Final status (2026-09-27): PASS with NOTED limitations
+Every triggerable on-device check passed, including the complete
+mobile → Node → Mapbox → LightGBM → app loop with rendered distance + ETA.
+Remaining items are explicitly NOT OBSERVED (hazard submit on emulator,
+destination-picker typing, on-device anti-spoof) — recorded above, none
+downgraded to PASS. Nothing committed or pushed.

@@ -27,8 +27,8 @@
   --pothole:#B25E00; --oil:#5A554B; --crash:#D92B24; --debris:#B25E00; --animal:#147A47; --lane:#1B55C9; --weather:#1B55C9;
   /* shape scale (M3) */
   --r8:8px; --r12:12px; --r16:16px; --r20:20px; --r28:28px; --r48:48px;
-  /* motion */
-  --ease:cubic-bezier(.2,0,0,1); --enter:280ms; --press:90ms;
+  /* motion (house: demo.html + src/ui/motion.ts) */
+  --ease:cubic-bezier(.22,.8,.2,1); --spring:cubic-bezier(.34,1.45,.5,1); --enter:280ms; --press:90ms;
   --shadow:0 6px 24px rgba(20,19,15,.10), 0 1px 3px rgba(20,19,15,.07);
 }
 html[data-theme="dark"]{
@@ -121,8 +121,8 @@ input,textarea{font:inherit; color:inherit}
 /* ===== buttons (≥48dp targets) ===== */
 .btn{min-height:52px; border-radius:14px; display:flex; align-items:center; justify-content:center; gap:8px;
   font-family:'OP'; font-weight:800; font-size:16.5px; padding:0 18px; width:100%;
-  transition:transform var(--press) var(--ease), opacity .18s; user-select:none}
-.btn:active{transform:scale(.96)}
+  transition:transform 180ms var(--spring), opacity .18s; user-select:none}
+.btn:active{transform:scale(.96); transition-duration:90ms; transition-timing-function:var(--ease)}
 .btn.primary{background:var(--pri); color:var(--priInk)}
 .btn.tonal{background:var(--card2); color:var(--ink)}
 .btn.ghost{border:1.5px solid var(--line2); color:var(--ink)}
@@ -131,8 +131,8 @@ input,textarea{font:inherit; color:inherit}
 .btn.sm-btn{min-height:44px; font-size:13.5px; border-radius:10px; width:auto; padding:0 14px}
 .btn[disabled]{opacity:.45; pointer-events:none}
 .iconbtn{width:48px; height:48px; min-width:48px; border-radius:24px; display:flex; align-items:center; justify-content:center;
-  transition:transform var(--press) var(--ease)}
-.iconbtn:active{transform:scale(.92)}
+  transition:transform 180ms var(--spring)}
+.iconbtn:active{transform:scale(.94); transition-duration:90ms}
 .iconbtn.filled{background:var(--card); border:1.5px solid var(--line)}
 .iconbtn.danger{background:#D92B24}
 .iconbtn.pri{background:var(--pri)}
@@ -142,21 +142,21 @@ input,textarea{font:inherit; color:inherit}
 .chip{min-height:46px; border-radius:99px; border:1.5px solid var(--line2); padding:10px 14px;
   display:inline-flex; align-items:center; gap:6px; font-family:'OP'; font-weight:700; font-size:13.5px; color:var(--ink2);
   transition:all .18s var(--ease); user-select:none}
-.chip:active{transform:scale(.96)}
+.chip:active{transform:scale(.96); transition-duration:90ms}
 .chip.on{border-color:var(--pri); color:var(--ink); background:var(--card); font-weight:800}
 .chips{display:flex; flex-wrap:wrap; gap:8px}
 
 /* rows / tiles */
 .lr{min-height:56px; display:flex; align-items:center; gap:12px; padding:8px 14px;
   background:var(--card); border:1.5px solid var(--line); border-radius:16px; width:100%;
-  transition:transform var(--press) var(--ease); text-align:left}
-.lr:active{transform:scale(.985)}
+  transition:transform 180ms var(--spring); text-align:left}
+.lr:active{transform:scale(.985); transition-duration:90ms}
 .lr .ii{width:38px; height:38px; border-radius:12px; background:var(--card2); display:flex; align-items:center; justify-content:center; flex:none}
 .tile{background:var(--card); border:1.5px solid var(--line); border-radius:16px; padding:12px; flex:1}
 .tile .v{font-family:'OPM','OP',monospace; font-size:17px; color:var(--ink)}
 .tile .l,.tile .label{margin-top:3px}
-.saved{display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:14px; border:1.5px solid var(--line); background:var(--card); width:100%; text-align:left; transition:transform var(--press) var(--ease)}
-.saved:active{transform:scale(.98)}
+.saved{display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:14px; border:1.5px solid var(--line); background:var(--card); width:100%; text-align:left; transition:transform 180ms var(--spring)}
+.saved:active{transform:scale(.985); transition-duration:90ms}
 
 /* segmented + toggle + fields */
 .seg{display:flex; gap:2px; background:var(--card2); border-radius:16px; padding:3px}
@@ -184,10 +184,15 @@ input,textarea{font:inherit; color:inherit}
 
 /* ===== screens + transitions ===== */
 #screenarea{flex:1; position:relative; overflow:hidden; display:flex; flex-direction:column}
-.screen{position:absolute; inset:0; display:flex; flex-direction:column; background:var(--bg);
-  animation:enter var(--enter) var(--ease) both}
+.screen{position:absolute; inset:0; display:flex; flex-direction:column; background:var(--bg)}
 .screen.no-anim{animation:none}
-@keyframes enter{from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:none}}
+.screen.in-f{animation:inF .3s var(--ease) both}
+.screen.in-b{animation:inB .3s var(--ease) both}
+.screen.leave{visibility:visible; z-index:1; animation:outAny .3s ease both}
+@keyframes inF{from{opacity:0; transform:translateX(34px)} to{opacity:1; transform:none}}
+@keyframes inB{from{opacity:0; transform:translateX(-28px)} to{opacity:1; transform:none}}
+@keyframes outAny{to{opacity:0}}
+@keyframes enter{from{opacity:0; transform:translateY(12px)} to{opacity:1; transform:none}}
 .stagger>*{animation:enter var(--enter) var(--ease) both}
 .stagger>*:nth-child(2){animation-delay:45ms} .stagger>*:nth-child(3){animation-delay:90ms}
 .stagger>*:nth-child(4){animation-delay:135ms} .stagger>*:nth-child(5){animation-delay:180ms} .stagger>*:nth-child(n+6){animation-delay:225ms}
@@ -204,17 +209,16 @@ input,textarea{font:inherit; color:inherit}
 .dock{position:absolute; left:50%; transform:translateX(-50%); bottom:calc(10px + env(safe-area-inset-bottom, 0px));
   width:min(92%, 392px); z-index:40}
 .dock-inner{display:flex; gap:2px; padding:5px; border-radius:99px}
-.dock button{flex:1; min-height:46px; border-radius:99px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; color:var(--ink3); font-family:'OP'; font-weight:800; font-size:10px; letter-spacing:.8px; text-transform:uppercase; position:relative; transition:color .18s}
+.dock button{position:relative; z-index:1; flex:1; min-height:46px; border-radius:99px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; color:var(--ink3); font-family:'OP'; font-weight:800; font-size:10px; letter-spacing:.8px; text-transform:uppercase; transition:color .18s, transform 180ms var(--spring)}
+.dock button:active{transform:scale(.93); transition-duration:90ms}
 .dock button.on{color:var(--priInk)}
-.dock button.on .well{opacity:1; transform:scale(1)}
-.dock .well{position:absolute; inset:3px; border-radius:99px; background:var(--pri); opacity:0; transform:scale(.85); transition:all .25s cubic-bezier(.2,0,0,1)}
-
+.slidewell{position:absolute; top:5px; bottom:5px; left:5px; width:0; border-radius:99px; background:var(--pri); transition:left .32s var(--spring), width .32s var(--spring); z-index:0}
 /* sheets (transaction layer) */
 .backdrop{position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .2s var(--ease); z-index:60}
 .backdrop.on{opacity:1}
 .sheet{position:absolute; left:0; right:0; bottom:0; z-index:61; background:var(--card); border-radius:28px 28px 0 0;
   padding:8px 16px calc(14px + env(safe-area-inset-bottom,0px)); max-height:82%;
-  transform:translateY(110%); transition:transform .32s cubic-bezier(.2,0,0,1)}
+  transform:translateY(110%); transition:transform .42s var(--spring)}
 .sheet.glassy{background:var(--glass); backdrop-filter:blur(18px) saturate(1.4); -webkit-backdrop-filter:blur(18px) saturate(1.4); border:1px solid var(--glassBd); border-bottom:0}
 .sheet.on{transform:translateY(0)}
 .sheet .grab{width:40px; height:4px; border-radius:2px; background:var(--line2); margin:2px auto 10px}
@@ -225,11 +229,14 @@ input,textarea{font:inherit; color:inherit}
 .solidbody{background:var(--card); border-radius:16px; padding:12px}
 
 /* toast */
-#toast{position:absolute; left:16px; right:16px; bottom:calc(84px + env(safe-area-inset-bottom,0px)); z-index:80;
-  display:flex; flex-direction:column; gap:8px; pointer-events:none}
-.toast{background:var(--ink); color:var(--bg); border-radius:14px; padding:12px 14px; font-size:13.5px; font-weight:500;
-  display:flex; gap:8px; align-items:center; animation:enter .25s var(--ease) both; max-width:100%}
-.toast.err{background:#B42318; color:#fff}
+#toast{position:absolute; left:14px; right:14px; bottom:calc(250px + env(safe-area-inset-bottom,0px)); z-index:80;
+  display:flex; flex-direction:column; gap:8px; pointer-events:none; align-items:center}
+.toast{pointer-events:auto; animation:toastIn .5s var(--spring) both; max-width:100%}
+.toast.out{animation:toastOut .3s ease both}
+@keyframes toastIn{from{opacity:0; transform:translateY(-18px) scale(.94)} to{opacity:1; transform:none}}
+@keyframes toastOut{to{opacity:0; transform:translateY(-10px) scale(.96)}}
+.toast .sign{padding:11px 16px; border-radius:16px; min-height:52px}
+.toast .sign .pt{font-size:15.5px; letter-spacing:-.005em; text-transform:none; font-weight:800}
 
 /* empty / loading states */
 .dots{display:flex; gap:9px; height:14px; align-items:center; justify-content:center}
@@ -331,6 +338,78 @@ html[data-theme="dark"] .moving .ring{background:rgba(255,106,26,.3)}
 .stars button.on{color:var(--pri)}
 .stars button:active{transform:scale(.9)}
 .list-item-note{font-size:12px; color:var(--ink3)}
+/* ===== road-sign plate + road-mode floating chrome (demo.html / MapScreen house anatomy) ===== */
+.sign{position:relative; border-radius:18px; padding:14px 18px; background:var(--sign-bg,#0C7A47); color:var(--sign-fg,#fff);
+  display:flex; align-items:center; gap:14px; text-align:left;
+  --sign-rim:#fff; --sign-bg:#0C7A47; --sign-fg:#fff}
+.sign::before{content:''; position:absolute; inset:4px; border-radius:14px; border:2px solid var(--sign-rim); opacity:.92; pointer-events:none}
+.sign.green{--sign-bg:#0C7A47; --sign-fg:#fff; --sign-rim:#fff}
+.sign.yellow{--sign-bg:#FFC20E; --sign-fg:#14140F; --sign-rim:#14140F}
+.sign.red{--sign-bg:#D92B24; --sign-fg:#fff; --sign-rim:#fff}
+.sign.white{--sign-bg:#F4F1E8; --sign-fg:#14140F; --sign-rim:#14140F}
+.sign.blue{--sign-bg:#1B55C9; --sign-fg:#fff; --sign-rim:#fff}
+.sign.black{--sign-bg:#14140F; --sign-fg:#F4F1E8; --sign-rim:#F4F1E8}
+html[data-theme="dark"] .sign.white{--sign-bg:#2A2823; --sign-fg:#F4F1E8; --sign-rim:#F4F1E8}
+.sign .pt{font-size:26px; line-height:1; font-weight:900; letter-spacing:-.02em; text-transform:uppercase}
+.sign .ps{font-size:13.5px; font-weight:650; opacity:.85; margin-top:4px; line-height:1.1}
+.sign.small .pt{font-size:18px}
+.sign .picon{flex:none}
+.sign.flip{animation:flipIn .45s var(--ease) both}
+@keyframes flipIn{from{transform:perspective(600px) rotateX(-70deg); opacity:0} to{transform:none; opacity:1}}
+.shake{animation:shake .45s}
+@keyframes shake{20%,60%{transform:translateX(-8px)} 40%,80%{transform:translateX(8px)}}
+@keyframes dashm{to{transform:translateX(-84px)}}
+.rhdr{position:absolute; left:12px; right:12px; top:12px; z-index:9; display:flex; gap:10px; align-items:center}
+.rhdr .tbox{flex:1; min-width:0; height:44px; border-radius:14px; background:var(--card); border:1.5px solid var(--line);
+  display:flex; align-items:center; padding:0 12px; font-family:'OP'; font-weight:700; font-size:16px; color:var(--ink);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.livepill{flex:none; height:44px; min-width:84px; border-radius:14px; background:var(--card); border:1.5px solid var(--line);
+  display:flex; align-items:center; justify-content:center; gap:7px; font-family:'OP'; font-weight:800; font-size:12px; letter-spacing:1px; color:var(--ink)}
+.livepill i{width:8px; height:8px; border-radius:4px; background:var(--ok); animation:blink 1.6s infinite}
+.livepill.rdy i{background:var(--warn); color:var(--ink)}
+@keyframes blink{50%{opacity:.25}}
+.platewrap{position:absolute; left:12px; right:12px; top:70px; z-index:9}
+.platewrap .sign{width:100%; min-height:82px; cursor:pointer; transition:transform 180ms var(--spring)}
+.platewrap .sign:active{transform:scale(.985); transition-duration:90ms}
+.sidecol{position:absolute; right:12px; top:188px; z-index:9; display:flex; flex-direction:column; gap:10px}
+.sidebtn{width:58px; height:64px; border-radius:16px; background:var(--card); border:1.5px solid var(--line);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+  font-family:'OP'; font-weight:800; font-size:9.5px; letter-spacing:.8px; color:var(--ink2);
+  transition:transform 180ms var(--spring)}
+.sidebtn:active{transform:scale(.94); transition-duration:90ms}
+.sidebtn.on{border-color:var(--pri); color:var(--ink); box-shadow:0 0 0 2px rgba(255,77,0,.25)}
+html[data-theme="dark"] .sidebtn.on{box-shadow:0 0 0 2px rgba(255,106,26,.3)}
+.turn{position:absolute; left:14px; right:14px; top:170px; z-index:8; display:flex; justify-content:center; pointer-events:none}
+.turn span{background:var(--card); border:1.5px solid var(--line); border-radius:12px; padding:7px 12px;
+  font-family:'OPM','OP',monospace; font-weight:700; font-size:13px; color:var(--ink); box-shadow:var(--shadow)}
+.turn.flip{animation:inF .35s var(--ease) both}
+.cluster{position:absolute; left:14px; right:14px; bottom:calc(178px + env(safe-area-inset-bottom,0px)); z-index:8;
+  display:flex; align-items:flex-end; gap:10px; pointer-events:none}
+.cluster>*{pointer-events:auto; transition:transform 180ms var(--spring)}
+.cluster>:active{transform:scale(.97); transition-duration:90ms}
+.cspd{background:var(--card); border:1.5px solid var(--line); border-radius:18px; padding:10px 16px; display:flex; align-items:flex-end; gap:6px}
+.cspd .n{font-family:'OPM','OP',monospace; font-weight:700; font-size:44px; line-height:.95; color:var(--ink); font-variant-numeric:tabular-nums; min-width:70px}
+.cspd .u{font-family:'OP'; font-weight:800; font-size:10px; letter-spacing:1px; color:var(--ink3); margin-bottom:6px}
+.ceta{background:var(--card); border:1.5px solid var(--line); border-radius:18px; padding:9px 14px}
+.ceta .v{font-family:'OPM','OP',monospace; font-weight:700; font-size:19px; color:var(--ink)}
+.ceta .l{font-family:'OP'; font-weight:800; font-size:9.5px; letter-spacing:1px; color:var(--ink3); margin-top:2px}
+.keys{position:absolute; left:0; right:0; bottom:calc(92px + env(safe-area-inset-bottom,0px)); z-index:10;
+  display:flex; gap:10px; padding:10px 14px}
+.key{flex:1; height:74px; border-radius:18px; background:var(--card); border:1.5px solid var(--line);
+  display:grid; place-items:center; align-content:center; gap:4px; font-family:'OP'; font-weight:800; font-size:10.5px; letter-spacing:.8px;
+  color:var(--ink2); transition:transform 180ms var(--spring); user-select:none; position:relative; overflow:hidden; touch-action:none}
+.key:active{transform:scale(.96); transition-duration:90ms}
+.key.on{border-color:var(--pri); color:var(--ink); box-shadow:0 0 0 2px rgba(255,77,0,.22)}
+.key.keysos{flex:1.25; background:#D92B24; border-color:#cf2620; color:#fff; font-size:13px}
+.keysos .fill{position:absolute; inset:4px; border-radius:14px; background:rgba(0,0,0,.25); transform:scale(0); transform-origin:50% 50%}
+.keysos.holding .fill{transform:scale(1); transition:transform 1.3s linear}
+.rpin{position:absolute; transform:translate(-50%,-50%); z-index:5; display:flex; align-items:center; gap:4px}
+.rpin .av{width:30px; height:30px; border-radius:15px; border:2px solid #fff; background:var(--card2); color:var(--ink);
+  font-family:'OP'; font-weight:900; font-size:11px; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 8px rgba(20,19,15,.25)}
+.rpin .gap{font-family:'OPM','OP',monospace; font-size:10px; color:var(--ink2); background:var(--card); border:1px solid var(--line); border-radius:8px; padding:1px 5px; white-space:nowrap}
+html[data-theme="dark"] .rpin .av{border-color:#3a3931}
+.vig{position:absolute; left:0; right:0; top:0; height:110px; pointer-events:none; z-index:3; opacity:.7; background:linear-gradient(to bottom, var(--bg), transparent)}
+.vig.b{top:auto; bottom:0; height:160px; background:linear-gradient(to top, var(--bg) 55%, transparent)}
 @media (prefers-reduced-motion:reduce){ *{animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important} }
 </style>
 <style>
@@ -495,11 +574,12 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appl
 let toastTimer = null;
 function toast(msg, kind = '') {
   const t = document.createElement('div');
-  t.className = 'toast ' + kind;
-  t.innerHTML = ic(kind === 'err' ? 'hazard' : 'check', 18) + esc(msg);
+  t.className = 'toast';
+  const tone = kind === 'err' ? 'red' : 'black';
+  t.innerHTML = `<div class="sign ${tone} compact"><span class="picon">${ic(kind === 'err' ? 'hazard' : 'check', 22)}</span><div style="min-width:0"><div class="pt">${esc(msg)}</div></div></div>`;
   $('#toast').appendChild(t);
-  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; }, 2200);
-  setTimeout(() => t.remove(), 2600);
+  setTimeout(() => { t.classList.add('out'); }, 2400);
+  setTimeout(() => t.remove(), 2820);
 }
 
 /* ---------- map sketch ---------- */
@@ -566,11 +646,14 @@ function paint(opts = {}) {
   const def = R.fn[cur.name];
   if (!def) { area.innerHTML = '<div class="pad">Screen missing</div>'; return; }
   const old = area.firstElementChild;
+  if (old) {
+    if (opts.pop || opts.noAnim) old.remove();
+    else { old.classList.add('leave'); setTimeout(() => old.remove(), 330); }
+  }
   const el = document.createElement('div');
-  el.className = 'screen' + (opts.pop || opts.noAnim ? ' no-anim' : '');
+  el.className = 'screen' + (opts.noAnim ? ' no-anim' : opts.pop ? ' in-b' : ' in-f');
   el.innerHTML = def.html(cur.arg);
   area.appendChild(el);
-  if (old) old.remove();
   def.mount && def.mount(el, cur.arg, opts);
 }
 
@@ -717,6 +800,7 @@ R.fn.otp = {
       if (val === '000000' && !msg.dataset.shown) {
         // honest failure state demo: type 000000 to see the error branch
         msg.dataset.err = '1'; msg.textContent = 'That code didn’t match. Try again.';
+        const ob = $('#otp', el); ob.classList.add('shake'); setTimeout(() => ob.classList.remove('shake'), 520);
         msg.dataset.shown = '1'; val = ''; draw(); return;
       }
       clearInterval(tick);
@@ -795,111 +879,144 @@ R.fn.main = {
   html: () => `<div id="tabmount" style="flex:1; display:flex; flex-direction:column; min-height:0; position:relative">${{
     ride: tabRide, crews: tabCrews, trips: tabTrips, me: tabMe,
   }[M.tab]()}</div>
-  <div class="dock"><div class="glass glass-big"><div class="dock-inner">${TABS.map((t) => `
-    <button class="${t.key === M.tab ? 'on' : ''}" data-tab="${t.key}" aria-selected="${t.key === M.tab}"><span class="well"></span>
+  <div class="dock"><div class="glass glass-big"><div class="dock-inner" style="position:relative"><span class="slidewell" id="slidewell"></span>${TABS.map((t) => `
+    <button class="${t.key === M.tab ? 'on' : ''}" data-tab="${t.key}" aria-selected="${t.key === M.tab}">
     ${ic(t.icon, 21, '', t.key === M.tab ? 'var(--priInk)' : 'currentColor')}<span>${t.label}</span></button>`).join('')}</div></div></div>`,
   mount(el) {
+    const well = $('#slidewell', el);
+    const slideTo = (btn) => { well.style.left = btn.offsetLeft + 'px'; well.style.width = btn.offsetWidth + 'px'; };
     $$('[data-tab]', el).forEach((b) => b.onclick = () => {
       M.tab = b.dataset.tab;
-      b.closest('.dock').querySelectorAll('button').forEach((x) => {
+      $$('[data-tab]', el).forEach((x) => {
         const on = x.dataset.tab === M.tab;
         x.classList.toggle('on', on); x.setAttribute('aria-selected', on);
-        x.querySelector('.well').style.opacity = on ? 1 : 0;
-        x.querySelector('.well').style.transform = on ? 'scale(1)' : 'scale(.85)';
         x.querySelector('svg').setAttribute('stroke', on ? 'var(--priInk)' : 'currentColor');
+        if (on) slideTo(x);
       });
-      $('#tabmount', el).innerHTML = { ride: tabRide, crews: tabCrews, trips: tabTrips, me: tabMe }[M.tab]();
+      const tm = $('#tabmount', el);
+      tm.innerHTML = { ride: tabRide, crews: tabCrews, trips: tabTrips, me: tabMe }[M.tab]();
+      $tmSlide(tm);
       bindTab(el, M.tab);
     });
+    const on = $('[data-tab="' + M.tab + '"]', el);
+    /* position the well without transition on first paint */
+    well.style.transition = 'none'; if (on) slideTo(on); requestAnimationFrame(() => well.style.transition = '');
     bindTab(el, M.tab);
   },
 };
+function $tmSlide(tm) { $$('> *', tm).forEach((c, i) => { c.style.animation = 'inF .3s var(--ease) both'; c.style.animationDelay = i * 40 + 'ms'; }); }
 
-/* --- Ride tab: map-first home, SOS pinned (Life360 pattern) --- */
+/* --- Ride tab: ROAD MODE — home parity with demo.html live + MapScreen --- */
+function rideStatus() {
+  if (S.sos.phase === 'active') return { tone: 'red', icon: 'sos', t: 'SOS SENT', s: 'Crew notified — tap to open', key: 'sos' };
+  if (S.trip.spoof) return { tone: 'red', icon: 'hazard', t: 'LOCATION FLAG', s: 'Speed disagreed with IMU (demo)', key: 'spoof' };
+  if (S.trip.phase === 'live') return { tone: 'green', icon: 'crews', t: 'GROUP OK', s: `Nearest rider ${['124 m', '340 m', '86 m'][Math.floor(S.trip.km / 9) % 3]} · tap to fit all`, key: 'ok' };
+  if (S.plan) { const r = DATA.routes[S.plan.routeIdx || 0]; return { tone: 'white', icon: 'navi', t: S.plan.dest.split(',')[0].toUpperCase().slice(0, 16), s: `${r.km} km · ${r.min} min · ${S.plan.when || 'time not set'}`, key: 'plan' }; }
+  return { tone: 'yellow', icon: 'crews', t: 'START A RIDE', s: `${DATA.crew.name} · plan below`, key: 'idle' };
+}
+function toLabel() { return S.plan ? S.plan.dest.split(',')[0].slice(0, 10).toUpperCase() : 'NANDI HILLS'; }
+function etaClock() { const d = new Date(Date.now() + S.trip.eta * 60000); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function remainingKm() { return Math.max(0, 42 - S.trip.km).toFixed(1); }
 function tabRide() {
   const live = S.trip.phase === 'live';
-  const next = S.plan;
   return `
   <div class="mapwrap">
-    ${mapSvg({ draw: !live })}
-    <div class="mpin" style="left:12%;top:88%"><span class="ic">${ic('me', 16)}</span><span class="cap">You</span></div>
-    ${next ? pin(83, 18, 'dest', esc(next.dest)) : ''}
-    ${hzPin(DATA.hazards[0], 30, 55)} ${hzPin(DATA.hazards[1], 55, 34)}
-    ${S.hazardsLive.map((h, i) => hzPin(h, 78 - i * 6, 44 + i * 8)).join('')}
+    ${mapSvg({ draw: true })}
+    <div class="vig"></div><div class="vig b"></div>
+    ${[['P', '11%', '72%', '124 m'], ['M', '34%', '48%', ''], ['R', '58%', '62%', '340 m']].map((r) => `<div class="rpin" style="left:${r[1]};top:${r[2]}"><span class="av">${r[0]}</span>${r[3] ? `<span class="gap">${r[3]}</span>` : ''}</div>`).join('')}
     ${live ? `<div class="moving" id="livepin" style="left:12%;top:76%"><span class="ring"></span><span class="dot"></span></div>` : ''}
-    <div style="position:absolute; left:12px; right:12px; top:12px; z-index:8">
-      <div class="glass" style="border-radius:20px; padding:10px 12px">
-        <div class="row">
-          <div class="grow"><div class="t-label">Good to see you</div><div class="t-h2" style="margin-top:2px">Hey ${esc(S.user.name.split(' ')[0])} 👋</div></div>
-          <span class="plate ember">DEMO</span>
-          <button class="iconbtn" data-go-me-notifs aria-label="notifications">${ic('bell', 22)}${S.notifs.some((n) => !n.read) ? `<span style="position:absolute;top:9px;right:9px;width:9px;height:9px;border-radius:5px;background:var(--pri)"></span>` : ''}</button>
-        </div>
-        <div class="row" style="margin-top:8px; gap:8px">
-          <button class="chip" id="voxchip" style="flex:1">${ic('mic', 16)} VOX</button>
-          <button class="chip" id="hzchip" style="flex:1">${ic('hazard', 16)} Hazard</button>
-          <button class="chip" id="safechip" style="flex:1">${ic('shield', 16)} Safety</button>
-        </div>
-      </div>
+    ${pin(83, 16, 'dest', toLabel())}
+    ${hzPin(DATA.hazards[1], 52, 40)}
+    <div class="rhdr">
+      <button class="iconbtn filled" data-ride-crews aria-label="rides list">${ic('crews', 22)}</button>
+      <div class="tbox" id="rtit">${esc(DATA.crew.ride)}</div>
+      <span class="demo-chip">DEMO</span>
+      <div class="livepill ${live ? '' : 'rdy'}"><i></i>${live ? 'LIVE' : 'READY'}</div>
     </div>
-    <div class="mapctrl">
-      <button class="iconbtn" id="mtheme" aria-label="toggle dark mode">${ic('settings', 22)}</button>
-      <button class="iconbtn" id="mcenter" aria-label="recenter">${ic('navi', 22)}</button>
+    <div class="platewrap" id="pw"></div>
+    <div class="turn" id="turng"><span>↰ LEFT · HENNUR RD · 450 M</span></div>
+    <div class="sidecol">
+      <button class="sidebtn" id="sgrp" aria-label="show the whole group">${ic('crews', 20)}<span>GROUP</span></button>
+      <button class="sidebtn on" id="sfollow" aria-label="follow my location">${ic('navi', 20)}<span>FOLLOW</span></button>
     </div>
-    <div class="sos-fab-wrap">
-      <button class="sos-live" id="sosfab" aria-label="SOS — tap for instant SOS, hold to arm with countdown">SOS</button>
+    <div class="cluster">
+      <div class="cspd"><span class="n" id="cln">${live ? Math.round(S.trip.speed) : '--'}</span><span class="u">KM/H</span></div>
+      <div class="ceta"><div class="v" id="clet">${live ? etaClock() : '--:--'}</div><div class="l">ETA ${toLabel()}</div></div>
+      <div class="ceta"><div class="v" id="clkm">${live ? remainingKm() : '--'}</div><div class="l">KM LEFT</div></div>
     </div>
-  </div>
-  <div style="padding:12px 16px calc(84px + env(safe-area-inset-bottom,0px)); background:var(--bg)">
-    ${live ? liveSummary() : next ? planSummary() : idleSummary()}
-  </div>`;
-}
-function idleSummary() {
-  return `<div class="card card-raised stagger" style="display:flex; flex-direction:column; gap:10px">
-    <div class="row"><div class="grow"><div class="t-h3">${esc(DATA.crew.ride)}</div><div class="t-sm">with ${esc(DATA.crew.name)} · 4 riders</div></div>
-    <span class="avatarstack"><b>P</b><b>A</b><b>M</b><b>I</b></span></div>
-    <div class="row" style="gap:8px">
-      <button class="btn primary" style="flex:2" id="planbtn">${ic('pin', 18)} Plan a ride</button>
-      <button class="btn ghost" style="flex:1" id="gocrews">Crew page</button>
-    </div>
-  </div>`;
-}
-function planSummary() {
-  const r = DATA.routes[S.plan.routeIdx || 0];
-  return `<div class="card card-raised" style="display:flex; flex-direction:column; gap:10px">
-    <div class="row"><span class="plate">Planned</span><div class="grow t-h3">${esc(S.plan.dest)}</div></div>
-    <div class="row" style="gap:8px">
-      <div class="tile"><div class="v num">${r.km} km</div><div class="label t-xs">DISTANCE</div></div>
-      <div class="tile"><div class="v num">${r.min} min</div><div class="label t-xs">ETA · ${r.eta}</div></div>
-      <button class="btn primary small" id="contplan" style="flex:0 0 128px">${S.plan.when ? 'Itinerary' : 'Continue'}</button>
-    </div>
-    ${S.plan.when ? `<div class="t-xs">${ic('clock', 13)} ${esc(S.plan.when)} · invite code <b>${esc(DATA.crew.code)}</b></div>` : ''}
-  </div>`;
-}
-function liveSummary() {
-  return `<div class="card card-raised" style="display:flex; flex-direction:column; gap:10px">
-    <div class="row"><span class="plate red">Riding</span><div class="grow t-h3">Nandi Hills run</div>
-    <button class="btn primary small" id="openlive" style="flex:0 0 118px">Open live</button></div>
-    <div class="row" style="gap:8px">
-      <div class="tile"><div class="v num" id="hspeed">${S.trip.speed} km/h</div><div class="label t-xs">SPEED</div></div>
-      <div class="tile"><div class="v num" id="hkm">${S.trip.km.toFixed(1)} km</div><div class="label t-xs">DONE</div></div>
-      <div class="tile"><div class="v num" id="heta">${S.trip.eta} min</div><div class="label t-xs">ETA</div></div>
+    <div class="keys">
+      <button class="key keysos" id="ksos" aria-label="hold to arm SOS, or tap to open">SOS<span class="fill"></span></button>
+      <button class="key" id="ksig">${ic('phone', 22)}<span>SIGNAL</span></button>
+      <button class="key" id="khz">${ic('hazard', 22)}<span>HAZARD</span></button>
+      <button class="key" id="ktalk">${ic('mic', 22)}<span>TALK</span></button>
     </div>
   </div>`;
 }
 function bindTab(el, tab) {
   if (tab === 'ride') {
-    $('#planbtn', el) && ($('#planbtn', el).onclick = () => go('where'));
-    $('#gocrews', el) && ($('#gocrews', el).onclick = () => { M.tab = 'crews'; go('crew'); });
-    $('#contplan', el) && ($('#contplan', el).onclick = () => go(S.plan.when ? 'plandone' : 'route'));
-    $('#openlive', el) && ($('#openlive', el).onclick = () => go('live'));
-    $('#sosfab', el).onclick = () => { toast(S.sos.practice ? 'SOS is in practice mode (mock)' : 'SOP simulated — nothing real is sent'); go('sos'); };
-    $('#voxchip', el).onclick = () => go('vox');
-    $('#hzchip', el).onclick = () => go('hzrep');
-    $('#safechip', el).onclick = () => go('safe');
-    $('#mtheme', el).onclick = () => prefsThemeSheet();
-    $('#mcenter', el).onclick = () => toast('Re-centered on you (mock)');
-    $('[data-go-me-notifs]', el) && ($('[data-go-me-notifs]', el).onclick = () => go('notifs'));
+    const pwEl = $('#pw', el);
+    const drawPlate = () => {
+      const st = rideStatus();
+      pwEl.innerHTML = `<div class="sign ${st.tone} flip" role="button" tabindex="0"><span class="picon">${ic(st.icon, 40, '', 'currentColor', 1.8)}</span>
+        <div style="min-width:0"><div class="pt" style="font-size:${st.t.length > 17 ? 23 : 26}px">${esc(st.t)}</div><div class="ps">${esc(st.s)}</div></div></div>`;
+      pwEl.firstElementChild.onclick = () => {
+        if (st.key === 'sos') go('sos');
+        else if (st.key === 'plan') go('crew');
+        else if (st.key === 'idle') go('where');
+        else fitAll(el);
+      };
+    };
+    drawPlate();
+    /* live loop: marker, speed wobble, eta clock */
+    const pinEl = $('#livepin', el);
+    let p = 0, raf;
+    const tick = () => {
+      if (!pinEl || !pinEl.isConnected) return;
+      if (S.trip.phase === 'live') {
+        if (!S.trip.routeBad) p = Math.min(1, p + 0.0022);
+        const pt = pointOnRoute(p);
+        pinEl.style.left = pt.x + '%'; pinEl.style.top = pt.y + '%';
+        S.trip.km = 42 * p;
+        S.trip.speed = 44 + Math.sin(Date.now() / 900) * 9;
+        const n = $('#cln', el); if (n) n.textContent = Math.round(S.trip.speed);
+        const k = $('#clkm', el); if (k) k.textContent = remainingKm();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    const et = setInterval(() => {
+      if (S.trip.phase === 'live' && S.trip.eta > 4) {
+        S.trip.eta--;
+        const e2 = $('#clet', el); if (e2) e2.textContent = etaClock();
+        const k2 = $('#clkm', el); if (k2) k2.textContent = remainingKm();
+      }
+    }, 4000);
+    new MutationObserver((m, obs) => { if (!pinEl || !pinEl.isConnected) { obs.disconnect(); } }).observe(el, { childList: true, subtree: true });
     $$('#tabmount [data-hz]', el).forEach((b) => b.onclick = () => hzDetail(b.dataset.hz));
+    $('#sgrp', el).onclick = () => fitAll(el);
+    $('#sfollow', el).onclick = function () {
+      this.classList.toggle('on');
+      toast(this.classList.contains('on') ? 'Following you (demo)' : 'Fitted to route (demo)');
+    };
+    $('.cluster', el).onclick = rideSheet;
+    $('#ksig', el).onclick = sigSheet;
+    $('#khz', el).onclick = () => go('hzrep');
+    $('#ktalk', el).onclick = () => go('vox');
+    /* two-phase SOS key: tap = instant flow; hold 1.3 s = armed countdown */
+    const ksos = $('#ksos', el);
+    let holdT = null, didHold = false;
+    ksos.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      didHold = false;
+      ksos.classList.add('holding');
+      holdT = setTimeout(() => { didHold = true; ksos.classList.remove('holding'); holdT = null; go('sos'); sosArm(); }, 1300);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => ksos.addEventListener(ev, () => {
+      if (holdT) { clearTimeout(holdT); holdT = null; }
+      ksos.classList.remove('holding');
+    }));
+    ksos.addEventListener('click', () => { if (!didHold) { toast('SOS is simulated — tap opens the flow, hold arms it'); go('sos'); } });
+    const rc = $('[data-ride-crews]', el); rc && (rc.onclick = () => { M.tab = 'crews'; go('crew'); });
   }
   if (tab === 'crews') {
     $('#gocrew', el) && ($('#gocrew', el).onclick = () => go('crew'));
@@ -914,8 +1031,59 @@ function bindTab(el, tab) {
     $('[data-mos-reset]', el) && ($('[data-mos-reset]', el).onclick = () => fullReset());
   }
 }
-// helper used by RIDES list arrow
-// (kept minimal on purpose)
+function fitAll(el) {
+  const sv = el.querySelector('svg.map');
+  sv.style.transition = 'transform .9s var(--spring)';
+  sv.style.transformOrigin = '30% 60%';
+  sv.style.transform = 'scale(1.16)';
+  toast('Group fitted — 4 riders in frame (demo)');
+  setTimeout(() => { sv.style.transform = ''; }, 1100);
+}
+function sigSheet() {
+  openSheet(`<div class="solidbody stack sp-8">
+    <div class="row"><div class="t-h2 grow">Signal the crew</div><button class="shclose" data-close>${ic('close', 20)}</button></div>
+    <div class="t-sm">Quick canned pings — the demo sends none (HLC-stamped only in a real build).</div>
+    ${[['clock', 'Running late — start without me'], ['pin', 'Need a chai stop at 8 km'], ['check', 'All good, carry on']]
+      .map(([i, t]) => `<button class="sign white small" data-sig="${esc(t)}"><span class="picon">${ic(i, 28, '', 'currentColor', 1.8)}</span><div class="pt" style="font-size:16px; text-transform:none">${esc(t)}</div></button>`).join('')}
+  </div>`);
+  const sh = $('.sheet');
+  $('[data-close]', sh).onclick = closeSheet;
+  $$('[data-sig]', sh).forEach((b) => b.onclick = () => { closeSheet(); toast('Signal queued (mock): ' + b.dataset.sig); });
+}
+function rideSheet() {
+  openSheet(`<div class="solidbody stack sp-8">
+    <div class="row"><div class="t-h2 grow">Ride details</div><button class="shclose" data-close>${ic('close', 20)}</button></div>
+    <div class="row" style="gap:8px">
+      <div class="tile"><div class="v num">${remainingKm()} km</div><div class="label t-xs">LEFT · ${toLabel()}</div></div>
+      <div class="tile"><div class="v num">${etaClock()}</div><div class="label t-xs">ETA CLOCK</div></div>
+      <div class="tile"><div class="v num">Free</div><div class="label t-xs">FARE</div></div>
+    </div>
+    <div class="t-label">DEMO CONTROLS</div>
+    <button class="btn tonal" data-a="diag">${ic('info', 18)} Tracking diagnostics (EKF / IMU)</button>
+    <button class="btn tonal" data-a="fallback">${ic('map', 18)} Simulate map-tile fallback</button>
+    ${S.trip.phase === 'live' ? `<button class="btn sos" data-a="end">${ic('power', 18)} End ride</button>` : `<button class="btn primary" data-a="start">${ic('navi', 18)} Start ride (mock)</button>`}
+  </div>`);
+  const sh = $('.sheet');
+  $('[data-close]', sh).onclick = closeSheet;
+  $$('[data-a]', sh).forEach((b) => b.onclick = () => {
+    closeSheet();
+    if (b.dataset.a === 'diag') diagnostics();
+    if (b.dataset.a === 'fallback') { S.trip.routeBad = true; paint(); toast('Map tile fallback engaged (simulated)'); }
+    if (b.dataset.a === 'end') endRide();
+    if (b.dataset.a === 'start') startRideMock();
+  });
+}
+function startRideMock() {
+  S.trip.phase = 'live'; S.trip.km = 0;
+  S.trip.eta = DATA.routes[S.plan ? S.plan.routeIdx || 0 : 0].min;
+  resetRoute('main'); M.tab = 'ride'; paint();
+  toast('Ride started — tracking live (demo)');
+}
+function endRide() {
+  S.trip.phase = 'arrived';
+  S.trips = [{ dest: S.plan ? S.plan.dest : 'Nandi Hills Base Cafe', date: 'Today ' + nowHM(), km: 42, dur: '1 h', medal: '—', notes: '' }, ...S.trips];
+  go('arrive');
+}
 </script>
 
 <script>
@@ -924,7 +1092,7 @@ function tabCrews() {
   return `
   <div class="hdr"><div class="brand grow"><span class="mark">W</span><span class="tt">Crews</span></div>
     <button class="iconbtn filled" id="gojoin" aria-label="join with code">${ic('plus', 22)}</button></div>
-  <div class="scroll col grow stack" style="padding:4px 16px 96px">
+  <div class="scroll col grow stack stagger" style="padding:4px 16px 96px">
     <div class="lr" id="gocrew" role="button">
       <span class="ii">${ic('crews', 20, '', 'var(--pri)')}</span>
       <span class="grow"><span class="t-h3" style="display:block">${esc(DATA.crew.name)}</span>
@@ -959,7 +1127,7 @@ function tabTrips() {
   const notifs = S.notifs;
   return `
   <div class="hdr"><div class="tt">Trips</div><span class="demo-chip">No fares — group rides</span></div>
-  <div class="scroll col grow stack" style="padding:4px 16px 96px">
+  <div class="scroll col grow stack stagger" style="padding:4px 16px 96px">
     ${list}
     <button class="lr" id="gonotifs" role="button">
       <span class="ii">${ic(notifs.some((n) => !n.read) ? 'bell' : 'info', 20, '', notifs.some((n) => !n.read) ? 'var(--pri)' : 'var(--ink2)')}</span>
@@ -1160,11 +1328,7 @@ R.fn.meetup = {
           $('#mst', el).innerHTML = `<b>All 4 here.</b> Start when ready.`;
           const sb = $('#gostart2', el);
           sb.classList.remove('hide');
-          sb.onclick = () => {
-            S.trip.phase = 'live'; S.trip.km = 0;
-            S.trip.eta = DATA.routes[S.plan ? S.plan.routeIdx || 0 : 0].min;
-            go('live');
-          };
+          sb.onclick = () => { S.meeting = { joined: DATA.riders.map((r) => r.name) }; startRideMock(); };
           toast('Crew complete — start when ready');
         }
       }, 2200 + i * 1800);
@@ -1210,9 +1374,7 @@ R.fn.crew = {
     $('#voxopen', el).onclick = () => go('vox');
     $('#start1', el).onclick = () => {
       S.meeting = { joined: DATA.riders.map((r) => r.name) };
-      S.trip.phase = 'live'; S.trip.km = 0; S.trip.eta = DATA.routes[S.plan ? S.plan.routeIdx || 0 : 0].min;
-      M.tab = 'ride';
-      go('live');
+      startRideMock();
     };
     $('#canc', el).onclick = confirmCancel;
   },
@@ -1230,94 +1392,6 @@ function confirmCancel() {
     if (b.dataset.x === 'yes') { S.trip.phase = 'idle'; toast('Ride cancelled (mock)'); resetRoute('main'); M.tab = 'ride'; paint(); }
   });
 }
-
-/* ================= LIVE RIDE (tracking + anti-spoof demo) ================= */
-R.fn.live = {
-  html: () => {
-    const t = S.trip;
-    return `
-  <div class="mapwrap">
-    ${mapSvg({})}
-    <div class="mpin" style="left:12%;top:88%"><span class="ic">${ic('flag', 14)}</span><span class="cap">Meetup: KP Gate 3</span></div>
-    ${pin(83, 16, 'dest', S.plan ? S.plan.dest : 'Nandi Hills')}
-    ${hzPin(DATA.hazards[2], 52, 60)}
-    <div class="moving" id="livepin" style="left:12%;top:82%"><span class="ring"></span><span class="dot"></span></div>
-    <div style="position:absolute; left:12px; right:12px; top:12px; z-index:8" class="glass">
-      <div class="row" style="padding:8px 12px">
-        <span class="grow"><span class="t-label">LIVE · ${esc(DATA.crew.name)}</span>
-        <div class="t-h3" id="lphase">${t.spoof ? 'Location anomaly' : 'Tracking everyone'}</div></span>
-        <span class="statuspill ${t.spoof ? 'pill-bad' : 'pill-ok'}" id="lflag"><i style="background:${t.spoof ? 'var(--bad)' : 'var(--ok)'};width:7px;height:7px;border-radius:4px"></i><i>${t.spoof ? 'SPOOF FLAG' : 'VERIFIED'}</i></span>
-      </div>
-    </div>
-    <div class="mapctrl">
-      <button class="iconbtn" id="ldiag" aria-label="tracking diagnostics">${ic('info', 22)}</button>
-      <button class="iconbtn" id="lvox" aria-label="VOX">${ic('mic', 22)}</button>
-      <button class="iconbtn" id="lhz" aria-label="report hazard">${ic('hazard', 22)}</button>
-      <button class="iconbtn" id="lsos2" aria-label="SOS">${ic('sos', 22)}</button>
-    </div>
-  </div>
-  <div style="padding:10px 16px calc(16px + env(safe-area-inset-bottom,0)); background:var(--bg)">
-    <div class="row" style="gap:8px; margin-bottom:8px">
-      <div class="tile"><div class="v num" id="lspeed">0 km/h</div><div class="label t-xs">SPEED</div></div>
-      <div class="tile"><div class="v num" id="lkm">0.0 km</div><div class="label t-xs">DONE</div></div>
-      <div class="tile"><div class="v num" id="leta">${t.eta} min</div><div class="label t-xs">ETA</div></div>
-      <div class="tile"><div class="v num" id="lacc">±4 m</div><div class="label t-xs">GPS ±</div></div>
-    </div>
-    ${t.routeBad ? `<div class="warnbox b"><span>${ic('info', 18)}</span><span class="grow t-sm">Route fell back to map sketch — live tile unavailable. Turn list and ETA keep working (fallback demo).</span><button class="textbtn" id="fixroute">Retest</button></div>`
-      : `<button class="btn ghost small" id="reroute2">${ic('refresh', 16)} Request faster route</button>`}
-    <div class="row" style="gap:8px; margin-top:8px">
-      <button class="btn sos small" id="lsos" style="flex:1">SOS · hold or tap</button>
-      <button class="btn ghost small" id="ldone" style="flex:0 0 118px">End ride</button>
-    </div>
-    <div class="t-xs" style="text-align:center; margin-top:6px">Demo controls — popups here only simulate sensor states.</div>
-  </div>`;
-  },
-  mount(el) {
-    /* --- moving marker along the route (simulated, no real GPS) --- */
-    let p = 0, speed = 52, timer;
-    const pinEl = $('#livepin', el);
-    const path = $('#routeline', el);
-    const tickLive = () => {
-      if (!pinEl.isConnected) return;
-      if (!S.trip.routeBad) p = Math.min(1, p + (speed / 100) * 0.004);
-      const pt = pointOnRoute(p);
-      pinEl.style.left = pt.x + '%';
-      pinEl.style.top = pt.y + '%';
-      S.trip.km = 42 * p; S.trip.speed = speed; S.trip.heading = Math.round(30 + p * 120);
-      const sp = $('#lspeed', el); if (sp) sp.textContent = Math.round(speed) + ' km/h';
-      const km = $('#lkm', el); if (km) km.textContent = S.trip.km.toFixed(1) + ' km';
-      timer = requestAnimationFrame(tickLive);
-    };
-    tickLive();
-    const etat = setInterval(() => {
-      S.trip.eta = Math.max(4, S.trip.eta - 1);
-      const e = $('#leta', el); if (e) e.textContent = S.trip.eta + ' min';
-      if (S.trip.eta <= 4) clearInterval(etat);
-    }, 4000);
-    const acc = setInterval(() => {
-      S.trip.acc = +rnd(3, 7.5).toFixed(1);
-      const a = $('#lacc', el); if (a) a.textContent = '±' + S.trip.acc + ' m';
-    }, 5000);
-    /* cleanup on navigation away */
-    const stop = () => { cancelAnimationFrame(timer); clearInterval(etat); clearInterval(acc); };
-    // observe removal
-    new MutationObserver((muts, obs) => { if (!pinEl.isConnected) { stop(); obs.disconnect(); } }).observe(el, { childList: true, subtree: true });
-
-    $('#ldiag', el).onclick = diagnostics;
-    $('#lvox', el).onclick = () => go('vox');
-    $('#lhz', el).onclick = () => go('hzrep');
-    const onSosBtn = $('#lsos', el), onFab2 = $('#lsos2', el);
-    onSosBtn.onclick = () => go('sos');
-    onFab2.onclick = () => go('sos');
-    $('#ldone', el).onclick = () => {
-      stop(); S.trip.phase = 'arrived';
-      S.trips = [{ dest: S.plan ? S.plan.dest : 'Nandi Hills Base Cafe', date: 'Today ' + nowHM(), km: 42, dur: '1 h', medal: '—', kmNum: 42 }, ...S.trips];
-      go('arrive');
-    };
-    $('#reroute2', el)?.addEventListener('click', () => { S.trip.routeBad = false; back(); go('live', null, { noAnim: true }); toast('Fallback cleared (mock)'); });
-    const fr = $('#fixroute', el); fr && (fr.onclick = () => { S.trip.routeBad = false; back(); go('live', null, { noAnim: true }); });
-  },
-};
 
 /* GPS + IMU fusion diagnostics sheet (education, based on repo docs — no real claims) */
 function diagnostics() {
@@ -1345,18 +1419,18 @@ function diagnostics() {
     const k = b.dataset.d;
     if (k === 'gps') setSpoof(true);
     if (k === 'imu') { S.trip.sensor = 'degraded'; toast('IMU marked degraded (simulated)'); }
-    if (k === 'losw') { S.trip.routeBad = true; if (R.stack[R.stack.length - 1].name === 'live') { back(); go('live', null, { noAnim: true }); } toast('Map tile fallback engaged (simulated)'); }
+    if (k === 'losw') { S.trip.routeBad = true; paint(); toast('Map tile fallback engaged (simulated)'); }
     closeSheet();
   });
 }
 function setSpoof(on) {
   S.trip.spoof = on;
   const cur = R.stack[R.stack.length - 1];
-  if (cur.name === 'live') { back(); go('live', null, { noAnim: true }); }
+  if (cur.name === 'main') paint();
   if (on) {
     toast('SUSPICIOUS LOCATION — speed unphysical for map context', 'err');
     S.notifs.unshift({ id: Date.now(), icon: 'hazard', title: 'Spoof warning (demo)', sub: 'Location disagreed with IMU model', time: nowHM(), read: false });
-    setTimeout(() => { if (S.trip.spoof && cur.name === 'live') { S.trip.spoof = false; back(); go('live', null, { noAnim: true }); toast('Recovered — filter caught up, back to VERIFIED'); } }, 6500);
+    setTimeout(() => { if (S.trip.spoof && R.stack[R.stack.length - 1].name === 'main') { S.trip.spoof = false; paint(); toast('Recovered — filter caught up, plate flips to GROUP OK'); } }, 6500);
   }
 }
 
@@ -1405,7 +1479,7 @@ R.fn.arrive = {
 R.fn.safe = {
   html: () => `
   <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt grow">Safety<small>everything here is simulated</small></div><span class="demo-chip">Mock</span></div>
-  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+  <div class="scroll col grow stack stagger" style="padding:4px 16px 20px">
     <div class="warnbox"><span>${ic('sos', 20)}</span><span class="grow t-sm"><b>SOS is simulated.</b> No call, SMS or emergency notification is ever dispatched by this mockup.</span></div>
     <div class="row" style="gap:8px">
       <button class="btn sos" id="sossheet" style="flex:1.4">${ic('sos', 20)} SOS flow</button>
@@ -1721,9 +1795,11 @@ R.fn.join = {
   mount(el) {
     const codeEl = $('#code', el), msg = $('#jmsg', el);
     $('#jgo', el).onclick = () => {
+      const jf = $('.field', el);
+      const shakeIt = () => { jf.classList.add('shake'); setTimeout(() => jf.classList.remove('shake'), 520); };
       const v = codeEl.value.trim().toUpperCase();
-      if (!/^WR-\d{4}$/.test(v)) { msg.textContent = 'Format: WR-#### (4 digits)'; return; }
-      if (v !== DATA.crew.code) { msg.textContent = `No crew found for ${esc(v)} (mock voice)`; msg.style.color = 'var(--bad)'; return; }
+      if (!/^WR-\d{4}$/.test(v)) { msg.textContent = 'Format: WR-#### (4 digits)'; shakeIt(); return; }
+      if (v !== DATA.crew.code) { msg.textContent = `No crew found for ${esc(v)} (mock voice)`; msg.style.color = 'var(--bad)'; shakeIt(); return; }
       msg.textContent = ''; toast('Joined ' + DATA.crew.name + ' (mock)');
       back();
     };
@@ -1813,7 +1889,7 @@ function tabMe() {
   ];
   return `
   <div class="hdr"><div class="tt">Me</div><span class="demo-chip">Simulated data</span></div>
-  <div class="scroll col grow stack" style="padding:4px 16px 96px">
+  <div class="scroll col grow stack stagger" style="padding:4px 16px 96px">
     <div class="card row" style="cursor:default">
       <span class="ii" style="width:52px;height:52px;border-radius:26px;background:var(--pri)">${ic('user', 26, '', 'var(--priInk)')}</span>
       <span class="grow"><span class="t-h2" style="display:block">${esc(S.user.name)}</span>

@@ -51,10 +51,27 @@ input,textarea{font:inherit; color:inherit}
 .hide{display:none!important}
 .num{font-variant-numeric:tabular-nums}
 
-/* phone frame — the demo runs as a focused phone column on desktop too */
-#frame{width:100%; max-width:432px; height:100dvh; background:var(--bg); position:relative; overflow:hidden;
-  display:flex; flex-direction:column; box-shadow:0 0 0 1px var(--line)}
-@media (min-width:480px){ #frame{height:min(100dvh - 24px, 900px); margin:12px 0; border-radius:40px; border:1px solid var(--line); overflow:hidden} }
+/* phone — iPhone 15 shell on desktop; edge-to-edge on a real phone */
+#frame{width:100%; max-width:393px; height:100dvh; background:var(--bg); position:relative; overflow:hidden; display:flex; flex-direction:column}
+@media (min-width:480px){
+  body{align-items:center}
+  #frame{width:393px; max-width:393px; height:min(100dvh - 28px, 872px); margin:14px 0;
+    border:10px solid #101013; border-radius:54px; overflow:hidden;
+    box-shadow:0 0 0 3px #3f4046, 0 0 0 5px #1a1b1e, 0 30px 70px rgba(20,19,15,.35)}
+  .dock{bottom:calc(20px + env(safe-area-inset-bottom, 0px))}
+}
+@media (max-width:479.98px){
+  #ioschrome,#homebar{display:none}
+  #frame{border:0; border-radius:0; max-width:none; padding-top:env(safe-area-inset-top,0px)}
+}
+/* iPhone status bar + Dynamic Island + home indicator (simulated, desktop only) */
+#ioschrome{flex:none; height:54px; position:relative; z-index:90}
+.iossb{position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between; padding:16px 30px 0}
+.iostime{font-family:'OPM','OP',monospace; font-weight:700; font-size:15px; color:var(--ink); letter-spacing:.3px; min-width:54px}
+.isisland{position:absolute; left:50%; top:11px; transform:translateX(-50%); width:122px; height:35px; background:#000; border-radius:20px; box-shadow:inset 0 0 0 1px #111}
+.isisland .cam{position:absolute; right:12px; top:50%; transform:translateY(-50%); width:11px; height:11px; border-radius:6px; background:#141a22; box-shadow:inset 0 0 3px #2c3a4d}
+.iosic{display:flex; align-items:center; gap:7px; color:var(--ink)}
+#homebar{position:absolute; left:50%; bottom:8px; transform:translateX(-50%); width:134px; height:5px; border-radius:3px; background:var(--ink); opacity:.8; z-index:95; pointer-events:none}
 
 /* ===== text roles ===== */
 .t-display{font-family:'OP'; font-weight:900; font-size:40px; line-height:1.06; letter-spacing:-.5px; color:var(--ink)}
@@ -326,8 +343,20 @@ html[data-theme="dark"] .moving .ring{background:rgba(255,106,26,.3)}
 
 <body>
 <div id="frame">
+  <div id="ioschrome" aria-hidden="true">
+    <div class="iossb">
+      <span class="iostime" id="ioclock">9:41</span>
+      <span class="isisland"><i class="cam"></i></span>
+      <span class="iosic">
+        <svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="6" rx="1"/><rect x="10" y="2.5" width="3" height="8.5" rx="1"/><rect x="15" y="0" width="3" height="11" rx="1" opacity=".35"/></svg>
+        <svg width="17" height="12" viewBox="0 0 17 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.2a10.5 10.5 0 0114 0"/><path d="M4.2 7a6.8 6.8 0 018.6 0"/><circle cx="8.5" cy="10.2" r="1.3" fill="currentColor" stroke="none"/></svg>
+        <svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.75" y="0.75" width="21.5" height="11.5" rx="3.5" fill="none" stroke="currentColor" stroke-opacity=".4" stroke-width="1"/><rect x="2.7" y="2.7" width="13.5" height="7.6" rx="2" fill="currentColor"/><path d="M24.6 4.2v4.6c1.3-.3 2.1-1.1 2.1-2.3s-.8-2-2.1-2.3z" fill="currentColor" fill-opacity=".4"/></svg>
+      </span>
+    </div>
+  </div>
   <div id="screenarea"></div>
   <div id="toast"></div>
+  <div id="homebar" aria-hidden="true"></div>
 </div>
 <script>
 /* ================================================================
@@ -1968,6 +1997,9 @@ addEventListener('keydown', (e) => {
     }
   }
 });
+/* iPhone status-bar clock (updates live) */
+function iosClock(){ const d = new Date(); $('#ioclock').textContent = d.getHours() + ':' + pad2(d.getMinutes()); }
+iosClock(); setInterval(iosClock, 30000);
 applyTheme();
 resetRoute('splash');
 </script>

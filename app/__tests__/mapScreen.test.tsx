@@ -81,6 +81,13 @@ jest.mock('@tracking/hlcStore', () => ({
   loadHlc: jest.fn().mockReturnValue({ now: jest.fn().mockReturnValue('0:0') }),
 }));
 
+// EKF cold-start restore: default to "no persisted state" so the screen
+// cold-starts deterministically. Individual tests can stage a restored state.
+jest.mock('@tracking/ekfStore', () => ({
+  loadEkfState: jest.fn().mockReturnValue(null),
+  persistEkf: jest.fn(),
+}));
+
 jest.mock('@app/services/socketService', () => ({
   getLocationSocket: jest.fn().mockReturnValue({
     on: jest.fn(), off: jest.fn(), emit: jest.fn(), connected: true,
@@ -337,6 +344,26 @@ describe('MapScreen — Phase 6 TrackingService lifecycle', () => {
   });
 
   // ---------------------------------------------------------------------------
+  // P1 — the production path uses the EKF (not the raw-GPS bypass) and gives the
+  // SensorStream the platform accelerometer scale.
+  // ---------------------------------------------------------------------------
+
+  test('P1 — TrackingService is constructed with the EKF path (rawGps: false)', () => {
+    renderWithUser('user-abc');
+    const ctorCall = getTrackingService().mock.calls[0][0];
+    expect(ctorCall.rawGps).toBe(false);
+  });
+
+  test('P1 — SensorStream receives a finite positive accelerometer scale', () => {
+    renderWithUser('user-abc');
+    const SensorStream = require('@tracking/sensorStream').SensorStream;
+    const opts = SensorStream.mock.calls[0][0];
+    expect(opts).toBeDefined();
+    expect(Number.isFinite(opts.accelScale)).toBe(true);
+    expect(opts.accelScale).toBeGreaterThan(0);
+  });
+
+  // ---------------------------------------------------------------------------
   // 6.1 — groupId + userId threaded through to LocationPublisher
   // ---------------------------------------------------------------------------
 
@@ -430,14 +457,18 @@ describe('MapScreen — Phase 6 TrackingService lifecycle', () => {
   const press = (renderer: any, label: string) =>
     renderer.root.findAll((n: any) => n.props.accessibilityLabel === label && typeof n.props.onPressIn === 'function')[0];
 
-  test('side column is GROUP + FIT/FOLLOW only; route details open from the speed / ETA cluster', () => {
+  test('side column is GROUP + FIT/FOLLOW only; route details live in the draggable bottom sheet', () => {
     const renderer = renderWithUser('user-abc');
     const follow = press(renderer, 'Follow my location') ?? press(renderer, 'Show the whole route');
     expect(follow).toBeDefined();
     expect(press(renderer, 'Show the whole group')).toBeDefined();
-    expect(press(renderer, 'Open route in Google Maps')).toBeUndefined();
+    // No separate ROUTE side button any more…
     expect(renderer.root.findAll((n: any) => n.props.testID === 'side-maps' || n.props.testID === 'side-route')).toHaveLength(0);
-    expect(press(renderer, 'Route details')).toBeDefined(); // the speed / ETA cluster
+    // …the details live in the bottom sheet, whose header is the four cards and
+    // whose content is the shared RouteDetailsContent.
+    expect(press(renderer, 'Route details with the full turn list')).toBeDefined(); // the speed / ETA cluster
+    expect(renderer.root.findAll((n: any) => n.props.testID === 'route-sheet-drag').length).toBeGreaterThan(0);
+    expect(press(renderer, 'Open route in Google Maps')).toBeDefined();
   });
 
   test('control keys: SOS (hold), Signal, Hazard, Talk are all present', () => {

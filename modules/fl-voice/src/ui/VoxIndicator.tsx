@@ -1,40 +1,38 @@
 /**
- * VOX indicator overlay — avatar ring highlight + mic toggle.
- * Auto (VOX-controlled) vs manual (push-to-talk) mode.
- * Ported from vox_indicator.dart.
- *
- * TODO: wire to VoxClient + Vad.
+ * VOX speaking indicator — Person D.
+ * Avatar ring highlight driven by LIVE voxStore state (V3): the ring shows
+ * when this rider's voice_active=true. The auto/manual mic toggle lives in
+ * VoxOverlay (session-level); this component is a pure per-rider indicator.
  */
 
-import React, { useState } from 'react';
-import { View, TouchableOpacity, Text, StyleSheet } from 'react-native';
+import React, { useSyncExternalStore } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
 import { WeRideColors } from '@app/theme/theme';
+import { voxStore, VoxStore } from '../vox/voxStore';
 
-export default function VoxIndicator() {
-  const [autoMode, setAutoMode] = useState(true);
-  const [speaking, setSpeaking] = useState(false);
+interface Props {
+  riderId: string;
+  /** Injectable for tests; defaults to the app singleton. */
+  store?: VoxStore;
+  testID?: string;
+}
+
+export default function VoxIndicator({ riderId, store = voxStore, testID }: Props) {
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const speaking = snapshot.speakingPeerIds.includes(riderId);
 
   return (
-    <View style={styles.container}>
-      {speaking && (
-        <View style={styles.ring}>
-          <Text style={styles.icon}>👤</Text>
-        </View>
-      )}
-      <TouchableOpacity
-        style={[styles.button, { backgroundColor: autoMode ? WeRideColors.voxActive : '#FFD60A' }]}
-        onPress={() => setAutoMode((v) => !v)}
-      >
-        <Text style={styles.label}>{autoMode ? '🎙' : '👆'}</Text>
-      </TouchableOpacity>
+    <View style={styles.container} testID={testID ?? `vox-indicator-${riderId}`}>
+      <View style={[styles.avatar, speaking && styles.speaking]}>
+        <Text style={styles.icon}>👤</Text>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { alignItems: 'center' },
-  ring: { padding: 4, borderWidth: 3, borderColor: WeRideColors.voxActive, borderRadius: 999, marginBottom: 8 },
+  avatar: { padding: 4, borderWidth: 3, borderColor: 'transparent', borderRadius: 999 },
+  speaking: { borderColor: WeRideColors.voxActive },
   icon: { fontSize: 32 },
-  button: { width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center' },
-  label: { fontSize: 20 },
 });

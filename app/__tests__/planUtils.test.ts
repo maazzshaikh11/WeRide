@@ -1,11 +1,11 @@
 import type { Crew, Ride } from '../src/models/domain';
 import type { HazardCluster } from '../src/models/hazardCluster';
 import { routeResponseFromJson } from '../src/models/routeResponse';
-import { INITIAL_DRAFT, PLAN_STOP_ID, usePlanDraftStore } from '../src/store/planDraftStore';
+import { INITIAL_DRAFT, usePlanDraftStore } from '../src/store/planDraftStore';
 import { geocodeSearchStrict, geocodingAvailable, reverseGeocode } from '../src/utils/geocode';
 import { hazardLabel, hlcMs, intelItems, intelSummary } from '../src/utils/intel';
 import { flattenPath, pairsToPoints, pathLengthM, pathMidpoint, unflattenPath, distanceAlongPathKm, distanceToPathM, hazardsNearPath } from '../src/utils/routeGeo';
-import { clampTime, clockLabel, clockParts, dayChips, headerLabel, startMsFor, ticketWhen, whenLabel, agoLabel } from '../src/utils/planWhen';
+import { MAX_TIME_MIN, MIN_TIME_MIN, clampTime, clockLabel, clockParts, dayChips, headerLabel, nextSlotMin, startMsFor, ticketWhen, whenLabel, agoLabel } from '../src/utils/planWhen';
 import { popularPlaces } from '../src/utils/popularPlaces';
 import { buildPulse } from '../src/utils/pulse';
 import { alternativesOf, buildOptions, durationLabel, hazardNote } from '../src/utils/routeOptions';
@@ -21,10 +21,18 @@ describe('planWhen', () => {
     expect(clockLabel(0)).toBe('12:00 AM');
     expect(clockLabel(13 * 60 + 5)).toBe('1:05 PM');
   });
-  it('clamps the roll-out time to 5:00-10:00', () => {
-    expect(clampTime(100)).toBe(300);
-    expect(clampTime(900)).toBe(600);
+  it('clamps the roll-out time to the full day (12:00 AM – 11:45 PM)', () => {
+    expect(clampTime(-30)).toBe(MIN_TIME_MIN);
+    expect(clampTime(1500)).toBe(MAX_TIME_MIN);
     expect(clampTime(400)).toBe(400);
+    expect(MIN_TIME_MIN).toBe(0);
+    expect(MAX_TIME_MIN).toBe(23 * 60 + 45);
+  });
+  it('nextSlotMin rounds the current time up to the next 15-minute slot', () => {
+    expect(nextSlotMin(new Date(2025, 9, 16, 11, 50))).toBe(12 * 60); // the rider's case: 11:50 AM → noon
+    expect(nextSlotMin(new Date(2025, 9, 16, 6, 30))).toBe(390);
+    expect(nextSlotMin(new Date(2025, 9, 16, 6, 30, 1))).toBe(405);
+    expect(nextSlotMin(new Date(2025, 9, 16, 23, 50))).toBe(MAX_TIME_MIN); // last slot, even when past
   });
   it('day chips: Today, Tomorrow, then the next two dates by name (also across a month end)', () => {
     expect(dayChips(new Date(2025, 9, 16, 10)).map((c) => c.label)).toEqual(['Today', 'Tomorrow', 'Sat 18 Oct', 'Sun 19 Oct']);
@@ -210,19 +218,34 @@ describe('planDraftStore', () => {
     st.setOptions([alt('a'), alt('b')], 0);
     st.chooseOption(1);
     expect(usePlanDraftStore.getState()).toMatchObject({ chosenOption: 1, route: { route_id: 'b' } });
-    usePlanDraftStore.getState().setStopFlag('fuel', true, { id: PLAN_STOP_ID.fuel, label: 'Shell', lat: 1, lng: 2, icon: '⛽' });
-    expect(usePlanDraftStore.getState()).toMatchObject({ fuel: true, stops: [{ id: 'plan-fuel' }] });
+    usePlanDraftStore.getState().addStop({ id: 'plan-stop-1', label: 'Shell', lat: 1, lng: 2, icon: '📍' });
+    expect(usePlanDraftStore.getState().stops).toEqual([{ id: 'plan-stop-1', label: 'Shell', lat: 1, lng: 2, icon: '📍' }]);
     usePlanDraftStore.getState().setDestination({ label: 'X', lat: 1, lng: 1 });
-    expect(usePlanDraftStore.getState()).toMatchObject({ options: [], route: null, fuel: false, stops: [] });
+    expect(usePlanDraftStore.getState()).toMatchObject({ options: [], route: null, stops: [] });
   });
-  it('the time stepper clamps at 5:00 and 10:00', () => {
+  it('the time stepper clamps at 12:00 AM and 11:45 PM', () => {
     const st = usePlanDraftStore.getState();
     for (let i = 0; i < 30; i++) st.stepTime(-15);
-    expect(usePlanDraftStore.getState().timeMin).toBe(300);
-    for (let i = 0; i < 40; i++) usePlanDraftStore.getState().stepTime(15);
-    expect(usePlanDraftStore.getState().timeMin).toBe(600);
+    expect(usePlanDraftStore.getState().timeMin).toBe(0);
+    for (let i = 0; i < 100; i++) usePlanDraftStore.getState().stepTime(15);
+    expect(usePlanDraftStore.getState().timeMin).toBe(23 * 60 + 45);
   });
-  it('invitees toggle; setCrew marks the choice; both stop kinds coexist and clear independently', () => {
+  it('picking Today lifts a passed time to the next slot but keeps a later one', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2025, 9, 16, 11, 50).getTime());
+    try {
+      const st = usePlanDraftStore.getState();
+      st.setDay(0);
+      expect(usePlanDraftStore.getState()).toMatchObject({ dayOffset: 0, timeMin: 12 * 60 });
+      usePlanDraftStore.setState({ timeMin: 14 * 60 });
+      usePlanDraftStore.getState().setDay(1);
+      usePlanDraftStore.getState().setDay(0);
+      expect(usePlanDraftStore.getState().timeMin).toBe(14 * 60);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  it('invitees toggle; setCrew marks the choice; stops add and remove', () => {
     const st = usePlanDraftStore.getState();
     st.setCrew('c1', ['u1', 'u2']);
     st.toggleInvitee('u1');
@@ -231,10 +254,10 @@ describe('planDraftStore', () => {
     expect(usePlanDraftStore.getState().invitees).toEqual(['u2', 'u1']);
     usePlanDraftStore.getState().setCrew('c2', [], false);
     expect(usePlanDraftStore.getState().crewTouched).toBe(false);
-    usePlanDraftStore.getState().setStopFlag('fuel', true, { id: 'plan-fuel', label: 'a', lat: 1, lng: 1, icon: '' });
-    usePlanDraftStore.getState().setStopFlag('chai', true, { id: 'plan-chai', label: 'b', lat: 1, lng: 1, icon: '' });
-    usePlanDraftStore.getState().setStopFlag('fuel', false);
-    expect(usePlanDraftStore.getState().stops.map((s) => s.id)).toEqual(['plan-chai']);
+    usePlanDraftStore.getState().addStop({ id: 'a', label: 'a', lat: 1, lng: 1, icon: '📍' });
+    usePlanDraftStore.getState().addStop({ id: 'b', label: 'b', lat: 2, lng: 2, icon: '📍' });
+    usePlanDraftStore.getState().removeStop('a');
+    expect(usePlanDraftStore.getState().stops.map((s) => s.id)).toEqual(['b']);
   });
   it('prefill starts a fresh plan pointing at a destination', () => {
     usePlanDraftStore.getState().setPace('Spirited');
@@ -249,6 +272,12 @@ describe('geocode additions', () => {
   it('knows whether a token is configured', () => {
     expect(geocodingAvailable('pk.x')).toBe(true);
     expect(geocodingAvailable('')).toBe(false);
+    expect(geocodingAvailable(null)).toBe(false);
+    // JS default-parameter semantics: an explicit `undefined` is the same call
+    // as no argument — it consults the env token. In jest the '@env' bindings
+    // are compile-time inlined from .env.test (empty/missing by design, see
+    // babel.config.js), so no token is configured here.
+    expect(geocodingAvailable()).toBe(false);
     expect(geocodingAvailable(undefined)).toBe(false);
   });
   it('proximity biases results to a point (lng,lat order)', async () => {

@@ -63,6 +63,51 @@ describe('EKF', () => {
   });
 });
 
+describe('EKF cold-start initialize (device-found divergence fix)', () => {
+  test('updating a (0,0) filter with the first real fix produces a huge NIS (the bug)', () => {
+    // Regression reproduction of the on-device failure: a filter cold-started at
+    // the (0,0) sentinel sees the first Pune/Mumbai fix (~19°, 72°) as a
+    // colossal innovation. This is the trigger for the divergence seen on device
+    // (speed/heading/NIS blow-up over the following ticks).
+    const ekf = new Ekf({ lat: 0, lng: 0 });
+    ekf.predict(1.0, 0, 0);
+    const nis = ekf.update(19.1, 72.86);
+    expect(nis).toBeGreaterThan(1e6);
+  });
+
+  test('initialize at the first fix keeps subsequent updates small and spoof-free', () => {
+    const ekf = new Ekf({ lat: 0, lng: 0 });
+    ekf.initialize(19.1, 72.86, 45);
+    expect(ekf.lat).toBe(19.1);
+    expect(ekf.lng).toBe(72.86);
+    expect(ekf.heading).toBe(45);
+    expect(ekf.spoofFlag).toBe(false);
+    expect(ekf.nisScore).toBe(0);
+
+    // Normal riding: small per-tick movement, no spoof, bounded NIS.
+    let maxNis = 0;
+    for (let i = 0; i < 20; i++) {
+      ekf.predict(1.0, 0, 0);
+      const nis = ekf.update(ekf.lat + 0.0001, ekf.lng + 0.0001);
+      maxNis = Math.max(maxNis, nis);
+    }
+    expect(maxNis).toBeLessThan(100);
+    expect(ekf.spoofFlag).toBe(false);
+    expect(ekf.speed).toBeLessThan(50);
+  });
+
+  test('initialize normalises heading into [0, 360) and clears a prior flag', () => {
+    const ekf = new Ekf({ lat: 0, lng: 0 });
+    for (let i = 0; i < 5; i++) ekf.update(1, 1); // force spoof flag
+    expect(ekf.spoofFlag).toBe(true);
+
+    ekf.initialize(10, 20, -90);
+    expect(ekf.heading).toBe(270);
+    expect(ekf.spoofFlag).toBe(false);
+    expect(ekf.P.every((v) => Number.isFinite(v))).toBe(true);
+  });
+});
+
 describe('SpoofDetector', () => {
   test('triggers after N consecutive above-threshold', () => {
     const d = new SpoofDetector({ threshold: 5.0, triggerTicks: 3 });

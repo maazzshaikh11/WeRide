@@ -1,4 +1,4 @@
-import { persistEkf, loadEkfState, EKF_MMKV_KEY, _resetMmkvForTest } from '../src/ekfStore';
+import { persistEkf, loadEkfState, EKF_MMKV_KEY, _resetMmkvForTest, EKF_STATE_MAX_AGE_MS } from '../src/ekfStore';
 import { Ekf, EkfState } from '../src/ekf';
 import { MMKV } from 'react-native-mmkv';
 
@@ -18,19 +18,20 @@ describe('ekfStore', () => {
     (MMKV as unknown as jest.Mock).mockImplementation(() => mockMmkv);
   });
 
-  it('persists EKF state to MMKV', () => {
+  it('persists EKF state to MMKV with a save timestamp', () => {
     const ekf = new Ekf({ lat: 10, lng: 20 });
     ekf.P = new Array(16).fill(1.5);
     ekf.speed = 5;
     ekf.heading = 90;
     ekf.nisScore = 2.0;
 
-    persistEkf(ekf);
+    persistEkf(ekf, 1_000_000);
 
-    expect(mockMmkv.set).toHaveBeenCalledWith(
-      EKF_MMKV_KEY,
-      JSON.stringify(ekf.toState())
-    );
+    expect(mockMmkv.set).toHaveBeenCalledTimes(1);
+    const [key, value] = mockMmkv.set.mock.calls[0];
+    expect(key).toBe(EKF_MMKV_KEY);
+    const written = JSON.parse(value as string);
+    expect(written).toMatchObject({ ...ekf.toState(), savedAtMs: 1_000_000 });
   });
 
   it('loads valid EKF state from MMKV', () => {
@@ -62,6 +63,50 @@ describe('ekfStore', () => {
   it('returns null when state is empty', () => {
     mockMmkv.getString.mockReturnValue(undefined);
     expect(loadEkfState()).toBeNull();
+  });
+
+  it('returns null when covariance P is not 16 finite values', () => {
+    const base = { lat: 10, lng: 20, speed: 1, heading: 0, spoofFlag: false, nisScore: 0 };
+    mockMmkv.getString.mockReturnValue(JSON.stringify({ ...base, p: [1, 2, 3] }));
+    expect(loadEkfState()).toBeNull();
+
+    mockMmkv.getString.mockReturnValue(
+      JSON.stringify({ ...base, p: [...new Array(15).fill(1), NaN] }),
+    );
+    expect(loadEkfState()).toBeNull();
+  });
+
+  it('returns null for non-finite scalars', () => {
+    const state = { lat: NaN, lng: 20, speed: 1, heading: 0, p: new Array(16).fill(1), spoofFlag: false, nisScore: 0 };
+    mockMmkv.getString.mockReturnValue(JSON.stringify(state));
+    expect(loadEkfState()).toBeNull();
+  });
+
+  it('returns null for out-of-range coordinates and the (0,0) no-fix sentinel', () => {
+    const p = new Array(16).fill(1);
+    mockMmkv.getString.mockReturnValue(JSON.stringify({ lat: 123, lng: 20, speed: 0, heading: 0, p, spoofFlag: false, nisScore: 0 }));
+    expect(loadEkfState()).toBeNull();
+
+    mockMmkv.getString.mockReturnValue(JSON.stringify({ lat: 0, lng: 0, speed: 0, heading: 0, p, spoofFlag: false, nisScore: 0 }));
+    expect(loadEkfState()).toBeNull();
+  });
+
+  it('returns null for stale state and loads fresh state', () => {
+    const p = new Array(16).fill(1);
+    const now = 10_000_000;
+    const fresh = { lat: 10, lng: 20, speed: 0, heading: 0, p, spoofFlag: false, nisScore: 0, savedAtMs: now - 1000 };
+    mockMmkv.getString.mockReturnValue(JSON.stringify(fresh));
+    expect(loadEkfState(now)).not.toBeNull();
+
+    const stale = { ...fresh, savedAtMs: now - EKF_STATE_MAX_AGE_MS - 1 };
+    mockMmkv.getString.mockReturnValue(JSON.stringify(stale));
+    expect(loadEkfState(now)).toBeNull();
+  });
+
+  it('accepts legacy state without a timestamp (cannot be aged out)', () => {
+    const p = new Array(16).fill(1);
+    mockMmkv.getString.mockReturnValue(JSON.stringify({ lat: 10, lng: 20, speed: 0, heading: 0, p, spoofFlag: false, nisScore: 0 }));
+    expect(loadEkfState(999_999_999)).not.toBeNull();
   });
 });
 

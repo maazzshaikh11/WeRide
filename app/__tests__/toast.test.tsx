@@ -91,7 +91,7 @@ describe('Toast', () => {
     ['warn', 'yellow'],
     ['error', 'red'],
     ['success', 'green'],
-  ] as const)('a %s toast is a compact %s Plate (same in every theme), sentence-case title', (variant, tone) => {
+  ] as const)('a %s toast is a compact %s plate (same in every theme), message as sent', (variant, tone) => {
     const bgOf = (t: ReactTestRenderer) =>
       t.root
         .findAll((n) => typeof n.type === 'string' && n.props.style)
@@ -111,7 +111,7 @@ describe('Toast', () => {
     }
   });
 
-  it('the Plate (and its text) keeps its colour while the surrounding theme changes', () => {
+  it('a toast keeps its tone while the surrounding theme changes (road-sign colours)', () => {
     // Plates are road-sign colours: identical across all four palettes.
     const colours = (['demo', 'ember'] as const).flatMap((id) =>
       (['light', 'dark'] as const).map((scheme) => {
@@ -128,5 +128,46 @@ describe('Toast', () => {
     );
     expect(new Set(colours).size).toBe(1);
     expect(colours[0]).toBeGreaterThan(0);
+  });
+
+  it('an explicit tone overrides the variant (per-signal colours, demo toast c)', () => {
+    const t = render(<Toast toast={{ id: 302, message: 'PULL OVER sent', variant: 'info', tone: 'white' }} onDismiss={jest.fn()} />);
+    const bg = t.root
+      .findAll((n) => typeof n.type === 'string' && n.props.style)
+      .map((n) => Object.assign({}, ...([] as any[]).concat(n.props.style).flat(3).filter(Boolean)).backgroundColor);
+    expect(bg).toContain(Plates.white.bg);
+    expect(t.root.findAllByType(Text).map((n) => n.props.children)).toContain('PULL OVER sent');
+  });
+
+  it('road containers right-align the stack; everywhere else stays centred', () => {
+    const flatOf = (t: ReactTestRenderer) =>
+      Object.assign(
+        {},
+        ...([] as any[])
+          .concat(t.root.findByProps({ testID: 'toast-container' }).props.style)
+          .flat(3)
+          .filter(Boolean),
+      );
+    act(() => useToastStore.getState().push('one', 'success'));
+    expect(flatOf(render(<ToastContainer />))).toMatchObject({ left: 14, alignItems: 'center' });
+    expect(flatOf(render(<ToastContainer align="end" />))).toMatchObject({ left: 104, alignItems: 'flex-end' });
+  });
+
+  it('a subtitle renders under the message (demo two-line toast)', () => {
+    const t = render(<Toast toast={{ id: 401, message: 'You’re going', variant: 'success', subtitle: 'Meera is coming too' }} onDismiss={jest.fn()} />);
+    const texts = t.root.findAllByType(Text).map((n) => n.props.children);
+    expect(texts).toContain('You’re going');
+    expect(texts).toContain('Meera is coming too');
+  });
+
+  it('the stack caps at three toasts, oldest drops first', () => {
+    const push = useToastStore.getState().push;
+    act(() => {
+      push('one', 'info');
+      push('two', 'info');
+      push('three', 'info');
+      push('four', 'info');
+    });
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual(['two', 'three', 'four']);
   });
 });

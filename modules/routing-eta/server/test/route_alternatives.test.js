@@ -130,3 +130,28 @@ test('labelAlternatives: ties are never labelled', () => {
     ['Fastest', 'Safest', 'Alternative'],
   );
 });
+
+test('turn-by-turn moves Mapbox maneuvers into the top route and the alternatives', async () => {
+  const DEPART = { name: '', distance: 300, duration: 30, maneuver: { type: 'depart', instruction: 'Drive south.', location: [72.8, 19.0] } };
+  const STEP = { name: 'Ghodbunder Road', distance: 500, duration: 50, maneuver: { type: 'turn', modifier: 'right', instruction: 'Turn right onto Ghodbunder Road', location: [72.9, 19.1] } };
+  mockFetch([{ ...FAST, legs: [{ steps: [DEPART, STEP] }] }]);
+  const res = await run(base);
+  assert.equal(res.status_code, 200);
+  assert.ok(Array.isArray(res.data.turn_steps));
+  assert.equal(res.data.turn_steps.length, 2);
+  const turn = res.data.turn_steps[1];
+  assert.equal(turn.instruction, 'Turn right onto Ghodbunder Road');
+  assert.equal(turn.maneuver_type, 'turn');
+  assert.equal(turn.modifier, 'right');
+  assert.equal(turn.name, 'Ghodbunder Road');
+  assert.equal(turn.distance, 500);
+  assert.ok(Math.abs(turn.lat - 19.1) < 1e-9 && Math.abs(turn.lng - 72.9) < 1e-9);
+  // The first alternative is the same route; it carries the same maneuvers.
+  assert.deepEqual(res.data.alternatives[0].turn_steps, res.data.turn_steps);
+});
+
+test('degraded mode has no turn_steps: no guidance is ever invented', async () => {
+  delete process.env.MAPBOX_ACCESS_TOKEN;
+  const { turn_steps } = (await run(base)).data;
+  assert.ok(turn_steps === undefined || turn_steps.length === 0);
+});

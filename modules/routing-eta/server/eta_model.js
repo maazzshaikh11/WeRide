@@ -11,8 +11,12 @@
  * Features (in order):
  *   distance_km, turn_count, hour_of_day, day_of_week, hazard_count, avg_speed_limit
  *
- * Sidecar runs on localhost:5000/predict (Flask)
+ * Sidecar runs on 127.0.0.1:5001/predict (Flask)
  * Expected response: { "eta": number }
+ *
+ * Dev port note: Flask's own default is 5000, but on macOS port 5000 is owned
+ * by ControlCenter (AirPlay Receiver), so this project standardises on 5001 for
+ * the sidecar. Override both sides with ETA_SIDECAR_URL (Node) / PORT (sidecar).
  */
 
 /**
@@ -78,10 +82,36 @@ function fallbackEta(features) {
  * @returns {Promise<number>} ETA in minutes
  */
 export async function predictEta(features) {
-  // Configurable for prod (sidecar on another host/port); dev default unchanged.
-  const sidecarUrl = process.env.ETA_SIDECAR_URL || 'http://127.0.0.1:5000';
+  const { eta } = await predictEtaWithSource(features);
+  return eta;
+}
+
+/**
+ * Result of a prediction: the ETA (minutes) and which path produced it.
+ * `source` is 'model' only when a genuine, validated sidecar prediction was
+ * received; every failure path yields the heuristic with source 'heuristic'.
+ * @typedef {{ eta: number, source: 'model'|'heuristic' }} EtaResult
+ */
+
+/**
+ * Dev sidecar default. 5001 (not Flask's 5000): macOS AirPlay Receiver owns 5000.
+ */
+const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:5001';
+const SIDECAR_TIMEOUT_MS = 2000;
+
+/**
+ * Predict ETA and report whether it came from the model or the fallback.
+ * Never throws: any sidecar failure/timeout/invalid response yields the
+ * heuristic with source 'heuristic'.
+ *
+ * @param {Array} features - from extractEtaFeatures()
+ * @returns {Promise<EtaResult>} ETA in minutes plus its source
+ */
+export async function predictEtaWithSource(features) {
+  // Configurable for prod (sidecar on another host/port); dev default is 5001.
+  const sidecarUrl = process.env.ETA_SIDECAR_URL || DEFAULT_SIDECAR_URL;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 2000);
+  const timeoutId = setTimeout(() => controller.abort(), SIDECAR_TIMEOUT_MS);
 
   try {
     // Attempt to call Python sidecar /predict
@@ -102,26 +132,26 @@ export async function predictEta(features) {
     clearTimeout(timeoutId);
 
     if (!response.ok) {
-      console.warn(`Sidecar returned ${response.status}, using fallback`);
-      return fallbackEta(features);
+      console.warn(`ETA sidecar returned ${response.status}, using fallback heuristic`);
+      return { eta: fallbackEta(features), source: 'heuristic' };
     }
 
     const data = await response.json();
-    const eta = data.eta;
+    const eta = data?.eta;
 
-    // Validate ETA
-    if (typeof eta !== 'number' || !isFinite(eta) || eta <= 0) {
-      console.warn('Invalid ETA from sidecar, using fallback');
-      return fallbackEta(features);
+    // Validate the response before trusting it.
+    if (typeof eta !== 'number' || !Number.isFinite(eta) || eta <= 0) {
+      console.warn('Invalid ETA from sidecar, using fallback heuristic');
+      return { eta: fallbackEta(features), source: 'heuristic' };
     }
 
     // Reasonable upper bound: 2 hours for distances under 100km
     if (features[0] < 100 && eta > 120) {
-      console.warn('Unreasonable ETA (>2h for short distance), using fallback');
-      return fallbackEta(features);
+      console.warn('Unreasonable ETA (>2h for short distance), using fallback heuristic');
+      return { eta: fallbackEta(features), source: 'heuristic' };
     }
 
-    return eta;
+    return { eta, source: 'model' };
   } catch (error) {
     clearTimeout(timeoutId);
     // Sidecar unavailable, network error, timeout, etc.
@@ -130,6 +160,6 @@ export async function predictEta(features) {
     } else {
       console.warn(`ETA sidecar error: ${error.message}, using fallback heuristic`);
     }
-    return fallbackEta(features);
+    return { eta: fallbackEta(features), source: 'heuristic' };
   }
 }

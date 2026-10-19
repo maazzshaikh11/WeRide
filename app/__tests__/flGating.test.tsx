@@ -23,7 +23,8 @@ jest.mock('../src/services/localStorage', () => ({
 const fetchMock = jest.fn();
 beforeEach(() => {
   fetchMock.mockReset();
-  fetchMock.mockResolvedValue({ json: async () => ({ weights: [0.1, 0.2, 0.3] }) });
+  // ok: true — the real FlClient treats a non-ok server response as an error (Person D contract)
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ weights: [0.1, 0.2, 0.3] }) });
   (global as any).fetch = fetchMock;
   mockFlStore.keys = [];
   mockFlStore.values = {};

@@ -142,7 +142,7 @@ export function Avatar({ initials, color, size = 36, me, ring = true, covered = 
         style,
       ]}
     >
-      <Text maxFontSizeMultiplier={CAP.fixed} style={{ fontFamily: WeRideFonts.extraBold, fontSize, lineHeight: fontSize + 2, letterSpacing: fontSize * 0.02, color: me ? colors.priInk : '#10110E' }}>
+      <Text maxFontSizeMultiplier={CAP.fixed} style={{ fontFamily: WeRideFonts.extraBold, fontSize, lineHeight: fontSize + 6, letterSpacing: fontSize * 0.02, color: me ? colors.priInk : '#10110E' }}>
         {initials.slice(0, 2).toUpperCase()}
       </Text>
     </View>

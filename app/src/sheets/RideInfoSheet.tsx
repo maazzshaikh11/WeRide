@@ -21,9 +21,15 @@ export interface RideInfoSheetProps {
   visible: boolean;
   onClose: () => void;
   ride: Ride | null;
+  /**
+   * Open this ride's roll call. The "Also coming up" list has no other path to
+   * it: without this, a planned ride that is not the hero can never be started.
+   * Omitted (e.g. the crew tab) means no roll-call action is offered.
+   */
+  onOpenRide?: (ride: Ride) => void;
 }
 
-export default function RideInfoSheet({ visible, onClose, ride }: RideInfoSheetProps) {
+export default function RideInfoSheet({ visible, onClose, ride, onOpenRide }: RideInfoSheetProps) {
   const { colors, type } = useTheme();
   const uid = useSessionStore((s) => s.uid);
   const units = usePrefsStore((s) => s.prefs.units);
@@ -89,6 +95,14 @@ export default function RideInfoSheet({ visible, onClose, ride }: RideInfoSheetP
         />
         <Button label={mine === 'going' ? 'You’re in' : 'I’m in'} onPress={imIn} disabled={mine === 'going'} style={{ flex: 1 }} />
       </View>
+      {onOpenRide && (ride.status === 'planned' || ride.status === 'meetup') ? (
+        <Button
+          label={ride.status === 'meetup' ? 'Go to roll call' : 'Open roll call'}
+          onPress={() => onOpenRide(ride)}
+          style={{ marginTop: 12 }}
+          testID="rideinfo-open"
+        />
+      ) : null}
     </Sheet>
   );
 }

@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WeRide splash — animation mockup v3 (riders lay the road, the mark rides in)</title>
+<style>
+  /* The app's own fonts and colours, so this previews the real splash. */
+  @font-face { font-family: 'Overpass'; src: url('../app/assets/fonts/Overpass-ExtraBold.ttf'); font-weight: 800; font-display: block; }
+  @font-face { font-family: 'Overpass'; src: url('../app/assets/fonts/Overpass-Bold.ttf'); font-weight: 700; font-display: block; }
+
+  :root { --bg:#12130F; --ink:#F4F1E8; --ink3:#7D7E71; --yellow:#FFC20E; --lane-y:523px; --lane-x:97px; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; min-height:100vh; background:#07080A; color:#8C8F8A;
+    font:400 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    display:flex; flex-direction:column; align-items:center; gap:18px; padding:28px 20px 40px;
+  }
+  h1 { margin:0; font-size:14px; font-weight:600; color:#C9CCC6; letter-spacing:.2px; }
+  h1 span { color:#6E716C; font-weight:400; }
+
+  /* ── the phone-shaped stage ─────────────────────────────────────────── */
+  .stage {
+    position:relative; width:390px; height:844px; background:var(--bg);
+    border-radius:26px; overflow:hidden; flex:none;
+    box-shadow:0 0 0 1px #23251F, 0 24px 60px rgba(0,0,0,.7);
+  }
+  .glow {
+    position:absolute; inset:0; z-index:0; pointer-events:none;
+    background:radial-gradient(ellipse 70% 45% at 50% 38%, rgba(255,194,14,.12), rgba(255,194,14,0));
+  }
+
+  /* the road the riders come in on: asphalt band, signage yellow rims, white centre dashes */
+  .lane { position:absolute; left:0; right:0; top:calc(var(--lane-y) - 15px); height:30px; z-index:1; overflow:hidden;
+          background:#0C0806; border-top:2px solid var(--yellow); border-bottom:2px solid var(--yellow); }
+  .lanedashes { position:absolute; left:-124px; right:-124px; top:13px; height:3px;
+                background:repeating-linear-gradient(to right, #F4F1E8 0 30px, rgba(0,0,0,0) 30px 62px); }
+
+  /* the riders: outer element travels, inner one is the engine bob */
+  .bike { position:absolute; left:0; z-index:5; will-change:transform; }
+  .bike1 { top:502px; }
+  .bike2 { top:507px; }
+  .bob { position:relative; will-change:transform; }
+  .art { position:relative; }
+  .bike svg { display:block; overflow:visible; }
+  .trail { position:absolute; right:100%; bottom:4px; width:54px; height:3px; border-radius:2px;
+           background:linear-gradient(to left, rgba(255,124,22,.6), rgba(255,124,22,0)); }
+
+  .ring { position:absolute; z-index:3; width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%;
+          border:1.5px solid #FF7C16; opacity:0; }
+
+  /* the mark: one artwork layer revealed by a soft brush that sweeps behind the riders,
+     plus the pin cut out of the artwork so it can drop on its own */
+  .stack { position:absolute; inset:0; z-index:4; display:flex; flex-direction:column; align-items:center;
+           justify-content:center; gap:22px; padding-bottom:70px; }
+  .markgroup { position:relative; width:116px; height:80.2px; will-change:transform; }
+  .artmask {
+    position:absolute; inset:0;
+    /* Two marks wide, opaque over its first 116px and fading out by 156px: the brush can travel right across
+       the mark and end fully covering it, without ever leaving an unmasked (i.e. cut-off) strip behind. */
+    -webkit-mask-image:linear-gradient(to right, #000 0 116px, rgba(0,0,0,0) 156px);
+            mask-image:linear-gradient(to right, #000 0 116px, rgba(0,0,0,0) 156px);
+    -webkit-mask-size:232px 100%; mask-size:232px 100%;
+    -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat;
+    -webkit-mask-position:-156px 0; mask-position:-156px 0;
+  }
+  .artmask img { display:block; width:116px; height:80.2px; }
+  .pin { position:absolute; left:77.6px; top:0; width:27.7px; height:22.9px; }
+  .pin img { display:block; width:100%; height:100%; }
+
+  .text { display:flex; flex-direction:column; align-items:center; gap:10px; }
+  .wordmark { font-family:'Overpass', sans-serif; font-weight:800; font-size:46px; line-height:56px;
+              letter-spacing:-1.84px; color:var(--ink); }
+  .tagline { font-family:'Overpass', sans-serif; font-weight:700; font-size:13px; letter-spacing:3.3px; color:var(--ink3); }
+  .roadpaint { position:absolute; left:0; right:0; bottom:120px; height:4px; z-index:6; overflow:hidden; }
+  .paintline { width:calc(100% + 84px); height:4px;
+               background:repeating-linear-gradient(to right, var(--yellow) 0 22px, rgba(0,0,0,0) 22px 42px); }
+
+  /* ── the feeder road (?road=hill): a road-engineered slip road — long tangent, spiral transitions into a
+     circular arc, then a tangent that merges into the mark's own road — drawn as the riders ride it ──── */
+  .hillroad { position:absolute; inset:0; z-index:1; display:none; }
+  body.hill .hillroad { display:block; }
+  body.hill .lane { display:none; }
+  body.hill .hill-centre { animation:hillcrawl 1s linear infinite; }
+  @keyframes hillcrawl { to { stroke-dashoffset:-72px; } }
+  /* the riders' anchor is the middle of their box, so drop the art until the wheels sit on the road */
+  body.hill .bike1, body.hill .bike2 { top:0; }   /* offset-path is measured from the element's own position */
+  body.hill .bike1 .art { transform:translateY(-8px); }
+  body.hill .bike2 .art { transform:translateY(-6px); }
+  /* The brush is tilted 46°, matching the road the riders arrive on, so the mark paints on along its own road
+     rather than straight up.
+     The tile is 360px tall with stops at 140/170, measured off a mask probe sheet: at a 232px tile the
+     transparent window is only ~65px along the 46° axis, but the mark needs 139px, so no position could hide
+     it (it sat there as a 28% ghost). At 360px the whole mark hides at +25px and is fully painted at +100px,
+     and the brush needs repeat — the base rule's no-repeat slides the mask off the mark entirely. */
+  body.hill .artmask {
+    -webkit-mask-image:linear-gradient(46deg, #000 0 140px, rgba(0,0,0,0) 170px);
+            mask-image:linear-gradient(46deg, #000 0 140px, rgba(0,0,0,0) 170px);
+    -webkit-mask-size:100% 360px; mask-size:100% 360px;
+    -webkit-mask-repeat:repeat; mask-repeat:repeat;
+    -webkit-mask-position:0 25px; mask-position:0 25px;
+  }
+
+  /* ── controls ───────────────────────────────────────────────────────── */
+  .panel { width:390px; display:flex; flex-direction:column; gap:10px; }
+  .row { display:flex; align-items:center; gap:10px; }
+  button { font:inherit; color:#E6E8E3; background:#1B1D19; border:1px solid #2C2F28;
+           border-radius:9px; padding:7px 13px; cursor:pointer; }
+  button:hover { background:#22251F; }
+  button.on { background:#FFC20E; border-color:#FFC20E; color:#14140F; font-weight:600; }
+  input[type=range] { flex:1; accent-color:#FFC20E; }
+  .clock { font-variant-numeric:tabular-nums; color:#C9CCC6; width:70px; text-align:right; white-space:nowrap; }
+  .ticks { position:relative; height:16px; }
+  .ticks button { position:absolute; width:11px; height:11px; padding:0; border-radius:50%;
+                  background:#2C2F28; border:1px solid #3B3E34; transform:translateX(-50%); }
+  .ticks button.on { background:#FFC20E; border-color:#FFC20E; }
+  .beat { color:#C9CCC6; min-height:18px; }
+  .beat b { color:#FFC20E; font-weight:600; }
+  .note { width:390px; color:#6E716C; }
+  .note b { color:#9DA096; font-weight:600; }
+
+  /* ?ui=0 — frame-capture mode: nothing but the phone-shaped stage, edge to edge */
+  body.bare { padding:0; gap:0; min-height:0; background:#12130F; }
+  body.bare .stage { border-radius:0; box-shadow:none; }
+</style>
+</head>
+<body>
+  <h1>WeRide splash — animation mockup <span>· riders lay the road, the mark paints on behind them · not wired into the app</span></h1>
+
+  <div class="stage" id="stage">
+    <div class="glow" id="glow"></div>
+
+    <div class="lane" id="lane"><div class="lanedashes" id="lanedashes"></div></div>
+
+    <svg class="hillroad" id="hillroad" viewBox="0 0 390 844" aria-hidden="true">
+      <defs>
+        <mask id="hillreveal" maskUnits="userSpaceOnUse" x="-60" y="-120" width="510" height="1100">
+          <path id="hillrevealpath" fill="none" stroke="#fff" stroke-width="60" stroke-linecap="round"/>
+        </mask>
+      </defs>
+      <g mask="url(#hillreveal)">
+        <path fill="none" stroke="#FFC20E" stroke-width="34" stroke-linecap="round"/>
+        <path fill="none" stroke="#0C0806" stroke-width="30" stroke-linecap="round"/>
+        <path class="hill-centre" fill="none" stroke="#F4F1E8" stroke-width="3" stroke-dasharray="26 46"/>
+      </g>
+    </svg>
+
+    <div class="bike bike1" id="bike1">
+      <div class="bob" id="bob1">
+        <div class="art">
+        <span class="trail"></span>
+        <svg viewBox="0 0 40 20" width="38" height="19">
+          <circle cx="7" cy="14.2" r="4.4" fill="none" stroke="#F4F1E8" stroke-width="1.5"/>
+          <circle cx="30" cy="14.2" r="4.4" fill="none" stroke="#F4F1E8" stroke-width="1.5"/>
+          <path d="M7 14.2 L16 8.6 L30 14.2" fill="none" stroke="#FF7C16" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M16 8.6 L20.5 14.2" fill="none" stroke="#FF7C16" stroke-width="1.8"/>
+          <rect x="12" y="6.2" width="9" height="3.6" rx="1.8" fill="#FF5A0A"/>
+          <circle cx="22" cy="1.9" r="2.4" fill="#F0E6DC"/>
+          <path d="M17.4 9.6 C17.3 6.6 19 4.5 21.7 4.3" fill="none" stroke="#F0E6DC" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="M19.4 6.7 L27 6.1" fill="none" stroke="#F0E6DC" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M34.5 10.2 L39.6 8.2 L39.6 13.4 Z" fill="#FFC20E" opacity=".45"/>
+          <circle cx="34.8" cy="11.6" r="1.3" fill="#FFC20E"/>
+        </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="bike bike2" id="bike2" style="opacity:.72">
+      <div class="bob" id="bob2">
+        <div class="art">
+        <span class="trail"></span>
+        <svg viewBox="0 0 40 20" width="27" height="13.5">
+          <circle cx="7" cy="14.2" r="4.4" fill="none" stroke="#F4F1E8" stroke-width="1.7"/>
+          <circle cx="30" cy="14.2" r="4.4" fill="none" stroke="#F4F1E8" stroke-width="1.7"/>
+          <path d="M7 14.2 L16 8.6 L30 14.2" fill="none" stroke="#FF7C16" stroke-width="2.4" stroke-linejoin="round"/>
+          <rect x="12" y="6.2" width="9" height="3.6" rx="1.8" fill="#FF5A0A"/>
+          <circle cx="22" cy="1.9" r="2.5" fill="#F0E6DC"/>
+          <path d="M17.4 9.6 C17.3 6.6 19 4.5 21.7 4.3" fill="none" stroke="#F0E6DC" stroke-width="2.8" stroke-linecap="round"/>
+          <circle cx="34.8" cy="11.6" r="1.5" fill="#FFC20E"/>
+        </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="ring" id="ringW"></div>
+    <div class="ring" id="ringR"></div>
+    <div class="ring" id="ringPin"></div>
+
+    <div class="stack">
+      <div class="markgroup" id="markgroup">
+        <div class="artmask" id="artmask"><img src="mark-nopin.png" alt=""></div>
+        <div class="pin" id="pinwrap"><img src="mark-pin.png" alt=""></div>
+      </div>
+      <div class="text">
+        <div class="wordmark" id="wordmark">WeRide</div>
+        <div class="tagline" id="tagline">EVERYONE HOME</div>
+      </div>
+    </div>
+
+    <div class="roadpaint"><div class="paintline" id="paintline"></div></div>
+  </div>
+
+  <div class="panel" id="panel">
+    <div class="row">
+      <button id="replay">Replay</button>
+      <button id="rate1" class="on">1×</button>
+      <button id="rate05">0.5×</button>
+      <button id="rate025">0.25×</button>
+      <input type="range" id="scrub" min="0" max="3200" step="10" value="0">
+      <span class="clock" id="clock">0.00 s</span>
+    </div>
+    <div class="ticks" id="ticks"></div>
+    <div class="row">
+      <span style="color:#6E716C">road:</span>
+      <button id="roadH">horizontal</button>
+      <button id="roadV">feeder road</button>
+    </div>
+    <div class="beat" id="beat">&nbsp;</div>
+  </div>
+
+  <div class="note">
+    <b>Same as the app:</b> the real logo artwork, #12130F plate, #FFC20E signage yellow, Overpass type, and the app's
+    motion tokens (280 ms entrances, 12 px travel, 45 ms stagger). <b>Horizontal road: 3.2 s · feeder road: 3.4 s</b> — either
+    way the splash hold would go from <code>SPLASH_MS = 2300</code> to that length. Switch roads with the two buttons
+    under the slider; dots jump to each beat.
+  </div>
+
+<script>
+(() => {
+  const BIG = 2.07;      // the mark is this much larger while it sits on the road
+  const LIFT = 107;      // px it sits below its final slot in the splash layout
+  const params = new URLSearchParams(location.search);
+  const HILL = params.get('road') === 'hill';    // ?road=hill — riders come in on the feeder road
+  if (HILL) document.body.classList.add('hill');
+
+  /* The feeder road: comes in from the left edge above the plate's bottom yellow band, one spiral-joined
+     bend, and merges into the mark's own road (measured off the artwork at road scale: its centre passes
+     (173,503) and (216,458)). It arrives shallower than it leaves: from that height a steep climb could only
+     start mid-plate, with a floating cap. Generated from road geometry (tangent -> clothoid -> circular arc
+     -> clothoid -> tangent), so there is no sine-wave wobble. Polyline, 3 px steps. */
+  const ROAD_D = 'M -37.6 619.2 L -34.7 618.3 L -31.8 617.5 L -28.9 616.7 L -26.0 615.8 L -23.1 615.0 L -20.3 614.2 L -17.4 613.4 L -14.5 612.5 L -11.6 611.7 L -8.7 610.9 L -5.8 610.1 L -3.0 609.2 L -0.1 608.4 L 2.8 607.6 L 5.7 606.8 L 8.6 605.9 L 11.5 605.1 L 14.3 604.3 L 17.2 603.4 L 20.1 602.6 L 23.0 601.8 L 25.9 601.0 L 28.8 600.1 L 31.6 599.3 L 34.5 598.5 L 37.4 597.7 L 40.3 596.8 L 43.2 596.0 L 46.1 595.1 L 48.9 594.3 L 51.8 593.4 L 54.6 592.4 L 57.5 591.5 L 60.3 590.5 L 63.1 589.5 L 65.9 588.4 L 68.7 587.3 L 71.5 586.1 L 74.2 584.9 L 77.0 583.7 L 79.7 582.3 L 82.3 581.0 L 85.0 579.5 L 87.6 578.1 L 90.2 576.6 L 92.7 575.0 L 95.2 573.4 L 97.7 571.7 L 100.2 570.0 L 102.6 568.2 L 105.0 566.4 L 107.4 564.6 L 109.7 562.7 L 112.0 560.8 L 114.3 558.8 L 116.6 556.8 L 118.8 554.8 L 121.0 552.8 L 123.2 550.7 L 125.4 548.7 L 127.5 546.6 L 129.7 544.6 L 131.9 542.5 L 134.0 540.4 L 136.2 538.3 L 138.4 536.2 L 140.5 534.2 L 142.7 532.1 L 144.9 530.0 L 147.0 527.9 L 149.2 525.9 L 151.4 523.8 L 153.5 521.7 L 155.7 519.6 L 157.9 517.5 L 160.0 515.5 L 162.2 513.4 L 164.3 511.3 L 166.5 509.2 L 168.7 507.2 L 170.8 505.1 L 173.0 503.0';
+  const RIDE_D = 'M -37.6 619.2 L -34.7 618.3 L -31.8 617.5 L -28.9 616.7 L -26.0 615.8 L -23.1 615.0 L -20.3 614.2 L -17.4 613.4 L -14.5 612.5 L -11.6 611.7 L -8.7 610.9 L -5.8 610.1 L -3.0 609.2 L -0.1 608.4 L 2.8 607.6 L 5.7 606.8 L 8.6 605.9 L 11.5 605.1 L 14.3 604.3 L 17.2 603.4 L 20.1 602.6 L 23.0 601.8 L 25.9 601.0 L 28.8 600.1 L 31.6 599.3 L 34.5 598.5 L 37.4 597.7 L 40.3 596.8 L 43.2 596.0 L 46.1 595.1 L 48.9 594.3 L 51.8 593.4 L 54.6 592.4 L 57.5 591.5 L 60.3 590.5 L 63.1 589.5 L 65.9 588.4 L 68.7 587.3 L 71.5 586.1 L 74.2 584.9 L 77.0 583.7 L 79.7 582.3 L 82.3 581.0 L 85.0 579.5 L 87.6 578.1 L 90.2 576.6 L 92.7 575.0 L 95.2 573.4 L 97.7 571.7 L 100.2 570.0 L 102.6 568.2 L 105.0 566.4 L 107.4 564.6 L 109.7 562.7 L 112.0 560.8 L 114.3 558.8 L 116.6 556.8 L 118.8 554.8 L 121.0 552.8 L 123.2 550.7 L 125.4 548.7 L 127.5 546.6 L 129.7 544.6 L 131.9 542.5 L 134.0 540.4 L 136.2 538.3 L 138.4 536.2 L 140.5 534.2 L 142.7 532.1 L 144.9 530.0 L 147.0 527.9 L 149.2 525.9 L 151.4 523.8 L 153.5 521.7 L 155.7 519.6 L 157.9 517.5 L 160.0 515.5 L 162.2 513.4 L 164.3 511.3 L 166.5 509.2 L 168.7 507.2 L 170.8 505.1 L 173.0 503.0 L 216.2 461.3';
+
+  /* Everything that differs between the two roads lives here, so the timeline below is written once. */
+  const G = HILL ? {
+    riders: [[350, 1590], [470, 1590]],      // equal speed: they ride in together, one just off the other's wheel
+    reveal: [310, 1250],                     // the road lays itself under the front wheel, finishing at the merge
+    mask: [{ maskPosition: '0px 25px' }, { maskPosition: '0px 100px' }],   // measured 46° brush travel
+    sweep: [1250, 900],                      // the mark paints along its own road as the riders arrive
+    rings: { ringW: [167, 495, 1550], ringR: [267, 462, 1800], ringPin: [264, 383, 2380] },
+    pinDrop: 2100,
+    rideFade: [1400, 1750],                  // the riders dissolve as they ride up into the logo
+    laneFade: 1550, lift: 2450, wordmark: 2850, tagline: 2895, total: 3400,
+    beats: [
+      [0, 'plate warms up'], [310, 'the road lays itself'], [350, 'riders come in from the left edge'],
+      [1250, 'the mark paints on along its own road'], [1550, 'the W lands'], [1800, 'the R lands'],
+      [2100, 'the pin drops'], [2450, 'the mark lifts into its slot'],
+      [2850, 'WeRide + Everyone Home'], [3400, 'hold for the Promise screen'],
+    ],
+  } : {
+    laneClip: ['inset(0 100% 0 0)', 'inset(0 0 0 0)'],
+    dash: [{ transform: 'translateX(0px)' }, { transform: 'translateX(-62px)' }],
+    travel: ['translateX(-70px)', 'translateX(470px)'],
+    riders: [[430, 1700], [560, 1650]],
+    mask: [{ maskPosition: '-156px 0' }, { maskPosition: '0px 0' }],
+    sweep: [750, 1000],
+    rings: { ringW: [167, 462, 1030], ringR: [267, 465, 1450], ringPin: [264, 383, 1700] },
+    pinDrop: 1500,
+    laneFade: 2100, lift: 2150, wordmark: 2550, tagline: 2595, total: 3200,
+    beats: [
+      [0, 'plate warms up'], [250, 'the road rolls out'], [430, 'riders come through'], [750, 'the mark paints on behind them'],
+      [1030, 'the W lands'], [1450, 'the R lands'], [1500, 'the pin drops'], [2150, 'the mark lifts into its slot'],
+      [2550, 'WeRide + Everyone Home'], [3200, 'hold for the Promise screen'],
+    ],
+  };
+  const TOTAL = G.total;
+
+  const $ = (id) => document.getElementById(id);
+  const anims = [];
+  const add = (list) => anims.push(...list);
+
+  const ease = 'cubic-bezier(.22,.68,.24,1)';
+  const pop  = 'cubic-bezier(.34,1.56,.64,1)';
+
+  function rider(bikeId, bobId, delay, duration) {
+    const move = HILL
+      // constant speed, so the road being laid under them stays locked to their wheels
+      ? $(bikeId).animate([{ offsetDistance: '0%' }, { offsetDistance: '100%' }],
+          { delay, duration, easing: 'linear', fill: 'both' })
+      // rides in briskly, then cruises — a plain ease-in-out leaves the road empty for the first half second
+      : $(bikeId).animate(G.travel.map((t) => ({ transform: t })),
+          { delay, duration, easing: 'cubic-bezier(.15,.55,.35,1)', fill: 'both' });
+    return [
+      move,
+      $(bobId).animate([{ transform: 'translateY(0px) rotate(-1deg)' }, { transform: 'translateY(-1.4px) rotate(1deg)' },
+                        { transform: 'translateY(0px) rotate(-1deg)' }],
+        { delay, duration: 260, iterations: Infinity, easing: 'ease-in-out' }),
+    ];
+  }
+
+  if (HILL) {
+    // road, reveal mask and the riders' motion path all come from the same generated polyline
+    for (const p of document.querySelectorAll('#hillroad path')) p.setAttribute('d', ROAD_D);
+    for (const b of document.querySelectorAll('.bike')) b.style.offsetPath = `path("${RIDE_D}")`;
+    const rp = $('hillrevealpath');
+    const L = rp.getTotalLength();
+    rp.setAttribute('stroke-dasharray', `${L} ${L}`);     // one dash, the length of the whole road
+    rp.setAttribute('stroke-dashoffset', String(L));      // …starting fully hidden
+    add([rp.animate([{ strokeDashoffset: L }, { strokeDashoffset: 0 }],
+      { delay: G.reveal[0], duration: G.reveal[1], easing: 'linear', fill: 'both' })]);
+    // the road hands over to the mark and dissolves
+    add([$('hillroad').animate([{ opacity: 1 }, { opacity: 0 }], { delay: G.laneFade, duration: 300, fill: 'both' })]);
+    // the riders dissolve too, riding up into the logo as its road appears behind them
+    add([$('bike1').animate([{ opacity: 1 }, { opacity: 1 }, { opacity: 0 }],
+      { delay: G.rideFade[0], duration: G.rideFade[1] - G.rideFade[0], fill: 'both' })]);
+    add([$('bike2').animate([{ opacity: .72 }, { opacity: .72 }, { opacity: 0 }],
+      { delay: G.rideFade[0], duration: G.rideFade[1] - G.rideFade[0], fill: 'both' })]);
+  }
+
+  // 0.00–0.35 s  the plate warms up
+  add([$('glow').animate([{ opacity: 0 }, { opacity: 1 }], { delay: 0, duration: 350, easing: 'ease-out', fill: 'both' })]);
+
+  // 0.25–0.60 s  a road rolls out across the plate (horizontal road only — the feeder road draws itself)
+  if (!HILL) {
+    add([$('lane').animate(G.laneClip.map((c) => ({ clipPath: c })),
+      { delay: 250, duration: 350, easing: ease, fill: 'both' })]);
+    add([$('lanedashes').animate(G.dash, { delay: 250, duration: 620, iterations: Infinity, easing: 'linear' })]);
+  }
+
+  // two riders come through, one just off the other's wheel
+  add(rider('bike1', 'bob1', G.riders[0][0], G.riders[0][1]));
+  add(rider('bike2', 'bob2', G.riders[1][0], G.riders[1][1]));
+
+  // the mark paints on just behind them: a soft brush travelling behind their wheels
+  add([$('artmask').animate(G.mask, { delay: G.sweep[0], duration: G.sweep[1], easing: 'linear', fill: 'both' })]);
+
+  // a ring where each beat of the mark lands, then the pin drops onto the end of the road
+  for (const [id, [x, y, delay]] of Object.entries(G.rings)) {
+    const el = $(id);
+    el.style.left = `${x}px`; el.style.top = `${y}px`;
+    // fill: 'forwards' — a ring must not appear before its beat, only flash and stay gone after (CSS keeps it at opacity 0)
+    add([el.animate([{ transform: 'scale(.5)', opacity: .5 }, { transform: 'scale(1.4)', opacity: 0 }],
+      { delay, duration: 320, easing: 'ease-out', fill: 'forwards' })]);
+  }
+  add([$('pinwrap').animate(
+    [{ transform: 'translateY(-40px)', opacity: 0 }, { transform: 'translateY(0px)', opacity: 1 }],
+    { delay: G.pinDrop, duration: 260, easing: pop, fill: 'both' })]);
+
+  // the road hands over and the finished mark lifts into its slot in the splash
+  add([$('lane').animate([{ opacity: 1 }, { opacity: 0 }], { delay: G.laneFade, duration: 300, fill: 'both' })]);
+  add([$('markgroup').animate(
+    [{ transform: `translateY(${LIFT}px) scale(${BIG})` }, { transform: 'translateY(0px) scale(1)' }],
+    { delay: G.lift, duration: 400, easing: 'cubic-bezier(.3,.9,.25,1)', fill: 'both' })]);
+
+  // the wordmark, then the tagline one stagger step later
+  add([$('wordmark').animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'translateY(0px)' }],
+    { delay: G.wordmark, duration: 280, easing: ease, fill: 'both' })]);
+  add([$('tagline').animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'translateY(0px)' }],
+    { delay: G.tagline, duration: 280, easing: ease, fill: 'both' })]);
+
+  // the splash's own road paint crawls left the whole time
+  add([$('paintline').animate([{ transform: 'translateX(0px)' }, { transform: 'translateX(-42px)' }],
+    { delay: 0, duration: 1000, iterations: Infinity, easing: 'linear' })]);
+
+  // ── transport ────────────────────────────────────────────────────────
+  const BEATS = G.beats.map(([t, label]) => ({ t, label }));
+  const scrub = $('scrub'), clock = $('clock'), ticks = $('ticks'), beat = $('beat');
+  scrub.max = String(TOTAL);
+  const dots = BEATS.map((b) => {
+    const el = document.createElement('button');
+    el.title = `${(b.t / 1000).toFixed(2)} s — ${b.label}`;
+    el.style.left = `${(b.t / TOTAL) * 100}%`;
+    el.style.transform = b.t === 0 ? 'translateX(0)' : b.t === TOTAL ? 'translateX(-100%)' : 'translateX(-50%)';
+    el.onclick = () => setTime(b.t);
+    ticks.appendChild(el);
+    return { ...b, el };
+  });
+  const beatAt = (ms) => BEATS.reduce((best, b) => (ms >= b.t - 1 ? b : best), BEATS[0]);
+
+  const still = params.get('t');
+  if (params.get('ui') === '0') {
+    $('panel').hidden = true;
+    document.querySelector('h1').hidden = true;
+    document.querySelector('.note').hidden = true;
+    document.body.classList.add('bare');
+  } else {
+    $('roadH').classList.toggle('on', !HILL);
+    $('roadV').classList.toggle('on', HILL);
+    $('roadH').onclick = () => { location.search = ''; };
+    $('roadV').onclick = () => { location.search = '?road=hill'; };
+  }
+
+  function label(ms) {
+    const current = beatAt(ms);
+    beat.innerHTML = `beat: <b>${current.label}</b>`;
+    dots.forEach((d) => d.el.classList.toggle('on', d === dots[BEATS.indexOf(current)]));
+  }
+  function setTime(ms) {
+    anims.forEach((a) => { a.pause(); a.currentTime = ms; });
+    scrub.value = String(ms);
+    clock.textContent = `${(ms / 1000).toFixed(2)} s`;
+    label(ms);
+  }
+  function play() {
+    if (Number(scrub.value) >= TOTAL) setTime(0);
+    anims.forEach((a) => a.play());
+  }
+  function setRate(r) {
+    anims.forEach((a) => { a.playbackRate = r; });
+    $('rate1').classList.toggle('on', r === 1);
+    $('rate05').classList.toggle('on', r === 0.5);
+    $('rate025').classList.toggle('on', r === 0.25);
+  }
+  $('replay').onclick = () => { setTime(0); play(); };
+  $('rate1').onclick = () => setRate(1);
+  $('rate05').onclick = () => setRate(0.5);
+  $('rate025').onclick = () => setRate(0.25);
+  scrub.oninput = () => setTime(Number(scrub.value));
+
+  const tick = () => {
+    const t = Number(anims[0]?.currentTime ?? 0);
+    clock.textContent = `${(t / 1000).toFixed(2)} s`;
+    label(t);
+    requestAnimationFrame(tick);
+  };
+
+  document.fonts.ready.then(() => {
+    if (still) setTime(Number(still)); else { setTime(0); play(); }
+    requestAnimationFrame(tick);
+  });
+})();
+</script>
+</body>
+</html>

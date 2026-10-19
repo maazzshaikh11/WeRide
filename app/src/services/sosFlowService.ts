@@ -1,7 +1,8 @@
 /**
  * The SOS flow around the existing offline-first SOS service (OWNER: package E).
  *
- * - sendSos        picks the best known position, then writes or queues the real SOS (modules/hazard-sos sosService).
+ * - sendSos        picks the best known position, then writes or queues the real SOS (modules/hazard-sos sosService)
+ *                  and texts the rider's own emergency contacts from this phone (sosSms; Android SIM).
  * - cancelSos      resolves it (OR-Set tombstone + Firestore or queue).
  * - respondToSos / subscribeResponders   sos_events/{id}/responders/{uid} = { state: 'going' | 'arrived', updated_ms }.
  * - triggerSosFlow the one entry point every SOS control uses: sends, then raises the red full-screen overlay
@@ -20,10 +21,14 @@ import { useRouteStore } from '@routing/client/routeStore';
 import { P } from '../models/paths';
 import { useAppStore } from '../store/appStore';
 import { useOverlayStore } from '../store/overlayStore';
+import { usePrefsStore } from '../store/prefsStore';
+import { useProfileStore } from '../store/profileStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useToastStore } from '../store/toastStore';
 import { haptic } from '../ui/haptics';
 import { isRealPosition, Fix } from './sosFormat';
+import { sendSosSms } from './sosSms';
+import type { SmsOutcome } from './sosSms';
 
 export interface SosSendResult {
   sosId: string;
@@ -47,6 +52,8 @@ export interface SosSession {
   /** Position the SOS was sent with; null when the phone had no fix at all. */
   fix: Fix | null;
   queued: boolean;
+  /** Result of texting the rider's own emergency contacts from this phone; null while that is in flight. */
+  sms: SmsOutcome[] | null;
 }
 
 interface SosSessionStore {
@@ -54,12 +61,15 @@ interface SosSessionStore {
   setSession: (s: SosSession | null) => void;
   /** The queued SOS reached Firestore (signal came back). */
   markDelivered: (sosId: string) => void;
+  /** The contact texts settled (sosSms); ignored when a newer SOS has replaced this one. */
+  setSms: (sosId: string, sms: SmsOutcome[]) => void;
 }
 
 export const useSosSessionStore = create<SosSessionStore>((set) => ({
   session: null,
   setSession: (session) => set({ session }),
   markDelivered: (sosId) => set((s) => (s.session?.sosId === sosId ? { session: { ...s.session, queued: false } } : s)),
+  setSms: (sosId, sms) => set((s) => (s.session?.sosId === sosId ? { session: { ...s.session, sms } } : s)),
 }));
 
 const myUid = (): string | null => useSessionStore.getState().uid ?? useAppStore.getState().userId;
@@ -114,7 +124,7 @@ export async function bestKnownFix(): Promise<Fix | null> {
 export async function sendSos(opts: { groupId: string; drill?: boolean; auto?: boolean }): Promise<SosSendResult | null> {
   const drill = !!opts.drill;
   const fix = await bestKnownFix();
-  const base = { groupId: opts.groupId, drill, auto: !!opts.auto, startedMs: Date.now(), fix };
+  const base = { groupId: opts.groupId, drill, auto: !!opts.auto, startedMs: Date.now(), fix, sms: null };
   if (drill) {
     useSosSessionStore.getState().setSession({ ...base, queued: false });
     return null;
@@ -124,10 +134,23 @@ export async function sendSos(opts: { groupId: string; drill?: boolean; auto?: b
   try {
     const res = await triggerSosWithStatus(uid, opts.groupId, fix?.lat ?? 0, fix?.lng ?? 0);
     useSosSessionStore.getState().setSession({ ...base, sosId: res.sosId, queued: res.queued });
+    void textContacts(res.sosId, fix); // fire-and-forget: the red screen must not wait for the SIM or a permission tap
     return { sosId: res.sosId, queued: res.queued };
   } catch (e) {
     console.error('[sosFlow] SOS could not be saved:', e);
     return null;
+  }
+}
+
+/** Texts the rider's own emergency contacts from this phone; the red screen's contact rows show the real result. */
+async function textContacts(sosId: string, fix: Fix | null): Promise<void> {
+  const contacts = usePrefsStore.getState().contacts;
+  if (contacts.length === 0) return;
+  try {
+    const outcomes = await sendSosSms(contacts, useProfileStore.getState().me?.name ?? null, fix);
+    useSosSessionStore.getState().setSms(sosId, outcomes);
+  } catch (e) {
+    console.warn('[sosFlow] texting the emergency contacts failed:', e);
   }
 }
 

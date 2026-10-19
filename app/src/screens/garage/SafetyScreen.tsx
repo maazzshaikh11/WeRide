@@ -44,14 +44,19 @@ export default function SafetyScreen({ navigation }: { navigation?: NavLike }) {
   };
 
   return (
-    <SubScreen title={'SOS &\nemergency'} navigation={navigation} testID="screen-Safety">
+    <SubScreen
+      title={'SOS &\nemergency'}
+      navigation={navigation}
+      testID="screen-Safety"
+      sheets={<AddContactSheet visible={adding} onClose={() => setAdding(false)} />}
+    >
       <Card style={{ marginTop: 24, backgroundColor: colors.ink }} testID="sos-how">
         <Text style={[type.h3, { color: colors.bg }]}>How SOS works</Text>
         <View style={{ marginTop: 16 }}>
           <InverseRail
             items={[
               { title: `Hold for ${hold} s`, sub: 'A tap can’t trigger it. Release early and nothing happens.', tone: 'bad' },
-              { title: 'Crew alerted instantly', sub: 'Crew alert + your emergency contacts get a ready-to-send text with your live location.', tone: 'pri' },
+              { title: 'Crew alerted instantly', sub: 'Crew alert + your emergency contacts get your live location by text.', tone: 'pri' },
               { title: 'Works with no signal', sub: 'It’s saved on the phone and retries until it’s delivered.', tone: 'ok' },
             ]}
           />
@@ -116,8 +121,6 @@ export default function SafetyScreen({ navigation }: { navigation?: NavLike }) {
         testID="sos-drill"
       />
       <Text style={[type.sm, { marginTop: 8, textAlign: 'center' }]}>Nobody is alerted during a drill.</Text>
-
-      <AddContactSheet visible={adding} onClose={() => setAdding(false)} />
     </SubScreen>
   );
 }

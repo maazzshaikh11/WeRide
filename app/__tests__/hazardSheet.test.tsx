@@ -72,7 +72,8 @@ describe('HazardSheet', () => {
     expect(mockCluster).toHaveBeenCalledWith('g1');
     expect(onReported).toHaveBeenCalledWith('oil_spill');
     expect(onClose).toHaveBeenCalled();
-    expect(useToastStore.getState().toasts.map((t: any) => t.message)).toEqual(['Hazard reported']);
+    expect(useToastStore.getState().toasts.map((t: any) => t.message)).toEqual(['Oil / gravel reported']);
+    expect(useToastStore.getState().toasts.map((t: any) => t.subtitle)).toEqual(['One more report arms the crew alert']);
   });
 
   it('no fix: says so and sends nothing', async () => {

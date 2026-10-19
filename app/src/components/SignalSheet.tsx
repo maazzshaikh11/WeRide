@@ -20,7 +20,6 @@ export const SIGNAL_OPTIONS = [
   { label: 'All good', hint: 'Clear a worry', tone: 'green' },
   { label: 'Need fuel', hint: 'Tell the lead', tone: 'black' },
 ] as const;
-
 interface Props {
   visible: boolean;
   groupId: string;
@@ -48,7 +47,15 @@ export default function SignalSheet({ visible, groupId, riderId, onSend, onClose
     }
     socket.emit('signal:send', { group_id: groupId, rider_id: riderId, label });
     haptic('select');
-    push(`Signal sent: ${label}`);
+    // Demo two-line form, coloured like the signal itself (the tile's tone):
+    // "WAIT UP sent" + "Crew notified" on the matching road-sign plate.
+    const opt = SIGNAL_OPTIONS.find((o) => o.label === label);
+    push(
+      `${label.toUpperCase()} sent`,
+      label === 'All good' ? 'success' : 'info',
+      'Crew notified',
+      opt?.tone,
+    );
     onSend(label);
   };
 
@@ -68,7 +75,7 @@ export default function SignalSheet({ visible, groupId, riderId, onSend, onClose
               accessibilityRole="button"
               style={[s.tile, { backgroundColor: p.bg, paddingHorizontal: isCompactWidth ? 14 : 22 }]}
             >
-              <Text style={[type.plateTitle, { color: p.fg, fontSize: isCompactWidth ? 24 : 29, lineHeight: isCompactWidth ? 24 : 28, letterSpacing: -0.87 }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={CAP.fixed}>{opt.label.toUpperCase()}</Text>
+              <Text style={[type.plateTitle, { color: p.fg, fontSize: isCompactWidth ? 24 : 29, lineHeight: isCompactWidth ? 28 : 34, letterSpacing: -0.87 }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={CAP.fixed}>{opt.label.toUpperCase()}</Text>
               <Text style={[type.plateSub, { color: p.fg, opacity: 0.8, fontSize: 12.5 }]} maxFontSizeMultiplier={CAP.hud}>{opt.hint}</Text>
             </PressableScale>
           );

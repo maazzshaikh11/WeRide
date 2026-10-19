@@ -29,7 +29,7 @@ export const SIDE_BTN = 62;
 export const CONTROL_H = 88;
 /** Glove mode (demo `.glove .ctl`): bigger keys and a bigger speed. */
 export const GLOVE_CONTROL_H = 104;
-export const GLOVE_SPEED_SIZE = 132;
+export const GLOVE_SPEED_SIZE = 52;
 export const controlHeight = (glove?: boolean): number => (glove ? GLOVE_CONTROL_H : CONTROL_H);
 
 export function Vignettes() {
@@ -86,17 +86,22 @@ export function SideButton({ icon, label, onPress, active, accessibilityLabel, t
 /**
  * Big speed, plus ETA and distance left. `null` means "no data yet" and shows dashes — never a made-up number.
  * Speed and distance are shown in the rider's units (km or mi); `speedKmh` / `remainingKm` are always metric inputs.
+ * The chevron chip at the right edge is the visible "tap for the full route
+ * details (turn list)" affordance — the whole cluster stays tappable.
  */
-export function SpeedCluster({ speedKmh, etaClock, remainingKm, toLabel, onPress, units = 'km', glove }: {
+export function SpeedCluster({ speedKmh, etaClock, remainingKm, toLabel, onPress, units = 'km', glove, estimated }: {
   speedKmh: number | null; etaClock: string | null; remainingKm: number | null; toLabel: string | null; onPress?: () => void; units?: Units; glove?: boolean;
+  /** Straight-line fallback geometry: the number is an estimate, not surveyed road kilometres. */
+  estimated?: boolean;
 }) {
   const { road, roadType } = useTheme();
   const { speedSize } = useLiveLayout(glove);
   const s = useStyles(({ road: r, roadType: t }) => ({
     row: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingHorizontal: 18 },
-    unit: { ...t.label, fontSize: 15, lineHeight: 17, letterSpacing: 2.1, color: r.ink2, marginTop: 8 },
+    unit: { ...t.label, fontSize: 12, lineHeight: 14, letterSpacing: 1.8, color: r.ink2, marginTop: 1 },
+    speedCol: { alignItems: 'center' },
     kv: { alignItems: 'flex-end', gap: 8, marginLeft: 'auto', paddingBottom: 6, flexShrink: 1, minWidth: 0 },
-    a: { ...t.num, fontSize: 34, lineHeight: 34, letterSpacing: 0, color: r.ink },
+    a: { ...t.num, fontSize: 34, lineHeight: 40, letterSpacing: 0, color: r.ink },
     b: { ...t.label, fontSize: 11, lineHeight: 12, letterSpacing: 1.5, color: r.ink2, marginTop: -4 },
   }));
   const shown = speedKmh == null ? '--' : formatSpeed(speedKmh, units);
@@ -107,14 +112,14 @@ export function SpeedCluster({ speedKmh, etaClock, remainingKm, toLabel, onPress
       haptic={false}
       scaleTo={0.99}
       accessibilityRole="button"
-      accessibilityLabel="Route details"
+      accessibilityLabel="Route details with the full turn list"
       testID="speed-cluster"
       style={s.row}
     >
-      <View>
+      <View style={s.speedCol}>
         <Text
           testID="speed-value"
-          style={[roadType.num, { fontSize: speedSize, lineHeight: speedSize * 0.8, letterSpacing: -speedSize * 0.07, color: road.ink }]}
+          style={[roadType.num, { fontSize: speedSize, lineHeight: Math.round(speedSize * 1.15), letterSpacing: -speedSize * 0.07, color: road.ink }]}
           accessibilityLabel={speedKmh == null ? 'Speed unknown' : `${shown} ${units === 'mi' ? 'miles' : 'kilometres'} per hour`}
           maxFontSizeMultiplier={CAP.fixed}
           numberOfLines={1}
@@ -130,10 +135,13 @@ export function SpeedCluster({ speedKmh, etaClock, remainingKm, toLabel, onPress
         </View>
         <View style={{ alignItems: 'flex-end' }}>
           <Text style={s.a} testID="remaining-value" maxFontSizeMultiplier={CAP.fixed} numberOfLines={1}>
-            {remaining ?? '--'}
+            {remaining == null ? '--' : `${estimated ? '~' : ''}${remaining}`}
             <Text style={{ fontSize: 16 }}> {distanceUnit(units)}</Text>
           </Text>
           <Text style={s.b} numberOfLines={1} maxFontSizeMultiplier={CAP.fixed}>{toLabel ? `TO ${toLabel.toUpperCase()}` : 'TO DESTINATION'}</Text>
+          {estimated && remaining != null ? (
+            <Text style={[s.b, { marginTop: 0 }]} testID="remaining-estimate" maxFontSizeMultiplier={CAP.fixed}>STRAIGHT-LINE ESTIMATE</Text>
+          ) : null}
         </View>
       </View>
     </PressableScale>
@@ -166,7 +174,7 @@ export function ControlKey({ icon, label, onPress, onPressIn, onPressOut, active
       style={[s.key, { height: controlH }, active && { backgroundColor: road.ok, borderColor: road.ok }]}
     >
       <Icon name={icon} size={30} color={fg} />
-      <Text style={[roadType.tab, { color: fg, fontSize: keyLabelSize, lineHeight: 13, letterSpacing: keyLabelSize < 11 ? 0.6 : 1.15 }]} numberOfLines={1} maxFontSizeMultiplier={CAP.fixed}>{label.toUpperCase()}</Text>
+      <Text style={[roadType.tab, { color: fg, fontSize: keyLabelSize, lineHeight: 13, letterSpacing: keyLabelSize < 11.5 ? 0.6 : 1.15 }]} numberOfLines={1} maxFontSizeMultiplier={CAP.fixed}>{label.toUpperCase()}</Text>
     </PressableScale>
   );
 }
@@ -174,5 +182,7 @@ export function ControlKey({ icon, label, onPress, onPressIn, onPressOut, active
 /** "H:MM" `minutes` from `now` (local time, 24 h, no leading zero on the hour like the demo's "8:01"). */
 export function clockAfter(minutes: number, now: Date = new Date()): string {
   const t = new Date(now.getTime() + Math.max(0, minutes) * 60000);
-  return `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`;
+  const h24 = t.getHours();
+  const h = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h}:${String(t.getMinutes()).padStart(2, '0')} ${h24 < 12 ? 'AM' : 'PM'}`;
 }

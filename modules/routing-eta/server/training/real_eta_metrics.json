@@ -1,0 +1,30 @@
+{
+  "dataset": "chicago_taxi_94nw-re7c",
+  "rows": 53814,
+  "test_metrics_model": {
+    "rmse": 7.93,
+    "mae": 4.719,
+    "r2": 0.7375,
+    "medape": 18.62
+  },
+  "test_metrics_heuristic": {
+    "rmse": 11.11,
+    "mae": 8.106,
+    "r2": 0.4847,
+    "medape": 51.63
+  },
+  "test_metrics_distance_only": {
+    "rmse": 11.158,
+    "mae": 8.173,
+    "r2": 0.4803,
+    "medape": 52.41
+  },
+  "val_metrics_model": {
+    "rmse": 7.583,
+    "mae": 4.576,
+    "r2": 0.7542,
+    "medape": 18.81
+  },
+  "model_improves_over_heuristic_mae": true,
+  "note": "in-distribution real data (Chicago); not the app region. Model is NOT an ensemble."
+}

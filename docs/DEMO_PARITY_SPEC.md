@@ -157,7 +157,7 @@ share of ride time everyone with a fresh fix was within 500 m of each other (sam
 - **Arrive** — opens within 150 m of the destination: green "Arrived" plate, "Everyone home." with per-rider tiles from `presence` ("✓ home"), stats card (km, time, together %), **Hold 1 s to end ride** → finalises the ride log, sets `finished`, navigates to `Recap`.
 
 ### SOS (reachable from every Road screen)
-- **Sent / Queued / Auto / Drill** — red full screen: "SOS SENT" / "SOS SAVED" (offline) from the **real result** of the existing offline-first SOS service; rows: crew alerted ("Sent to N crew" or "Queued on this phone"), **contacts** ("Text Mom" buttons that open the SMS composer prefilled with the message + live-location text — automatic SMS needs an SMS provider and is *not built*), live location on, **nearest responder** (real `responders` with distance; "Finding the nearest rider…" until someone taps I'm going); "Call 112" (opens the dialler); "I'm OK · hold 2 s to cancel" (resolves the real SOS). Drill variant shows the DRILL banner and alerts nobody. Offline: yellow "No signal · queued" plate; retries are the existing queue.
+- **Sent / Queued / Auto / Drill** — red full screen: "SOS SENT" / "SOS SAVED" (offline) from the **real result** of the existing offline-first SOS service; rows: crew alerted ("Sent to N crew" or "Queued on this phone"), **contacts** (texted automatically from this phone's SIM on Android — free, works with no data; the row shows the real result, and tapping a row that could not be sent opens the SMS composer prefilled with the message + live-location text — iOS can only open the composer), live location on, **nearest responder** (real `responders` with distance; "Finding the nearest rider…" until someone taps I'm going); "Call 112" (opens the dialler); "I'm OK · hold 2 s to cancel" (resolves the real SOS). Drill variant shows the DRILL banner and alerts nobody. Offline: yellow "No signal · queued" plate; retries are the existing queue.
 - **Incoming** — full screen when another rider's SOS arrives: name, distance, mini map sketch, rows of responders, "I'm going" / "I'm with <name>" (writes `responders`), Call 112.
 - **Crash** — real detector (accelerometer spike + speed drop) when the toggle is on → yellow "Are you OK?" 15 s countdown → "I'm OK" or sends SOS automatically.
 
@@ -175,7 +175,7 @@ share of ride time everyone with a fresh fix was within 500 m of each other (sam
 | `utils/units.ts` | foundation | km/mi formatting |
 
 ## 5. Not built anywhere (and why) — the honest list
-Speed-limit sign; spoken alerts (no TTS engine); automatic SMS to contacts (needs an SMS provider — the app opens
-the SMS composer instead); family live links and watcher list (no backend/web viewer); battery chip; "Save image";
+Speed-limit sign; spoken alerts (no TTS engine); automatic SMS to contacts on iOS (Android sends it from the phone's own
+SIM; iPhones open the SMS composer instead); family live links and watcher list (no backend/web viewer); battery chip; "Save image";
 calendar export; crew-wide "km together"; call/message other riders (numbers are private); scenic-route option;
 demo-only helpers (demo number, autofill code, demo crew code, preview road, fictional contacts/riders).

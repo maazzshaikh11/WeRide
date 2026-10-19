@@ -2,21 +2,8 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { CommonActions } from '@react-navigation/native';
 
-import BootScreen, { SETTINGS_WAIT_MS, bootTarget } from '../src/screens/onboarding/BootScreen';
+import BootScreen from '../src/screens/onboarding/BootScreen';
 import { useSessionStore } from '../src/store/sessionStore';
-import { usePrefsStore } from '../src/store/prefsStore';
-
-describe('bootTarget', () => {
-  const base = { authKnown: true, uid: 'u1', loaded: true, onboarded: true, waited: false };
-  it('waits until Firebase reports', () => expect(bootTarget({ ...base, authKnown: false })).toBe('wait'));
-  it('signed out -> the first-launch flow', () => expect(bootTarget({ ...base, uid: null })).toBe('Splash'));
-  it('signed in + onboarded -> the Garage', () => expect(bootTarget(base)).toBe('GarageTabs'));
-  it('signed in, not onboarded -> resume at Profile', () => expect(bootTarget({ ...base, onboarded: false })).toBe('Profile'));
-  it('waits for the rider\'s settings, then trusts the device copy', () => {
-    expect(bootTarget({ ...base, loaded: false })).toBe('wait');
-    expect(bootTarget({ ...base, loaded: false, waited: true })).toBe('GarageTabs');
-  });
-});
 
 describe('BootScreen', () => {
   const mounted: any[] = [];
@@ -33,15 +20,14 @@ describe('BootScreen', () => {
     return t;
   };
 
-  it('resets to the right screen once the session is known', () => {
+  it('opens the brand plate once the session is known — every launch, whoever is signed in', () => {
     useSessionStore.setState({ authKnown: true, uid: 'u1' });
-    usePrefsStore.setState({ loaded: true, onboarded: true });
     const dispatch = jest.fn();
     mount(dispatch);
-    expect(dispatch).toHaveBeenCalledWith(CommonActions.reset({ index: 0, routes: [{ name: 'GarageTabs' }] }));
+    expect(dispatch).toHaveBeenCalledWith(CommonActions.reset({ index: 0, routes: [{ name: 'Splash' }] }));
   });
 
-  it('does nothing until auth is known, then sends a signed-out rider to Splash', () => {
+  it('does nothing until auth is known, then opens the brand plate', () => {
     useSessionStore.setState({ authKnown: false, uid: null });
     const dispatch = jest.fn();
     mount(dispatch);
@@ -50,16 +36,11 @@ describe('BootScreen', () => {
     expect(dispatch).toHaveBeenCalledWith(CommonActions.reset({ index: 0, routes: [{ name: 'Splash' }] }));
   });
 
-  it('falls back to the on-device settings after the wait', () => {
-    jest.useFakeTimers();
-    useSessionStore.setState({ authKnown: true, uid: 'u1' });
-    usePrefsStore.setState({ loaded: false, onboarded: true });
+  it('sends a returning rider to the plate too, not straight to the Garage', () => {
+    useSessionStore.setState({ authKnown: true, uid: 'returning' });
     const dispatch = jest.fn();
     mount(dispatch);
-    expect(dispatch).not.toHaveBeenCalled();
-    act(() => {
-      jest.advanceTimersByTime(SETTINGS_WAIT_MS + 10);
-    });
-    expect(dispatch).toHaveBeenCalledTimes(1);
+    const routes = dispatch.mock.calls[0][0].payload.routes;
+    expect(routes.map((r: any) => r.name)).toEqual(['Splash']);
   });
 });

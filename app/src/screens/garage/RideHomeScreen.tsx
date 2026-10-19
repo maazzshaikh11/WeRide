@@ -154,6 +154,16 @@ export default function RideHomeScreen({ navigation }: Props) {
     enterRide(ride, true);
     navigation.navigate('Meetup', { groupId: ride.id });
   };
+  // An upcoming ride that is not the hero (e.g. a planned ride starting now
+  // while another crew's roll call holds the hero): open its roll call so it
+  // becomes the hero and can be rolled out. Opening a planned ride flips it to
+  // meetup for everybody, exactly like the hero's own button.
+  const onOpenRide = (r: Ride) => {
+    if (r.status === 'planned') setRideStatus(r.id, 'meetup').catch(fail('Could not open the meetup'));
+    enterRide(r, true);
+    setInfoRide(null);
+    navigation.navigate('Meetup', { groupId: r.id });
+  };
   const onRejoin = () => {
     if (!ride) return;
     enterRide(ride, false);
@@ -303,7 +313,7 @@ export default function RideHomeScreen({ navigation }: Props) {
         safety={rideStats?.safety_score ?? null}
         now={now}
       />
-      <RideInfoSheet visible={infoRide != null} onClose={() => setInfoRide(null)} ride={infoRide} />
+      <RideInfoSheet visible={infoRide != null} onClose={() => setInfoRide(null)} ride={infoRide} onOpenRide={onOpenRide} />
     </View>
   );
 }

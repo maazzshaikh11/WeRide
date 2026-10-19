@@ -152,7 +152,7 @@ function ArriveBody({ route }: Props) {
           <KV items={stats} />
         </View>
       </RoadFrame>
-      <ToastContainer top={Math.max(insets.top, 24) + 16} />
+      <ToastContainer top={Math.max(insets.top, 24) + 16} align="end" />
     </>
   );
 }

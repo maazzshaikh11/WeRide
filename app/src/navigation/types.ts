@@ -27,6 +27,7 @@ export type RootStackParamList = {
   PlanWhere: undefined;
   PlanRoute: undefined;
   PlanWhen: undefined;
+  PlanStop: undefined;
   PlanDone: { rideId: string };
   Crew: { crewId: string };
   Recap: { rideId: string };

@@ -90,7 +90,10 @@ export default function PlanWhereScreen({ navigation }: Props) {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const r = await geocodeSearchStrict(q);
+        // Bias results to where the rider is (or chose to start): the OSM
+        // sources rank nearby matches first, so nearby places beat far namesakes.
+        const near = usePlanDraftStore.getState().start;
+        const r = await geocodeSearchStrict(q, 5, near ? { proximity: { lat: near.lat, lng: near.lng } } : undefined);
         if (cancelled) return;
         setResults(r);
         setSearch({ status: 'done', query: q });
@@ -125,29 +128,11 @@ export default function PlanWhereScreen({ navigation }: Props) {
 
   return (
     <Screen testID="screen-PlanWhere">
-      <StepHeader step={1} title={editingStart ? 'Starting from?' : 'Where to?'} onBack={() => navigation.goBack()} />
+      <StepHeader step={1} title={editingStart ? 'Meeting point?' : 'Where to go?'} onBack={() => navigation.goBack()} />
 
-      <View style={styles.searchWrap}>
-        <View style={styles.searchIcon} pointerEvents="none">
-          <Icon name="search" size={22} color={colors.ink3} />
-        </View>
-        <TextInput
-          ref={inputRef}
-          value={query}
-          onChangeText={setQuery}
-          placeholder={editingStart ? 'Search a starting point' : 'Search a town, ghat or lake'}
-          placeholderTextColor={colors.ink3}
-          style={styles.field}
-          autoCorrect={false}
-          autoCapitalize="none"
-          returnKeyType="search"
-          accessibilityLabel={editingStart ? 'Search a starting point' : 'Search a destination'}
-          testID="plan-search"
-        />
-      </View>
-
+      <SectionLabel>The meeting point</SectionLabel>
       <View style={styles.startRow}>
-        <Text style={type.sm}>Starting from</Text>
+        <Text style={type.sm}>From</Text>
         <PressableScale
           onPress={() => {
             setEditingStart((v) => !v);
@@ -158,7 +143,7 @@ export default function PlanWhereScreen({ navigation }: Props) {
           haptic="select"
           hitSlop={{ top: 9, bottom: 9, left: 6, right: 6 }}
           accessibilityRole="button"
-          accessibilityLabel={`Starting from ${startLabel}. Tap to change`}
+          accessibilityLabel={`Meeting point ${startLabel}. Tap to change`}
           style={styles.startPill}
           testID="start-pill"
         >
@@ -168,7 +153,7 @@ export default function PlanWhereScreen({ navigation }: Props) {
       </View>
       {locFailed && !start ? (
         <Text style={[styles.note, { color: colors.bad }]} accessibilityLiveRegion="polite">
-          We couldn’t find your location. Tap the start above to search for a starting point.
+          We couldn’t find your location. Tap the meeting point above to search for a starting point.
         </Text>
       ) : null}
 
@@ -177,6 +162,26 @@ export default function PlanWhereScreen({ navigation }: Props) {
           <ListItem first icon="target" title="Use my current position" subtitle={locating ? 'Finding you…' : undefined} onPress={() => { void locateMe().then(() => setEditingStart(false)); }} testID="use-my-position" />
         </List>
       ) : null}
+
+      <SectionLabel>{editingStart ? 'Search the meeting point' : 'Where to'}</SectionLabel>
+      <View style={styles.searchWrap}>
+        <View style={styles.searchIcon} pointerEvents="none">
+          <Icon name="search" size={22} color={colors.ink3} />
+        </View>
+        <TextInput
+          ref={inputRef}
+          value={query}
+          onChangeText={setQuery}
+          placeholder={editingStart ? 'Search a meeting point' : 'Search a town, ghat or lake'}
+          placeholderTextColor={colors.ink3}
+          style={styles.field}
+          autoCorrect={false}
+          autoCapitalize="none"
+          returnKeyType="search"
+          accessibilityLabel={editingStart ? 'Search a meeting point' : 'Search a destination'}
+          testID="plan-search"
+        />
+      </View>
 
       {!canSearch && searching ? (
         <Text style={styles.note} accessibilityLiveRegion="polite">Place search isn’t available in this build.</Text>

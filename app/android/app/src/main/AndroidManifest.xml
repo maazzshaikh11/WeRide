@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- SOS / crew push notifications (Android 13+ runtime permission). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- SOS: texts the rider's own emergency contacts from this phone's SIM (SmsManager) — works with no data. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
     <!-- Ride tracking foreground service (type: location). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />

@@ -12,4 +12,10 @@
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <!-- LOCAL-BACKEND DEMO EXCEPTION: the in-app Node backend serves plain HTTP on the LAN for the wireless two-phone
+         test. Cleartext is permitted ONLY to this one host; everything else stays HTTPS-only with the system trust
+         store. Swap this domain entry for the TLS backend URL and delete this block when the backend is HTTPS. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.0.119</domain>
+    </domain-config>
 </network-security-config>

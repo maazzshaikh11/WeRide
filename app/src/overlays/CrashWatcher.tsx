@@ -7,9 +7,6 @@
 /* eslint-disable no-console -- failures here are logged for diagnostics; the rider is told through the UI */
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore unresolved when compiled from app context (deps live in module node_modules)
-import { accelerometer, setUpdateIntervalForType } from 'react-native-sensors';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useAppStore } from '../store/appStore';
 import { useOverlayStore } from '../store/overlayStore';
@@ -56,8 +53,21 @@ export default function CrashWatcher() {
 
     let sub: { unsubscribe: () => void } | null = null;
     try {
-      setUpdateIntervalForType?.('accelerometer', ACCEL_INTERVAL_MS);
-      sub = accelerometer.subscribe(
+      // Lazy-load: importing react-native-sensors at module scope fires its
+      // `new NativeEventEmitter()` dev-warning on every startup even when crash
+      // detection is off. Only load it while actually watching a live ride.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const sensors = require('react-native-sensors') as {
+        accelerometer: {
+          subscribe: (
+            next: (v: { x: number; y: number; z: number }) => void,
+            err?: (e: unknown) => void,
+          ) => { unsubscribe: () => void };
+        };
+        setUpdateIntervalForType?: (type: string, ms: number) => void;
+      };
+      sensors.setUpdateIntervalForType?.('accelerometer', ACCEL_INTERVAL_MS);
+      sub = sensors.accelerometer.subscribe(
         ({ x, y, z }: { x: number; y: number; z: number }) => {
           const k = accelScale();
           detector.pushAccel(x * k, y * k, z * k, Date.now());

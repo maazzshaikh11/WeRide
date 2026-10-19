@@ -1,6 +1,7 @@
 /**
- * Splash — the brand plate (demo `splash`): dark, the real logo on a road-sign tile, "WeRide" / "EVERYONE HOME"
- * and a moving dashed centre-line. After 2.3 s it replaces itself with Promise.
+ * Splash — the brand plate (demo `splash`): dark, the real logo, "WeRide" / "EVERYONE HOME" and a moving dashed
+ * centre-line. It opens on every launch; after 2.3 s it hands over to where the rider belongs:
+ * signed out → Promise (the first-launch flow), signed in + onboarded → the Garage, otherwise → Profile.
  */
 import React, { useEffect } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -9,19 +10,28 @@ import { Plates } from '../../theme/palettes';
 import { useScaleBy } from '../../theme/responsive';
 import { CAP } from '../../theme/textPolicy';
 import { useTheme } from '../../theme/ThemeProvider';
+import { usePrefsStore } from '../../store/prefsStore';
+import { useSessionStore } from '../../store/sessionStore';
 import DarkScope from './parts/DarkScope';
 import { MovingDashes } from './parts/DashedLine';
 import LogoTile from './parts/LogoTile';
 
 export const SPLASH_MS = 2300;
 
-function SplashBody({ navigation }: { navigation: { replace: (name: 'Promise') => void } }) {
+type NextScreen = 'Promise' | 'GarageTabs' | 'Profile';
+
+function SplashBody({ navigation }: { navigation: { replace: (name: NextScreen) => void } }) {
   const { colors, type } = useTheme();
   const { width } = useWindowDimensions();
   const sz = useScaleBy();
 
   useEffect(() => {
-    const t = setTimeout(() => navigation.replace('Promise'), SPLASH_MS);
+    const t = setTimeout(() => {
+      // read at the handover: the settings snapshot has had the length of the plate to arrive
+      const { uid } = useSessionStore.getState();
+      const { onboarded } = usePrefsStore.getState();
+      navigation.replace(!uid ? 'Promise' : onboarded ? 'GarageTabs' : 'Profile');
+    }, SPLASH_MS);
     return () => clearTimeout(t);
   }, [navigation]);
 
@@ -42,7 +52,7 @@ function SplashBody({ navigation }: { navigation: { replace: (name: 'Promise') =
           <LogoTile size={116} />
         </View>
         <View style={{ alignItems: 'center', gap: 10 }}>
-          <Text style={[type.display, { fontSize: sz(46), lineHeight: sz(48), letterSpacing: -sz(46) * 0.04 }]} maxFontSizeMultiplier={CAP.fixed}>WeRide</Text>
+          <Text style={[type.display, { fontSize: sz(46), lineHeight: sz(56), letterSpacing: -sz(46) * 0.04 }]} maxFontSizeMultiplier={CAP.fixed}>WeRide</Text>
           <Text style={[type.label, { letterSpacing: 3.3, color: colors.ink3 }]}>EVERYONE HOME</Text>
         </View>
       </View>

@@ -55,6 +55,9 @@ describe('startPhoneSignIn', () => {
     ['auth/too-many-requests', 'too-many-requests'],
     ['auth/quota-exceeded', 'too-many-requests'],
     ['auth/network-request-failed', 'network'],
+    ['auth/operation-not-allowed', 'not-enabled'],
+    ['auth/invalid-app-credential', 'app-not-verified'],
+    ['auth/missing-client-identifier', 'app-not-verified'],
     ['auth/something-else', 'unknown'],
   ])('maps %s to %s and never leaks the raw SDK text', async (code, kind) => {
     mockSignInWithPhoneNumber.mockRejectedValue(fbError(code));

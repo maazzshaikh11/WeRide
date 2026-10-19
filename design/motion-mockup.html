@@ -1,0 +1,1001 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WeRide — motion mockup v2</title>
+<style>
+@font-face{font-family:'OP';src:url('../app/assets/fonts/Overpass-Medium.ttf');font-weight:500;font-display:block}
+@font-face{font-family:'OP';src:url('../app/assets/fonts/Overpass-Bold.ttf');font-weight:700;font-display:block}
+@font-face{font-family:'OP';src:url('../app/assets/fonts/Overpass-ExtraBold.ttf');font-weight:800;font-display:block}
+@font-face{font-family:'OP';src:url('../app/assets/fonts/Overpass-Black.ttf');font-weight:900;font-display:block}
+@font-face{font-family:'OPM';src:url('../app/assets/fonts/OverpassMono-Bold.ttf');font-weight:700;font-display:block}
+
+:root{
+  --bg:#12130F;--bg2:#181A15;--card:#1D1F19;--card2:#242620;
+  --ink:#F4F1E8;--ink2:#B7B8AB;--ink3:#7D7E71;
+  --line:#2D2F27;--line2:#3B3E34;
+  --ok:#3FD17F;--bad:#FF5148;--pri:#FFC20E;--priInk:#14140F;
+  --shade:rgba(0,0,0,.35);--scrim:rgba(0,0,0,.62);
+  --ease:cubic-bezier(.22,.8,.2,1);
+  --spring:cubic-bezier(.34,1.45,.5,1);
+  --out:cubic-bezier(.4,0,.2,1);
+  --m:1;--k:1;
+  --r-card:22px;--r-btn:18px;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:'OP',system-ui,sans-serif;background:#07080A;color:#ECE9DF;font-weight:500;
+  -webkit-font-smoothing:antialiased;min-height:100vh}
+button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer;text-align:left}
+.num{font-family:'OPM',monospace;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+
+/* ── page ───────────────────────────────────────────────────────────────── */
+.page{max-width:1200px;margin:0 auto;padding:24px 26px 70px}
+.headline{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.headline h1{font-size:16px;font-weight:800;letter-spacing:-.01em}
+.headline .sub{font-size:12.5px;color:#6E716C}
+.headline .sp{flex:1}
+.sources{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.src{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:5px 9px;border-radius:7px;
+  background:#111311;border:1px solid #22251F;color:#8C8F8A}
+.src b{color:#F4F1E8;font-weight:800}
+.layout{display:grid;grid-template-columns:auto 344px;gap:34px;align-items:start;justify-content:center}
+.stage{position:relative;display:flex;justify-content:center}
+.stage-box{width:calc(390px*var(--k) + 22px);height:calc(844px*var(--k) + 22px);position:relative;flex:none}
+.phone{width:390px;height:844px;position:absolute;left:11px;top:11px;transform:scale(var(--k));transform-origin:top left;
+  border-radius:54px;background:#000;box-shadow:0 0 0 10px #1B1C18,0 0 0 11px #3A3C34,0 40px 80px -24px #000,0 0 110px -40px rgba(255,194,14,.16)}
+.host{position:absolute;inset:0;border-radius:54px;overflow:hidden;background:var(--bg);color:var(--ink);isolation:isolate}
+.island{position:absolute;top:11px;left:50%;width:116px;height:33px;margin-left:-58px;background:#000;border-radius:20px;z-index:90}
+.homebar{position:absolute;bottom:8px;left:50%;width:136px;height:5px;margin-left:-68px;border-radius:3px;background:var(--ink);opacity:.85;z-index:95;pointer-events:none}
+.sb{position:absolute;top:0;left:0;right:0;height:52px;padding:16px 28px 0 32px;display:flex;justify-content:space-between;
+  align-items:flex-start;z-index:85;color:var(--ink);pointer-events:none;font-weight:700;font-size:15px}
+.sb .sbi{display:flex;gap:6px;align-items:center}
+
+/* ── screens ────────────────────────────────────────────────────────────── */
+.screen{position:absolute;inset:0;background:var(--bg);overflow:hidden;opacity:0;pointer-events:none;visibility:hidden}
+.screen.on{opacity:1;pointer-events:auto;visibility:visible;z-index:5}
+.screen.in-f{animation:inF calc(420ms*var(--m)) var(--ease) both}
+.screen.in-b{animation:inB calc(380ms*var(--m)) var(--ease) both}
+@keyframes inF{from{opacity:0;transform:translateX(34px)}to{opacity:1;transform:none}}
+@keyframes inB{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+.scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;padding:56px 20px 118px}
+.scroll::-webkit-scrollbar{display:none}
+.scroll.no-tabs{padding-bottom:26px;display:flex;flex-direction:column}
+.scroll.no-tabs>*{flex:none}
+
+/* ── type ───────────────────────────────────────────────────────────────── */
+.display{font-size:52px;line-height:.92;font-weight:900;letter-spacing:-.045em;text-transform:uppercase}
+.t-h1{font-size:30px;line-height:1.05;font-weight:800;letter-spacing:-.03em}
+.t-h2{font-size:21px;line-height:1.12;font-weight:800;letter-spacing:-.02em}
+.t-h3{font-size:16.5px;line-height:1.2;font-weight:800;letter-spacing:-.01em}
+.t-sm{font-size:13px;line-height:1.35;font-weight:500;color:var(--ink2)}
+.t-label{font-size:10.5px;line-height:1;font-weight:800;letter-spacing:.15em;text-transform:uppercase;color:var(--ink3)}
+.row{display:flex;align-items:center;gap:12px}.col{display:flex;flex-direction:column}
+.sp{flex:1}.g8{gap:8px}.g12{gap:12px}.mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}.mt24{margin-top:24px}
+
+/* ── shared surfaces ────────────────────────────────────────────────────── */
+.card{background:var(--card);border-radius:var(--r-card);box-shadow:inset 0 0 0 1.5px var(--line);position:relative}
+.card.pad{padding:17px}
+.list{background:var(--card);border-radius:var(--r-card);box-shadow:inset 0 0 0 1.5px var(--line);overflow:hidden}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;height:56px;padding:0 22px;border-radius:var(--r-btn);
+  font-size:16.5px;font-weight:800;width:100%;position:relative;user-select:none;
+  transition:transform calc(180ms*var(--m)) var(--spring),filter .2s,background .2s}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:var(--pri);color:var(--priInk);box-shadow:0 2px 0 rgba(0,0,0,.22),inset 0 0 0 1.5px rgba(0,0,0,.14)}
+.btn.dark{background:var(--ink);color:var(--bg)}
+.btn.soft{background:var(--card2);color:var(--ink)}
+.btn.sm{height:44px;font-size:14.5px;border-radius:calc(var(--r-btn) - 4px);width:auto;padding:0 16px}
+.iconbtn{width:44px;height:44px;border-radius:calc(var(--r-btn) - 4px);display:grid;place-items:center;color:var(--ink);
+  background:var(--card);box-shadow:inset 0 0 0 1.5px var(--line);transition:transform calc(150ms*var(--m)) var(--spring)}
+.iconbtn:active{transform:scale(.92)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:25px;padding:0 10px;border-radius:13px;font-size:11px;font-weight:800;
+  letter-spacing:.06em;text-transform:uppercase;background:var(--card2);color:var(--ink2);box-shadow:inset 0 0 0 1.5px var(--line)}
+.pill.y{background:var(--pri);color:var(--priInk);box-shadow:none}
+.pill.g{background:rgba(63,209,127,.16);color:var(--ok);box-shadow:none}
+.pill.r{background:var(--bad);color:#fff;box-shadow:none}
+.sec{display:flex;align-items:baseline;justify-content:space-between;margin:24px 2px 11px}
+.sec:first-child{margin-top:0}
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;color:#10110E;flex:none;
+  position:relative;box-shadow:0 0 0 2.5px var(--bg);transition:transform calc(220ms*var(--m)) var(--spring)}
+.av.me{background:var(--pri)}
+.avs{display:flex}.avs .av+.av{margin-left:-9px}
+.av.lg{width:54px;height:54px;font-size:17px}
+.av.sm{width:27px;height:27px;font-size:10.5px}
+.plate{position:relative;border-radius:var(--r-btn);padding:13px 17px;background:var(--pri);color:var(--priInk);display:flex;align-items:center;gap:13px}
+.plate::before{content:'';position:absolute;inset:4px;border-radius:calc(var(--r-btn) - 4px);border:2px solid currentColor;opacity:.9;pointer-events:none}
+.plate.green{background:#0C7A47;color:#fff}
+.plate .pt{font-size:24px;line-height:1;font-weight:900;letter-spacing:-.02em;text-transform:uppercase}
+.plate .ps{font-size:12.5px;font-weight:700;opacity:.85;margin-top:4px;line-height:1.15}
+.grid-bg{position:absolute;inset:0;opacity:.5;
+  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-size:44px 44px;background-position:center}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   ANIMATION CANDIDATES — grouped by where the idea comes from.
+   Each block is one switch in the panel. All off = today's app.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── A · FROM ORIGIN.FIT (editorial / brutalist marketing sites) ─────────── */
+
+/* A1 · TICKER BAND — a thin full-bleed strip of uppercase text that scrolls
+   continuously. origin.fit uses it as a section divider; here it carries live
+   ride facts, so it is content and motion at once. */
+.ticker{position:relative;overflow:hidden;height:30px;display:flex;align-items:center;
+  border-top:1.5px solid var(--line);border-bottom:1.5px solid var(--line);background:var(--bg2);margin:0 -20px}
+.ticker .track{display:flex;gap:0;white-space:nowrap;animation:tick calc(18s*var(--m)) linear infinite;will-change:transform}
+.ticker .track span{font-size:10.5px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:var(--ink2);padding:0 14px}
+.ticker .track i{font-style:normal;color:var(--pri)}
+@keyframes tick{to{transform:translateX(-50%)}}
+
+/* A2 · COUNT-UP STATS — the numbers in the stats band count from 0 to their
+   value when the screen appears, instead of being printed already final. */
+.statband{display:grid;grid-template-columns:repeat(3,1fr);border-top:1.5px solid var(--line);
+  border-bottom:1.5px solid var(--line);margin:0 -20px;padding:14px 20px}
+.statband .st{padding:0 4px}
+.statband .st+.st{border-left:1.5px solid var(--line);padding-left:14px}
+.statband .v{font-size:26px;font-weight:900;letter-spacing:-.03em;line-height:1}
+.statband .k{font-size:9.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);margin-top:5px}
+
+/* A3 · NUMBERED STEPS — origin.fit's "1 · 2 · 3" list: the index sits in a
+   huge outlined numeral, and it fills in as you scroll past it. */
+.step{display:flex;gap:14px;align-items:flex-start;padding:12px 0}
+.step+.step{border-top:1.5px solid var(--line)}
+.step .n{font-size:30px;font-weight:900;line-height:.9;letter-spacing:-.04em;color:transparent;
+  -webkit-text-stroke:1.5px var(--ink3);transition:color calc(400ms*var(--m)) var(--ease),-webkit-text-stroke-color .3s;flex:none;width:38px}
+.step.seen .n{color:var(--pri);-webkit-text-stroke-color:var(--pri)}
+
+/* ── B · FROM 21ST.DEV (component libraries: ruixen, ibelick, origin ui) ── */
+
+/* B1 · PILL-MORPH DOCK — the active tab expands into a pill that carries its
+   label; the others collapse to icons only. (ruixen "Pill Morph Tabs") */
+.dock{position:absolute;left:14px;right:14px;bottom:16px;height:62px;display:flex;align-items:center;gap:4px;
+  padding:0 8px;border-radius:31px;z-index:60;background:rgba(29,31,25,.82);backdrop-filter:blur(18px) saturate(140%);
+  box-shadow:inset 0 0 0 1.5px var(--line2),0 12px 30px -12px rgba(0,0,0,.9)}
+.dock .tab{display:flex;align-items:center;gap:0;height:44px;border-radius:22px;padding:0 13px;color:var(--ink3);
+  transition:gap calc(300ms*var(--m)) var(--ease),background calc(300ms*var(--m)) var(--ease),
+             color calc(220ms*var(--m)) linear,padding calc(300ms*var(--m)) var(--ease)}
+.dock .tab span{max-width:0;overflow:hidden;font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
+  white-space:nowrap;transition:max-width calc(320ms*var(--m)) var(--ease),opacity calc(200ms*var(--m)) linear;opacity:0}
+.dock .tab.on{background:var(--pri);color:var(--priInk);gap:8px;padding:0 16px}
+.dock .tab.on span{max-width:80px;opacity:1}
+.dock .tab:active{transform:scale(.94)}
+
+/* B2 · SPOTLIGHT CARD — a soft radial highlight follows the pointer across the
+   card surface. On touch it parks at the press point. (21st "spotlight card") */
+.spot{position:relative;overflow:hidden;isolation:isolate}
+.spot::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
+  background:radial-gradient(160px circle at var(--mx,50%) var(--my,50%),rgba(255,194,14,.16),transparent 70%);
+  opacity:0;transition:opacity calc(240ms*var(--m)) var(--ease)}
+.spot:active::before,.spot.lit::before{opacity:1}
+
+/* B3 · PROGRESSIVE BLUR — the top and bottom of the scroll area blur out, so
+   content dissolves under the status bar and the dock instead of hard-cutting.
+   (ibelick "progressive blur") */
+.fade-top,.fade-bot{position:absolute;left:0;right:0;height:74px;z-index:55;pointer-events:none}
+.fade-top{top:0;background:linear-gradient(to bottom,var(--bg) 18%,transparent);backdrop-filter:blur(6px);
+  -webkit-mask-image:linear-gradient(to bottom,#000 30%,transparent)}
+.fade-bot{bottom:0;height:104px;background:linear-gradient(to top,var(--bg) 40%,transparent);backdrop-filter:blur(6px);
+  -webkit-mask-image:linear-gradient(to top,#000 40%,transparent)}
+
+/* B4 · SLIDING DIGITS — every digit is a column that rolls to its new value.
+   (ibelick "sliding number", the classic odometer) */
+.od{display:inline-flex;overflow:hidden;line-height:1;vertical-align:top}
+.od .oc{display:block;height:1em;overflow:hidden;position:relative;width:.6em}
+.od .oc .strip{position:absolute;top:0;left:0;width:100%;
+  transition:transform calc(520ms*var(--m)) cubic-bezier(.2,.9,.2,1)}
+.od .oc .strip b{display:block;height:1em;line-height:1;font-weight:inherit;text-align:center}
+
+/* B5 · TEXT SCRAMBLE — text decodes from random glyphs into its real value.
+   (21st "text scramble" / cnippet) */
+.scramble{font-variant-ligatures:none}
+
+/* B6 · SHIMMER BORDER — a conic highlight travels around the card rim, used
+   only on the live ride card so it reads as "happening now". (21st glow cards) */
+.shimmer{position:relative;isolation:isolate}
+.shimmer::before{content:'';position:absolute;inset:-1.5px;border-radius:inherit;padding:1.5px;z-index:-1;
+  background:conic-gradient(from var(--a,0deg),transparent 0 62%,var(--pri) 74%,#fff 80%,var(--pri) 86%,transparent 96%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
+  animation:spinA calc(3.2s*var(--m)) linear infinite;opacity:.95}
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+@keyframes spinA{to{--a:360deg}}
+
+/* ── C · FROM DRIBBBLE (mobile app micro-interaction reels) ─────────────── */
+
+/* C1 · RUBBER-BAND SHEET — the sheet keeps travelling a little past its stop
+   and springs back, the way iOS sheets resist at the top. Drag the handle. */
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:125;background:var(--bg);border-radius:30px 30px 0 0;padding:10px 20px 34px;
+  transform:translateY(102%);transition:transform calc(480ms*var(--m)) var(--spring);max-height:86%;overflow-y:auto;scrollbar-width:none;
+  box-shadow:0 -20px 50px -20px rgba(0,0,0,.7)}
+.sheet::-webkit-scrollbar{display:none}
+.sheet.on{transform:none}
+.sheet.on.over{transform:translateY(14px);transition:transform calc(260ms*var(--m)) var(--out)}
+.grab{width:44px;height:5px;border-radius:3px;background:var(--line2);margin:0 auto 16px;cursor:grab}
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:120;opacity:0;pointer-events:none;
+  transition:opacity calc(320ms*var(--m)) var(--ease);backdrop-filter:blur(2px)}
+.scrim.on{opacity:1;pointer-events:auto}
+
+/* C2 · MORPHING FAB — the "+" button rotates into an "×" and its shadow
+   collapses as the sheet it opened takes over. (dribbble FAB morphs) */
+.fab{position:absolute;right:16px;bottom:92px;width:56px;height:56px;border-radius:20px;z-index:61;
+  background:var(--pri);color:var(--priInk);display:grid;place-items:center;
+  box-shadow:0 10px 24px -8px rgba(255,194,14,.5),0 2px 0 rgba(0,0,0,.25);
+  transition:transform calc(380ms*var(--m)) var(--spring),border-radius calc(380ms*var(--m)) var(--ease),
+             box-shadow calc(300ms*var(--m)) var(--ease),background .2s}
+.fab svg{transition:transform calc(380ms*var(--m)) var(--spring)}
+.fab.open{transform:rotate(0) scale(.92);border-radius:28px;background:var(--card2);color:var(--ink);
+  box-shadow:inset 0 0 0 1.5px var(--line),0 4px 12px -6px rgba(0,0,0,.6)}
+.fab.open svg{transform:rotate(135deg)}
+
+/* C3 · SUCCESS BURST — a ring of short strokes flies out from the control that
+   just completed, then fades. Fires on RSVP, signal, hazard report. */
+.burst{position:absolute;inset:0;pointer-events:none;display:grid;place-items:center;z-index:5}
+.burst i{position:absolute;width:2px;height:7px;border-radius:1px;background:var(--pri);
+  transform-origin:center 26px;animation:burst calc(620ms*var(--m)) var(--out) forwards}
+@keyframes burst{from{opacity:1;transform:rotate(var(--rot)) translateY(-6px) scaleY(.4)}
+  to{opacity:0;transform:rotate(var(--rot)) translateY(-26px) scaleY(1)}}
+
+/* C4 · SCROLL REVEAL — sections are clipped and slide up into view as they
+   cross the fold, not all at once on mount. */
+.reveal{clip-path:inset(0 0 100% 0);transform:translateY(14px);opacity:0;
+  transition:clip-path calc(560ms*var(--m)) var(--ease),transform calc(560ms*var(--m)) var(--ease),opacity calc(400ms*var(--m)) linear}
+.reveal.in{clip-path:inset(0 0 -4% 0);transform:none;opacity:1}
+
+/* C5 · LIQUID RING — the SOS progress is a ring that fills from the top and
+   carries a soft leading blob, instead of a flat bar. */
+/* the liquid is a bottom-up fill with a scalloped leading edge */
+
+/* C6 · PARALLAX HEADER — the greeting block drifts up at 40% of scroll speed
+   and fades, so the content slides over it. */
+.parallax{will-change:transform,opacity}
+
+/* C7 · ICON NUDGE (magnetic) — on press the icon shifts a few points toward the
+   finger and springs back. Reads as "the control noticed you". (21st magnetic dock) */
+.magnet{transition:transform calc(260ms*var(--m)) var(--spring)}
+.magnet:active{transform:translateY(-2px) scale(1.06)}
+
+/* ── panel ──────────────────────────────────────────────────────────────── */
+.panel{position:sticky;top:20px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 40px);overflow-y:auto;
+  scrollbar-width:none;padding-bottom:6px}
+.panel::-webkit-scrollbar{display:none}
+.grp{font-size:10px;font-weight:800;letter-spacing:.15em;text-transform:uppercase;color:#7D7E71;margin:10px 0 2px}
+.grp:first-child{margin-top:0}
+.grp b{color:#FFC20E}
+.toggle{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:11px;background:#111311;
+  border:1px solid #22251F;font-size:12px;color:#B7B8AB;text-align:left;width:100%}
+.toggle:hover{background:#161815;border-color:#2C2F28}
+.toggle.on{border-color:#FFC20E;color:#F4F1E8}
+.toggle .n{width:22px;height:18px;border-radius:5px;display:grid;place-items:center;background:#22251F;color:#7D7E71;
+  font-size:9.5px;font-weight:800;flex:none;letter-spacing:0}
+.toggle.on .n{background:#FFC20E;color:#14140F}
+.toggle .txt{flex:1;min-width:0;line-height:1.25}
+.toggle .txt b{display:block;font-weight:700;color:#F4F1E8;font-size:12px}
+.toggle .txt i{font-style:normal;color:#7D7E71;font-size:11px}
+.sw{width:28px;height:17px;border-radius:9px;background:#2A2D26;position:relative;flex:none;transition:background .2s}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#6E716C;
+  transition:transform calc(220ms*var(--m)) var(--spring),background .2s}
+.toggle.on .sw{background:#FFC20E}
+.toggle.on .sw::after{transform:translateX(11px);background:#14140F}
+.speed{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:11px;background:#111311;border:1px solid #22251F;margin-top:4px}
+.speed input{flex:1;accent-color:#FFC20E}
+.speed .v{font-size:11px;color:#B7B8AB;width:34px;text-align:right}
+.panel .note{font-size:11px;line-height:1.45;color:#6E716C;padding:8px 2px 0}
+.panel .note b{color:#9DA096;font-weight:600}
+
+
+/* ── remaining shared bits ──────────────────────────────────────────────── */
+.li{display:flex;align-items:center;gap:13px;padding:14px 16px;min-height:56px;width:100%;position:relative;
+  transition:background .15s}
+.li+.li::before{content:'';position:absolute;top:0;left:16px;right:16px;height:1.5px;background:var(--line)}
+.li:active{background:var(--card2)}
+.li .lt{font-size:15.5px;font-weight:800;letter-spacing:-.01em}
+.seg{position:relative;display:flex;padding:4px;border-radius:16px;background:var(--card2);box-shadow:inset 0 0 0 1.5px var(--line);gap:2px}
+.seg .thumb{position:absolute;top:4px;bottom:4px;border-radius:12px;background:var(--ink);
+  transition:left calc(280ms*var(--m)) var(--spring),width calc(280ms*var(--m)) var(--ease)}
+.seg button{position:relative;z-index:1;flex:1;height:38px;border-radius:12px;font-size:14px;font-weight:800;
+  color:var(--ink2);transition:color .2s;text-align:center}
+.seg button.on{color:var(--bg)}
+.toasts{position:absolute;bottom:112px;left:14px;right:14px;z-index:140;display:flex;flex-direction:column;gap:8px;
+  align-items:center;pointer-events:none}
+.toast{animation:toastIn calc(500ms*var(--m)) var(--spring) both;width:100%;max-width:100%;pointer-events:auto}
+.toast.out{animation:toastOut calc(300ms*var(--m)) var(--ease) both}
+@keyframes toastIn{from{opacity:0;transform:translateY(18px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateY(10px) scale(.96)}}
+.live-dot{width:7px;height:7px;border-radius:50%;background:#fff;animation:breathe calc(1600ms*var(--m)) ease-in-out infinite}
+@keyframes breathe{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.8)}}
+.pulse{position:relative;display:grid;place-items:center}
+.pulse::before,.pulse::after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid var(--pri);
+  animation:ring calc(2400ms*var(--m)) var(--out) infinite}
+.pulse::after{animation-delay:calc(1200ms*var(--m))}
+@keyframes ring{from{opacity:.55;transform:scale(1)}to{opacity:0;transform:scale(2.1)}}
+.stripes{position:absolute;inset:0;border-radius:inherit;opacity:.9;pointer-events:none;
+  background:repeating-linear-gradient(115deg,rgba(0,0,0,.16) 0 14px,transparent 14px 28px);
+  background-size:200% 100%;animation:crawl calc(900ms*var(--m)) linear infinite}
+@keyframes crawl{to{background-position:-56px 0}}
+.sos{position:relative;width:100%;height:58px;border-radius:18px;background:var(--card);box-shadow:inset 0 0 0 2px var(--bad);
+  display:grid;place-items:center;overflow:hidden;user-select:none;touch-action:none;
+  transition:transform calc(160ms*var(--m)) var(--spring),background .2s}
+.sos .fill{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--bad);pointer-events:none;opacity:0;
+  transition:height calc(80ms*var(--m)) linear,opacity calc(120ms*var(--m)) linear}
+.sos.arm .fill,.sos.done .fill{opacity:1}
+.sos .fill::before{content:'';position:absolute;left:-40px;right:-40px;top:-7px;height:8px;
+  background:radial-gradient(circle at 9px 8px,var(--bad) 6.5px,transparent 7px) 0 0/18px 8px repeat-x}
+.sos .t{position:relative;z-index:1;font-size:13.5px;font-weight:900;letter-spacing:.04em;color:var(--bad);text-transform:uppercase}
+.sos.arm{animation:sosArm calc(900ms*var(--m)) ease-in-out infinite}
+@keyframes sosArm{0%,100%{box-shadow:inset 0 0 0 2px var(--bad),0 0 0 0 rgba(255,81,72,.4)}50%{box-shadow:inset 0 0 0 2px var(--bad),0 0 0 8px rgba(255,81,72,0)}}
+.sos.done{background:var(--bad)}
+.sos.done .t{color:#fff}
+.sos.arm .t{color:#fff}
+.shake{animation:shake calc(450ms*var(--m)) var(--ease)}
+@keyframes shake{0%,100%{transform:none}15%{transform:translateX(-6px)}35%{transform:translateX(5px)}55%{transform:translateX(-3px)}75%{transform:translateX(2px)}}
+
+/* ══ GATES — with a switch off, the app behaves exactly as it does today ══ */
+html:not(.x-ticker) .ticker{display:none}
+html:not(.x-countup) .statband .od .strip{transition:none!important}
+html:not(.x-steps) .step .n{color:var(--ink3);-webkit-text-stroke-color:var(--ink3)}
+html:not(.x-display) .display{font-size:32px;letter-spacing:-.03em;text-transform:none;line-height:1.05}
+html:not(.x-dock) .dock{background:transparent;backdrop-filter:none;box-shadow:none;left:0;right:0;bottom:0;
+  height:88px;border-radius:0;padding:8px 14px 24px;
+  background:linear-gradient(to top,var(--bg) 62%,transparent)}
+html:not(.x-dock) .dock .tab{flex:1;justify-content:center;border-radius:0;padding:0;background:none!important;color:var(--ink3)}
+html:not(.x-dock) .dock .tab.on{color:var(--ink)}
+html:not(.x-dock) .dock .tab.on span{max-width:0;opacity:0}
+html:not(.x-dock) .dock .tab span{display:none}
+html:not(.x-dock) .dock .tab svg{width:22px;height:22px}
+html:not(.x-spot) .spot::before{display:none}
+html:not(.x-blur) .fade-top,html:not(.x-blur) .fade-bot{display:none}
+html:not(.x-odometer) .od .strip{transition:none!important}
+html:not(.x-shimmer) .shimmer::before{display:none}
+html:not(.x-rubber) .sheet.on.over{transform:none}
+html:not(.x-fab) .fab{transition:transform .2s,background .2s}
+html:not(.x-burst) .burst{display:none}
+html:not(.x-reveal) .reveal{clip-path:none;transform:none;opacity:1}
+html:not(.x-liquid) .sos .fill::before{display:none}
+html:not(.x-liquid) .sos .fill{opacity:.16}
+html:not(.x-parallax) .parallax{transform:none!important;opacity:1!important}
+html:not(.x-magnet) .magnet:active{transform:none}
+
+/* ── reduced motion: the app honours the OS setting; so does this ───────── */
+html.reduced *,html.reduced *::before,html.reduced *::after{
+  animation-duration:1ms!important;animation-delay:0ms!important;transition-duration:1ms!important}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="headline">
+    <h1>WeRide — motion mockup v2</h1>
+    <span class="sub">same screens, animations from origin.fit · 21st.dev · dribbble</span>
+    <span class="sp"></span>
+    <span class="sub num" id="speedlabel">1×</span>
+  </div>
+  <div class="sources">
+    <span class="src"><b>origin.fit</b> ticker · stats band · numbered steps</span>
+    <span class="src"><b>21st.dev</b> pill dock · spotlight · blur · odometer · shimmer</span>
+    <span class="src"><b>dribbble</b> rubber sheet · fab morph · burst · parallax · magnet</span>
+  </div>
+
+  <div class="layout">
+    <div class="stage">
+      <div class="stage-box">
+        <div class="phone"><div class="host" id="host">
+          <div class="island"></div>
+          <div class="sb"><span class="num" id="clock">9:41</span><span class="sbi" id="sbi"></span></div>
+
+          <!-- ══ RIDE HOME ══════════════════════════════════════════════════ -->
+          <section class="screen on" id="s-home" data-tab="Ride">
+            <div class="fade-top"></div>
+            <div class="scroll" id="home-scroll">
+
+              <div class="parallax" id="home-head">
+                <div class="t-label" id="home-date"><span data-scramble="MON, OCT 5 · 2 UPCOMING" class="scramble">MON, OCT 5 · 2 UPCOMING</span></div>
+                <div class="display mt8">Good<br>evening.</div>
+              </div>
+
+              <div class="ticker mt16"><div class="track" id="tick">
+                <span>6 riders <i>·</i> 70 km <i>·</i> Bandra → Lonavala <i>·</i> 11:13 AM <i>·</i> 2 hazards reported <i>·</i> crew lead Meera <i>·</i></span>
+                <span>6 riders <i>·</i> 70 km <i>·</i> Bandra → Lonavala <i>·</i> 11:13 AM <i>·</i> 2 hazards reported <i>·</i> crew lead Meera <i>·</i></span>
+              </div></div>
+
+              <div class="statband mt16" id="stats">
+                <div class="st"><div class="v num"><span class="od" id="od-km"></span></div><div class="k">Km planned</div></div>
+                <div class="st"><div class="v num"><span class="od" id="od-riders"></span></div><div class="k">Riders</div></div>
+                <div class="st"><div class="v num"><span class="od" id="od-safety"></span></div><div class="k">Safety</div></div>
+              </div>
+
+              <div class="card spot mt16 reveal" id="hero-card" onclick="openSheet('sheet-ride')">
+                <div style="position:relative;height:132px;overflow:hidden;border-radius:22px 22px 0 0;background:#0E100C">
+                  <div class="grid-bg"></div>
+                  <svg width="100%" height="132" viewBox="0 0 348 132" preserveAspectRatio="none" style="position:relative">
+                    <path class="route-draw" d="M40 100 C 90 94, 112 56, 158 52 S 236 46, 288 34"
+                      fill="none" stroke="#FFC20E" stroke-width="5" stroke-linecap="round"/>
+                    <circle cx="40" cy="100" r="6" fill="#FFC20E" stroke="#0E100C" stroke-width="3"/>
+                    <rect x="281" y="27" width="14" height="14" rx="3" fill="#FFC20E" stroke="#0E100C" stroke-width="3"/>
+                  </svg>
+                  <div style="position:absolute;right:12px;top:12px;display:flex;align-items:center;gap:10px;height:32px;
+                    padding:0 12px;border-radius:16px;background:rgba(10,11,9,.74);box-shadow:inset 0 0 0 1.5px var(--line2)">
+                    <span class="num" style="font-size:12.5px">K7M2QX</span><span style="font-size:11px;font-weight:800">Copy</span>
+                  </div>
+                </div>
+                <div style="padding:15px 17px 17px">
+                  <div class="row g8"><span class="pill y">Upcoming</span><span class="t-sm num">TUE, OCT 6 · 11:13 AM</span></div>
+                  <div class="t-h2 mt12">Sunday Ghat Ride</div>
+                  <div class="t-sm mt8">Bandra → Lonavala · with Ghat Ghosts</div>
+                  <div class="row mt16">
+                    <div class="avs">
+                      <div class="av me">R</div><div class="av" style="background:#7CC4FF">M</div>
+                      <div class="av" style="background:#FF9ECB">Z</div><div class="av" style="background:#8FE3A4">D</div>
+                      <div class="av" style="background:var(--card2);color:var(--ink2)">+2</div>
+                    </div>
+                    <div class="sp"></div>
+                    <button class="btn sm soft" onclick="event.stopPropagation();burst(this);rsvp(this)">Going</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sec"><span class="t-label">Route intel</span>
+                <button class="t-sm" style="font-weight:800;text-decoration:underline;text-decoration-color:var(--pri);text-underline-offset:3px" onclick="openSheet('sheet-intel')">View</button></div>
+
+              <div class="card pad spot reveal" onclick="openSheet('sheet-intel')">
+                <div class="row">
+                  <div style="width:42px;height:42px;border-radius:13px;background:var(--card2);box-shadow:inset 0 0 0 1.5px var(--line);display:grid;place-items:center;flex:none">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.4M12 17.2v.1"/></svg>
+                  </div>
+                  <div class="sp"><div class="t-h3">2 hazards on your route</div>
+                    <div class="t-sm mt8">Loose gravel at Khopoli, one pothole past the ghat.</div></div>
+                </div>
+              </div>
+
+              <div class="sec"><span class="t-label">How the ride runs</span></div>
+              <div class="card pad reveal">
+                <div class="step"><div class="n">1</div><div><div class="t-h3">Meet at the start</div>
+                  <div class="t-sm mt8">Roll call at 11:00, six riders, one code.</div></div></div>
+                <div class="step"><div class="n">2</div><div><div class="t-h3">Ride as a crew</div>
+                  <div class="t-sm mt8">Lead and sweep assigned, gaps flagged live.</div></div></div>
+                <div class="step"><div class="n">3</div><div><div class="t-h3">Arrive together</div>
+                  <div class="t-sm mt8">Everyone home, recap ready.</div></div></div>
+              </div>
+
+              <div class="sec"><span class="t-label">Also coming up</span></div>
+              <div class="list reveal">
+                <button class="li" onclick="toast('Evening City Loop','Thu, Oct 8 · 32 km · 4 riders')">
+                  <div class="lt">Evening City Loop</div><div class="sp"></div>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--ink3)" stroke-width="2.25" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
+                <button class="li" onclick="toast('Coast Run','Sun, Oct 11 · 58 km · 3 riders')">
+                  <div class="lt">Coast Run</div><div class="sp"></div>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--ink3)" stroke-width="2.25" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
+              </div>
+
+              <button class="btn dark mt24 reveal" onclick="toast('Plan a ride','Start · destination · stops · when')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg> Plan a ride
+              </button>
+            </div>
+            <div class="fade-bot"></div>
+          </section>
+
+          <!-- ══ LIVE RIDE ══════════════════════════════════════════════════ -->
+          <section class="screen" id="s-live" data-tab="Ride">
+            <div class="fade-top"></div>
+            <div class="scroll no-tabs" style="padding:56px 14px 26px">
+              <div class="row" style="margin-bottom:12px">
+                <button class="iconbtn magnet" onclick="go('home')" aria-label="Back">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg>
+                </button>
+                <div class="sp" style="min-width:0">
+                  <div class="t-h3" style="font-size:15px">Sunday Ghat Ride</div>
+                  <div class="t-sm" style="font-size:11.5px">Ride data stays on-device</div>
+                </div>
+                <span class="pill r" style="gap:5px"><i class="live-dot"></i><span data-scramble="Live" class="scramble">Live</span></span>
+              </div>
+
+              <div class="plate shimmer" style="background:var(--pri);margin-bottom:12px;overflow:hidden">
+                <div class="stripes"></div>
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="position:relative"><path d="M12 3.5l9.5 16.5h-19z"/></svg>
+                <div style="position:relative"><div class="pt">Gap</div><div class="ps">Rider u4 is 380 m away</div></div>
+              </div>
+
+              <div style="position:relative;flex:1 1 auto;min-height:300px;background:#0C0E0A;border-radius:20px;overflow:hidden;box-shadow:inset 0 0 0 1.5px var(--line)">
+                <div class="grid-bg"></div>
+                <div class="pulse" style="position:absolute;left:calc(50% - 21px);top:calc(50% - 21px);width:42px;height:42px">
+                  <div style="width:42px;height:42px;border-radius:50%;background:var(--pri);display:grid;place-items:center;font-size:11px;font-weight:900;color:var(--priInk);box-shadow:0 0 0 3px #0C0E0A">YOU</div>
+                </div>
+                <div style="position:absolute;left:calc(50% + 34px);top:calc(50% - 8px);font-size:11.5px;font-weight:800;text-shadow:0 1px 3px #000">100m</div>
+                <div style="position:absolute;left:22%;top:34%;width:30px;height:30px;border-radius:9px;background:var(--card);box-shadow:inset 0 0 0 1.5px var(--pri);display:grid;place-items:center;font-weight:900;color:var(--pri);font-size:13px">!</div>
+                <div style="position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:7px">
+                  <button class="iconbtn magnet" style="height:40px;width:40px;border-radius:12px;flex-direction:column;gap:1px;font-size:9px;font-weight:800" onclick="toast('Map fitted','All riders in view')">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4.8"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5"/></svg>FIT</button>
+                  <button class="iconbtn magnet" style="height:40px;width:40px;border-radius:12px;flex-direction:column;gap:1px;font-size:9px;font-weight:800" onclick="toast('Opening Maps','Hand-off to navigation')">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8l7.2 17.4-7.2-4.2-7.2 4.2z"/></svg>MAPS</button>
+                </div>
+              </div>
+
+              <div class="row mt16" style="align-items:flex-end">
+                <div>
+                  <div class="num od" id="speed" style="font-size:62px;line-height:1;font-weight:700"></div>
+                  <div class="t-label" style="margin-top:6px">Km/h</div>
+                </div>
+                <div class="sp"></div>
+                <div style="text-align:right">
+                  <div class="num" style="font-size:33px;line-height:1">23:00</div>
+                  <div class="t-label" style="margin-top:4px">Eta</div>
+                </div>
+              </div>
+
+              <div class="statband" style="margin:14px -14px 0;padding:11px 14px">
+                <div class="st"><div class="v num" style="font-size:19px">42 <span style="font-family:'OP';font-size:11px;font-weight:700">km</span></div><div class="k">Ridden</div></div>
+                <div class="st"><div class="v num" style="font-size:19px">84 <span style="font-family:'OP';font-size:11px;font-weight:700">km</span></div><div class="k">To go</div></div>
+                <div class="st"><div class="v num" style="font-size:19px">6<span style="font-family:'OP';font-size:11px;font-weight:700"> / 6</span></div><div class="k">Together</div></div>
+              </div>
+
+              <div class="row mt16" style="gap:8px">
+                <button class="sos" id="sos" style="flex:1.25">
+                  <div class="fill" id="sosfill"></div>
+                  <span class="t" id="sostxt">SOS · HOLD</span>
+                </button>
+                <button class="iconbtn magnet" style="flex:1;height:58px;flex-direction:column;gap:2px;font-size:9.5px;font-weight:800" onclick="openSheet('sheet-signal')">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 5.5h16v11H11.5L7 20.5v-4H4z"/><path d="M8 10h8M8 13h5"/></svg>SIGNAL</button>
+                <button class="iconbtn magnet" style="flex:1;height:58px;flex-direction:column;gap:2px;font-size:9.5px;font-weight:800" onclick="openSheet('sheet-hazard')">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.4M12 17.2v.1"/></svg>HAZARD</button>
+                <button class="iconbtn magnet" style="flex:1;height:58px;flex-direction:column;gap:2px;font-size:9.5px;font-weight:800" onclick="toast('Talking to crew','Release to stop','green')">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>TALK</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ══ CREWS ═════════════════════════════════════════════════════ -->
+          <section class="screen" id="s-crews" data-tab="Crews">
+            <div class="fade-top"></div>
+            <div class="scroll">
+              <div class="t-label">Your crews</div>
+              <div class="display mt8">2<br>crews</div>
+
+              <div class="seg mt16" id="seg">
+                <div class="thumb" id="segthumb"></div>
+                <button class="on" onclick="segTo(this,0)">This week</button>
+                <button onclick="segTo(this,1)">All time</button>
+              </div>
+
+              <div class="card spot mt16 reveal" style="overflow:hidden" onclick="toast('Ghat Ghosts','6 riders · 1 live ride')">
+                <div style="height:92px;background:linear-gradient(135deg,#1B1D17,#242620);position:relative">
+                  <div class="grid-bg"></div>
+                  <div class="avs" style="position:absolute;left:16px;bottom:13px">
+                    <div class="av" style="background:#FF9ECB">Z</div><div class="av" style="background:#8FE3A4">D</div>
+                    <div class="av" style="background:#7CC4FF">M</div><div class="av" style="background:#C6A6FF">I</div>
+                  </div>
+                  <span class="pill g" style="position:absolute;right:14px;top:14px">● Live</span>
+                </div>
+                <div style="padding:15px 17px 17px">
+                  <div class="t-h3">Ghat Ghosts</div>
+                  <div class="t-sm mt8">6 riders · Bandra → Lonavala</div>
+                </div>
+              </div>
+
+              <div class="card spot mt12 reveal" onclick="toast('Coast Crew','3 riders · no ride planned')">
+                <div style="padding:15px 17px">
+                  <div class="row">
+                    <div class="avs"><div class="av" style="background:#FF9C68">A</div><div class="av" style="background:#C6A6FF">K</div><div class="av" style="background:#7CC4FF">S</div></div>
+                    <div class="sp"><div class="t-h3">Coast Crew</div><div class="t-sm mt8">3 riders · no ride planned</div></div>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--ink3)" stroke-width="2.25" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sec"><span class="t-label">This week</span></div>
+              <div class="card pad reveal">
+                <div class="step"><div class="n">3</div><div><div class="t-h3">Rides ridden</div><div class="t-sm mt8">142 km together</div></div></div>
+                <div class="step"><div class="n">6</div><div><div class="t-h3">Riders</div><div class="t-sm mt8">2 joined this week</div></div></div>
+              </div>
+            </div>
+            <div class="fade-bot"></div>
+          </section>
+
+          <!-- ══ SHEETS ════════════════════════════════════════════════════ -->
+          <div class="scrim" id="scrim" onclick="closeSheet()"></div>
+
+          <div class="sheet" id="sheet-ride">
+            <div class="grab" id="grab"></div>
+            <div class="t-h2">Sunday Ghat Ride</div>
+            <div class="t-sm mt8">Bandra → Lonavala · 70 km · 2h 40</div>
+            <div style="height:3px;border-radius:2px;margin-top:16px;background:repeating-linear-gradient(90deg,var(--pri) 0 16px,transparent 16px 30px)"></div>
+            <div class="list mt16">
+              <div class="li"><div class="t-h3">Share the code</div><div class="sp"></div><div class="num t-sm" style="color:var(--ink)">K7M2QX</div></div>
+              <div class="li"><div class="t-h3">Safety score</div><div class="sp"></div><div class="num t-sm" style="color:var(--ink)">86</div></div>
+            </div>
+            <button class="btn pri mt16" id="rollbtn" onclick="rollout(this)">Open roll call</button>
+            <button class="btn soft mt12" onclick="closeSheet();go('live')">Go to live ride</button>
+          </div>
+
+          <div class="sheet" id="sheet-intel">
+            <div class="grab"></div>
+            <div class="t-h2">Route intel</div>
+            <div class="t-sm mt8">2 hazards on the next 70 km</div>
+            <div style="height:3px;border-radius:2px;margin-top:16px;background:repeating-linear-gradient(90deg,var(--pri) 0 16px,transparent 16px 30px)"></div>
+            <div class="card pad mt16" style="background:var(--card2)">
+              <div class="t-h3">Loose gravel · Khopoli</div>
+              <div class="t-sm mt8">3 riders reported it · 12 min ago</div>
+            </div>
+            <div class="card pad mt12" style="background:var(--card2)">
+              <div class="t-h3">Pothole · past the ghat</div>
+              <div class="t-sm mt8">Confirmed by 2 riders</div>
+            </div>
+            <button class="btn soft mt24" onclick="closeSheet()">Close</button>
+          </div>
+
+          <div class="sheet" id="sheet-signal">
+            <div class="grab"></div>
+            <div class="t-h2">Quick signal</div>
+            <div class="t-sm mt8">One tap · your crew sees it instantly</div>
+            <div style="height:3px;border-radius:2px;margin-top:16px;background:repeating-linear-gradient(90deg,var(--pri) 0 16px,transparent 16px 30px)"></div>
+            <div class="col g12 mt16" id="siglist">
+              <button class="btn soft" onclick="signal(this,'Stopping for fuel')">Stopping for fuel</button>
+              <button class="btn soft" onclick="signal(this,'Need a break')">Need a break</button>
+              <button class="btn soft" onclick="signal(this,'Wait up')">Wait up</button>
+            </div>
+          </div>
+
+          <div class="sheet" id="sheet-hazard">
+            <div class="grab"></div>
+            <div class="t-h2">Report a hazard</div>
+            <div class="t-sm mt8">Pinned where you are · crew and later riders see it</div>
+            <div style="height:3px;border-radius:2px;margin-top:16px;background:repeating-linear-gradient(90deg,var(--pri) 0 16px,transparent 16px 30px)"></div>
+            <div class="row g8 mt16" style="flex-wrap:wrap" id="hazrow">
+              <button class="btn sm soft" onclick="hazard(this)">Gravel</button>
+              <button class="btn sm soft" onclick="hazard(this)">Pothole</button>
+              <button class="btn sm soft" onclick="hazard(this)">Oil spill</button>
+              <button class="btn sm soft" onclick="hazard(this)">Debris</button>
+            </div>
+            <button class="btn pri mt24" id="hazbtn" onclick="hazsend(this)">Send report</button>
+          </div>
+
+          <div class="toasts" id="toasts"></div>
+
+          <!-- ══ PILL-MORPH DOCK ═══════════════════════════════════════════ -->
+          <div class="dock" id="dock">
+            <button class="tab on" data-s="home" onclick="go('home')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="6.5" cy="18.5" r="2.2"/><circle cx="17.5" cy="5.5" r="2.2"/><path d="M8.7 18.5H14a3.5 3.5 0 0 0 0-7h-3a3.5 3.5 0 0 1 0-7h4.3"/></svg>
+              <span>Ride</span></button>
+            <button class="tab" data-s="crews" onclick="go('crews')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="9" cy="8.5" r="3.3"/><path d="M3.2 19.5c.5-3.4 2.8-5.3 5.8-5.3s5.3 1.9 5.8 5.3"/><circle cx="17.2" cy="9.4" r="2.5"/><path d="M16 14.4c2.8.1 4.5 1.7 4.9 4.6"/></svg>
+              <span>Crews</span></button>
+            <button class="tab" data-s="log" onclick="toast('Ride log','History list — not in this mockup')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M5.5 20V12M12 20V4M18.5 20v-5"/></svg>
+              <span>Log</span></button>
+            <button class="tab" data-s="me" onclick="toast('Me','Settings · appearance · safety')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-4 3.7-6.2 7.5-6.2s6.7 2.2 7.5 6.2"/></svg>
+              <span>Me</span></button>
+          </div>
+
+          <button class="fab" id="fab" onclick="fabToggle(this)" aria-label="Plan a ride">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+
+          <div class="homebar"></div>
+        </div></div>
+      </div>
+    </div>
+
+    <!-- ══ PANEL ══════════════════════════════════════════════════════════ -->
+    <aside class="panel">
+      <div class="grp"><b>origin.fit</b> · editorial</div>
+      <div id="t-origin"></div>
+      <div class="grp"><b>21st.dev</b> · component libraries</div>
+      <div id="t-21st"></div>
+      <div class="grp"><b>dribbble</b> · app micro-interactions</div>
+      <div id="t-dribbble"></div>
+      <div class="speed">
+        <span style="font-size:11px;color:#7D7E71">Speed</span>
+        <input type="range" id="speedrange" min="0.5" max="2" step="0.5" value="1" oninput="setSpeed(this.value)">
+        <span class="v" id="speedv">1×</span>
+      </div>
+      <div class="row g8" style="margin-top:4px">
+        <button class="toggle" style="flex:1;justify-content:center" onclick="allOn(true)">All on</button>
+        <button class="toggle" style="flex:1;justify-content:center" onclick="allOn(false)">All off</button>
+      </div>
+      <p class="note">All off is the app's current look and motion. <b>A1 ticker</b>, <b>A2 stats</b> and
+        <b>B1 dock</b> add structure, not just movement — judge those hardest.</p>
+    </aside>
+  </div>
+</div>
+
+<script>
+const CANDIDATES = [
+  // origin.fit
+  { id:'ticker',   src:'origin', n:'A1', name:'Ticker band',      d:'scrolling strip of ride facts',        on:true },
+  { id:'countup',  src:'origin', n:'A2', name:'Count-up stats',   d:'numbers count from 0 on appear',       on:true },
+  { id:'steps',    src:'origin', n:'A3', name:'Numbered steps',   d:'outlined numerals fill in as seen',    on:true },
+  { id:'display',  src:'origin', n:'A4', name:'Uppercase display',d:'huge condensed headings, origin.fit',  on:true },
+  // 21st.dev
+  { id:'dock',     src:'21st',   n:'B1', name:'Pill-morph dock',  d:'active tab expands into a label pill',  on:true },
+  { id:'spot',     src:'21st',   n:'B2', name:'Spotlight card',   d:'radial highlight follows the press',    on:true },
+  { id:'blur',     src:'21st',   n:'B3', name:'Progressive blur', d:'content dissolves under bars',          on:true },
+  { id:'odometer', src:'21st',   n:'B4', name:'Sliding digits',   d:'each digit rolls to its value',         on:true },
+  { id:'shimmer',  src:'21st',   n:'B5', name:'Shimmer rim',      d:'highlight travels round the live card', on:true },
+  { id:'scramble', src:'21st',   n:'B6', name:'Text scramble',    d:'labels decode from noise',              on:true },
+  // dribbble
+  { id:'rubber',   src:'dribbble', n:'C1', name:'Rubber-band sheet', d:'overshoots and springs back',        on:true },
+  { id:'fab',      src:'dribbble', n:'C2', name:'Morphing FAB',      d:'plus rotates into close',            on:true },
+  { id:'burst',    src:'dribbble', n:'C3', name:'Success burst',     d:'strokes fly out on completion',      on:true },
+  { id:'reveal',   src:'dribbble', n:'C4', name:'Scroll reveal',     d:'sections clip in as they cross fold', on:true },
+  { id:'liquid',   src:'dribbble', n:'C5', name:'Liquid ring',       d:'SOS fills as a ring, not a bar',     on:true },
+  { id:'parallax', src:'dribbble', n:'C6', name:'Parallax header',   d:'greeting drifts and fades on scroll', on:true },
+  { id:'magnet',   src:'dribbble', n:'C7', name:'Magnetic icons',    d:'icons lift toward the finger',       on:true },
+];
+const state = Object.fromEntries(CANDIDATES.map(c => [c.id, c.on]));
+const host = document.getElementById('host');
+const root = document.documentElement;
+
+/* ── panel ─────────────────────────────────────────────────────────────── */
+function renderPanel(){
+  const groups = { origin:'t-origin', '21st':'t-21st', dribbble:'t-dribbble' };
+  for (const [src, elId] of Object.entries(groups)){
+    document.getElementById(elId).innerHTML = CANDIDATES.filter(c => c.src === src).map(c => `
+      <button class="toggle ${state[c.id]?'on':''}" onclick="toggle('${c.id}')">
+        <span class="n">${c.n}</span>
+        <span class="txt"><b>${c.name}</b><i>${c.d}</i></span>
+        <span class="sw"></span>
+      </button>`).join('');
+  }
+}
+function toggle(id){ state[id] = !state[id]; applyAll(); }
+function allOn(v){ for (const c of CANDIDATES) state[c.id] = v; applyAll(); }
+function setSpeed(v){
+  root.style.setProperty('--m', (1/v).toFixed(2));
+  document.getElementById('speedv').textContent = v + '×';
+  document.getElementById('speedlabel').textContent = v + '×';
+}
+
+/* ── apply switches: each one toggles a class on <html> ────────────────── */
+function applyAll(){
+  for (const c of CANDIDATES) root.classList.toggle('x-' + c.id, state[c.id]);
+  renderPanel();
+  countUp();
+}
+
+/* ── navigation ────────────────────────────────────────────────────────── */
+let current = 'home';
+function go(id){
+  if (id === current) return;
+  const from = document.getElementById('s-' + current);
+  const to = document.getElementById('s-' + id);
+  const forward = id === 'live' || (current === 'home' && id === 'crews');
+  from.classList.remove('on');
+  to.className = 'screen on ' + (forward ? 'in-f' : 'in-b');
+  current = id;
+  document.getElementById('dock').style.display = id === 'live' ? 'none' : 'flex';
+  document.getElementById('fab').style.display = id === 'home' ? 'grid' : 'none';
+  document.querySelectorAll('.dock .tab').forEach(t => t.classList.toggle('on', t.dataset.s === id));
+  if (id === 'live') startLive(); else stopLive();
+  scrambleAll();
+  if (id === 'crews') setTimeout(() => segTo(document.querySelector('#seg button.on'), 0), 40);
+  checkReveals();
+}
+
+/* ── sheets (with the rubber-band overshoot) ───────────────────────────── */
+let openId = null;
+function openSheet(id){
+  closeSheet();
+  openId = id;
+  document.getElementById('scrim').classList.add('on');
+  const s = document.getElementById(id);
+  s.classList.add('on');
+  if (state.rubber){ s.classList.add('over'); setTimeout(() => s.classList.remove('over'), 190); }
+}
+function closeSheet(){
+  document.getElementById('scrim').classList.remove('on');
+  document.querySelectorAll('.sheet').forEach(s => s.classList.remove('on','over'));
+  openId = null;
+}
+
+/* ── toasts ────────────────────────────────────────────────────────────── */
+function toast(title, sub, tone){
+  const box = document.getElementById('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `<div class="plate ${tone === 'green' ? 'green' : ''}" style="border-radius:16px;padding:11px 15px;width:100%">
+      <div style="position:relative;min-width:0"><div class="pt" style="font-size:14.5px;text-transform:none">${title}</div>
+      ${sub?`<div class="ps">${sub}</div>`:''}</div></div>`;
+  box.appendChild(el);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 320); }, 2400);
+}
+
+/* ── burst ─────────────────────────────────────────────────────────────── */
+function burst(el){
+  if (!state.burst) return;
+  const wrap = document.createElement('span');
+  wrap.className = 'burst';
+  for (let i = 0; i < 8; i++){
+    const s = document.createElement('i');
+    s.style.setProperty('--rot', (i * 45) + 'deg');
+    wrap.appendChild(s);
+  }
+  el.appendChild(wrap);
+  setTimeout(() => wrap.remove(), 700);
+}
+
+/* ── odometer ──────────────────────────────────────────────────────────── */
+function buildOdometer(el, len){
+  el.innerHTML = '';
+  el.classList.add('od');
+  const cols = [];
+  for (let i = 0; i < len; i++){
+    const col = document.createElement('span'); col.className = 'oc';
+    const strip = document.createElement('span'); strip.className = 'strip';
+    for (let d = 0; d <= 9; d++){ const b = document.createElement('b'); b.textContent = d; strip.appendChild(b); }
+    col.appendChild(strip); el.appendChild(col); cols.push({ strip });
+  }
+  return cols;
+}
+function setOdometer(el, value, animate){
+  const digits = String(value);
+  if (!el._cols || el._len !== digits.length){ el._cols = buildOdometer(el, digits.length); el._len = digits.length; }
+  el._cols.forEach((c, i) => {
+    c.strip.style.transitionDuration = animate ? '' : '0ms';
+    c.strip.style.transform = `translateY(${-digits[i]}em)`;
+  });
+}
+function countUp(){
+  const vals = { 'od-km':70, 'od-riders':6, 'od-safety':86 };
+  for (const [id, v] of Object.entries(vals)){
+    const el = document.getElementById(id);
+    if (!state.countup){ setOdometer(el, v, false); continue; }
+    setOdometer(el, 0, false);
+    void el.offsetWidth;
+    requestAnimationFrame(() => setOdometer(el, v, true));
+  }
+}
+
+/* ── text scramble ─────────────────────────────────────────────────────── */
+const GLYPHS = '▚▞#%&*+=<>/\\|01';
+function scrambleAll(){
+  document.querySelectorAll('[data-scramble]').forEach(el => {
+    if (!state.scramble){ el.textContent = el.dataset.scramble; return; }
+    const final = el.dataset.scramble;
+    let i = 0;
+    clearInterval(el._t);
+    el._t = setInterval(() => {
+      el.textContent = final.split('').map((ch, k) =>
+        k < i ? ch : (ch === ' ' ? ' ' : GLYPHS[Math.floor(Math.random() * GLYPHS.length)])).join('');
+      if (i++ >= final.length) clearInterval(el._t);
+    }, 28);
+  });
+}
+
+/* ── segmented slide ───────────────────────────────────────────────────── */
+function segTo(btn, i){
+  const seg = document.getElementById('seg'), th = document.getElementById('segthumb');
+  if (!seg) return;
+  seg.querySelectorAll('button').forEach((b, k) => b.classList.toggle('on', k === i));
+  const w = (seg.clientWidth - 8 - 2) / 2;
+  th.style.width = w + 'px';
+  th.style.left = (4 + i * (w + 2)) + 'px';
+}
+
+/* ── FAB ───────────────────────────────────────────────────────────────── */
+function fabToggle(el){
+  el.classList.toggle('open');
+  if (el.classList.contains('open')) toast('Plan a ride','Start · destination · stops · when');
+}
+
+/* ── SOS: hold, ring fills ─────────────────────────────────────────────── */
+(function(){
+  const btn = document.getElementById('sos'), txt = document.getElementById('sostxt');
+  const fill = document.getElementById('sosfill');
+  let raf = null, t0 = 0, holding = false;
+  const MS = 1600;
+  const step = () => {
+    if (!holding) return;
+    const p = Math.min(1, (performance.now() - t0) / MS);
+    fill.style.height = (p * 100) + '%';
+    txt.textContent = p < .3 ? 'SOS · HOLD' : p < .75 ? 'KEEP HOLDING' : 'ALMOST';
+    if (p >= 1){ holding = false; btn.classList.add('done'); txt.textContent = 'SOS SENT';
+      toast('SOS sent','Crew + family alerted with your live location','red');
+      setTimeout(reset, 1800); return; }
+    raf = requestAnimationFrame(step);
+  };
+  const start = e => { e.preventDefault(); if (holding) return; holding = true; t0 = performance.now();
+    btn.classList.add('arm'); raf = requestAnimationFrame(step); };
+  const end = () => { if (!holding) return; holding = false; cancelAnimationFrame(raf); btn.classList.remove('arm'); reset(); };
+  const reset = () => { fill.style.height = '0%';
+    txt.textContent = 'SOS · HOLD'; btn.classList.remove('arm','done'); };
+  btn.addEventListener('pointerdown', start);
+  ['pointerup','pointercancel','pointerleave'].forEach(ev => btn.addEventListener(ev, end));
+})();
+
+/* ── live HUD ──────────────────────────────────────────────────────────── */
+let liveTimer = null;
+function startLive(){
+  const el = document.getElementById('speed');
+  setOdometer(el, 43, false);
+  liveTimer = setInterval(() => setOdometer(el, 40 + Math.round(Math.random() * 8), true), 1600);
+}
+function stopLive(){ clearInterval(liveTimer); liveTimer = null; }
+
+/* ── interactions that show the motion ─────────────────────────────────── */
+function rsvp(btn){
+  const on = !btn.classList.contains('pri');
+  btn.classList.toggle('pri', on);
+  btn.textContent = on ? 'Going ✓' : 'Going';
+  toast(on ? 'You’re going' : 'Answer cleared', on ? 'Sunday Ghat Ride' : '', on ? 'green' : '');
+}
+function signal(btn, label){
+  btn.textContent = 'Sending…';
+  setTimeout(() => { btn.textContent = 'Sent ✓'; burst(btn); toast(label,'Your crew has it','green');
+    setTimeout(() => { btn.textContent = label; }, 1400); }, 800);
+}
+function hazard(btn){
+  document.querySelectorAll('#hazrow .btn').forEach(b => b.classList.remove('pri'));
+  btn.classList.add('pri');
+}
+function hazsend(btn){
+  if (!document.querySelector('#hazrow .btn.pri')){
+    const row = document.getElementById('hazrow');
+    row.classList.remove('shake'); void row.offsetWidth; row.classList.add('shake');
+    toast('Pick a hazard type','Gravel · pothole · oil · debris','red'); return;
+  }
+  btn.textContent = 'Sending…';
+  setTimeout(() => { btn.textContent = '✓ Reported'; burst(btn); toast('Hazard reported','Pinned here for your crew','green');
+    setTimeout(() => { closeSheet(); btn.textContent = 'Send report'; }, 1000); }, 900);
+}
+function rollout(btn){
+  btn.textContent = 'Rolling out…';
+  setTimeout(() => { btn.textContent = '✓ Rolling out'; burst(btn); toast('Roll call open','6 riders notified','green');
+    setTimeout(() => { closeSheet(); go('live'); }, 900); }, 1100);
+}
+
+/* ── spotlight follows the pointer ─────────────────────────────────────── */
+host.addEventListener('pointermove', e => {
+  if (!state.spot) return;
+  const card = e.target.closest('.spot');
+  if (!card) return;
+  const r = card.getBoundingClientRect();
+  card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+  card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+});
+
+/* ── parallax header + scroll reveal ───────────────────────────────────── */
+const homeScroll = document.getElementById('home-scroll');
+const homeHead = document.getElementById('home-head');
+homeScroll.addEventListener('scroll', () => {
+  if (!state.parallax) { homeHead.style.transform = 'none'; homeHead.style.opacity = 1; return; }
+  const y = homeScroll.scrollTop;
+  homeHead.style.transform = `translateY(${y * -0.4}px)`;
+  homeHead.style.opacity = String(Math.max(0, 1 - y / 150));
+}, { passive: true });
+
+function checkReveals(){
+  document.querySelectorAll('.screen.on .reveal').forEach(el => {
+    if (!state.reveal){ el.classList.add('in'); return; }
+    const r = el.getBoundingClientRect(), box = el.closest('.scroll').getBoundingClientRect();
+    el.classList.toggle('in', r.top < box.bottom - 20 && r.bottom > box.top);
+  });
+  document.querySelectorAll('.screen.on .step').forEach(el => {
+    const box = el.closest('.scroll').getBoundingClientRect();
+    el.classList.toggle('seen', el.getBoundingClientRect().top < box.bottom - 30);
+  });
+}
+document.querySelectorAll('.scroll').forEach(sc => sc.addEventListener('scroll', checkReveals, { passive:true }));
+
+/* ── boot ──────────────────────────────────────────────────────────────── */
+const rm = matchMedia('(prefers-reduced-motion: reduce)');
+root.classList.toggle('reduced', rm.matches);
+rm.addEventListener('change', e => root.classList.toggle('reduced', e.matches));
+
+/* fit the phone to the viewport so the panel is always visible beside it */
+function fit(){
+  const k = Math.min(1, Math.max(0.62, (innerHeight - 150) / 866));
+  document.documentElement.style.setProperty('--k', k.toFixed(3));
+}
+addEventListener('resize', fit); fit();
+
+applyAll();
+scrambleAll();
+checkReveals();
+setTimeout(checkReveals, 260);
+setTimeout(() => segTo(document.querySelector('#seg button.on'), 0), 80);
+if (location.hash === '#live') go('live');
+if (location.hash === '#crews') go('crews');
+if (location.hash === '#sheet') openSheet('sheet-ride');
+</script>
+</body>
+</html>

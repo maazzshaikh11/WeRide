@@ -20,9 +20,12 @@ jest.mock('react-native/Libraries/Linking/Linking', () => ({
 }));
 
 function makeRoute(etaMinutes: number, distanceKm: number, safetyScore: number): RouteResponse {
+  // Road geometry (3 points; path length matches distanceKm at ~111.2 km per
+  // degree), so remaining-at-start equals the totals and it is NOT an estimate.
+  const half = distanceKm / 2 / 111.2;
   return {
     route_id: 'route-1',
-    path_points: [[37.77, -122.41]],
+    path_points: [[0, 0], [0, half], [0, half * 2]],
     distance_km: distanceKm,
     eta_minutes: etaMinutes,
     safety_score: safetyScore,
@@ -30,12 +33,18 @@ function makeRoute(etaMinutes: number, distanceKm: number, safetyScore: number):
   };
 }
 
+/** Degraded server fallback: exactly [origin, destination]. */
+function makeEstimateRoute(etaMinutes: number, distanceKm: number): RouteResponse {
+  const r = makeRoute(etaMinutes, distanceKm, 0.5);
+  return { ...r, path_points: [r.path_points[0], r.path_points[2]] };
+}
+
 const FIX: VerifiedLocation = {
   rider_id: 'me',
   group_id: 'g1',
   timestamp_hlc: '1:0',
-  lat: 18.52,
-  lng: 73.85,
+  lat: 0,
+  lng: 0,
   speed_mps: 0,
   heading_deg: 0,
   spoof_flag: false,
@@ -96,7 +105,8 @@ describe('RouteSheet (store-driven)', () => {
   beforeEach(() => {
     useRouteStore.getState().setRoute(makeRoute(15, 10, 0.85));
     useRouteStore.getState().setIsLoading(false);
-    useRouteStore.getState().setLastValidLocation(null);
+    // At the path start: everything remains, so the stats read as totals.
+    useRouteStore.getState().setLastValidLocation(FIX);
     useRidePlanStore.getState().clearPlan();
   });
 
@@ -117,6 +127,18 @@ describe('RouteSheet (store-driven)', () => {
     expect(distanceText.length).toBeGreaterThan(0);
   });
 
+  test('straight-line fallback is marked as an estimate, road routes are bare', () => {
+    useRouteStore.getState().setRoute(makeEstimateRoute(15, 10));
+    const est = mount(<Sheeted />).root;
+    expect(findTextNodes(est, (t) => t.includes('Straight-line estimate')).length).toBeGreaterThan(0);
+    expect(findTextNodes(est, (t) => t.trim() === '~15')).toHaveLength(1);
+    expect(findTextNodes(est, (t) => t.trim() === '~10.0')).toHaveLength(1);
+
+    useRouteStore.getState().setRoute(makeRoute(15, 10, 0.85));
+    const road = mount(<Sheeted />).root;
+    expect(findTextNodes(road, (t) => t.includes('Straight-line estimate'))).toHaveLength(0);
+  });
+
   test('no route: shows no placeholder numbers', () => {
     useRouteStore.getState().setRoute(null);
     const tree = mount(<Sheeted />).root;
@@ -127,6 +149,7 @@ describe('RouteSheet (store-driven)', () => {
 
   test('empty state: "Waiting for your location" when there is no fix', () => {
     useRouteStore.getState().setRoute(null);
+    useRouteStore.getState().setLastValidLocation(null);
     useRidePlanStore.getState().setDestination({ label: 'Lonavala, Maharashtra', lat: 18.75, lng: 73.4 });
     const tree = mount(<Sheeted />).root;
 
@@ -197,11 +220,28 @@ describe('RouteSheet (store-driven)', () => {
     expect(ignoringText.length).toBeGreaterThan(0);
   });
 
-  test('expanded view hands turn-by-turn off to Google Maps (no invented turns)', () => {
+  test('expanded view offers Google Maps; the note now mentions in-app guidance', () => {
     const tree = mount(<Sheeted />).root;
     expand(tree);
-    const tbt = findTextNodes(tree, (t) => t.includes("Turn-by-turn isn't built in"));
+    const tbt = findTextNodes(tree, (t) => t.includes("In-app turn-by-turn guides this route"));
     expect(tbt.length).toBeGreaterThan(0);
+  });
+
+  test('a route with turn_steps shows the real turn list (never invented)', () => {
+    const withTurns: RouteResponse = {
+      ...makeRoute(15, 10, 0.85),
+      turn_steps: [
+        { lat: 0, lng: 0.005, instruction: 'Drive south.', distance: 600, driveTime: 40, maneuverType: 'depart' },
+        { lat: 0, lng: 0.01, instruction: 'Turn right onto Ghodbunder Road', distance: 800, driveTime: 100, maneuverType: 'turn', modifier: 'right', name: 'Ghodbunder Road' },
+      ],
+    };
+    useRouteStore.getState().setRoute(withTurns);
+    const tree = mount(<Sheeted />).root;
+    expand(tree);
+    expect(findTextNodes(tree, (t) => t.includes('TURNS')).length).toBeGreaterThan(0);
+    expect(findTextNodes(tree, (t) => t.includes('Turn right onto Ghodbunder Road')).length).toBeGreaterThan(0);
+    // The honest hint stays: Google Maps still offers voice step-by-step.
+    expect(findTextNodes(tree, (t) => t.includes('Open in Google Maps')).length).toBeGreaterThan(0);
   });
 
   test('toggle and Google Maps callbacks are wired', () => {
@@ -280,6 +320,18 @@ describe('RouteSheet (store-driven)', () => {
     act(() => t.root.findByProps({ testID: 'sheet-scrim' }).props.onPress());
     act(() => t.root.findAllByProps({ accessibilityLabel: 'Close sheet' })[0].props.onPress());
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  test('half-height mode: drag handle and chevron affordance are rendered, tap-handle still closes', () => {
+    const t = mount(<RouteSheet visible onClose={jest.fn()} />).root;
+    // Sheet is used with halfHeight: the drag bar carries its own testID and a
+    // chevron (up while collapsed, i.e. "drag up for the full turn list").
+    // (mocked RN components show up twice in the test tree: instance + host)
+    expect(t.findAllByProps({ testID: 'sheet-drag' }).length).toBeGreaterThan(0);
+    expect(t.findAllByProps({ testID: 'sheet-chevron' }).length).toBeGreaterThan(0);
+    const handle = t.findAllByProps({ accessibilityLabel: 'Close sheet' })[0];
+    expect(handle.props.accessibilityHint).toContain('Drag up to expand');
+    act(() => handle.props.onPress());
   });
 
   test('closed: renders nothing', () => {

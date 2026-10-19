@@ -125,7 +125,7 @@ function DrillBody({ navigation, route }: { navigation: any; route?: { params?: 
               backgroundColor: done ? Plates.green.bg : Plates.red.bg,
             }}
           >
-            <Text style={{ fontFamily: type.display.fontFamily, fontSize: 46, lineHeight: 50, letterSpacing: -1.4, color: '#FFFFFF' }} maxFontSizeMultiplier={CAP.fixed}>SOS</Text>
+            <Text style={{ fontFamily: type.display.fontFamily, fontSize: 46, lineHeight: 52, letterSpacing: -1.4, color: '#FFFFFF' }} maxFontSizeMultiplier={CAP.fixed}>SOS</Text>
             <Text style={[type.label, { color: '#FFFFFF', opacity: 0.85, marginTop: 4 }]} accessibilityLiveRegion="polite" testID="drill-hint">{hint}</Text>
           </PressableScale>
         </Ring>

@@ -64,6 +64,8 @@ export const Plates = {
   white: { bg: '#F4F1E8', fg: '#14140F', rim: '#14140F' },
   black: { bg: '#14140F', fg: '#F4F1E8', rim: '#F4F1E8' },
   blue: { bg: '#1B55C9', fg: '#FFFFFF', rim: '#FFFFFF' },
+  /** Brand plate (WeRide ember) — used for the Me rider plate instead of road yellow. */
+  ember: { bg: '#FF4D00', fg: '#14140F', rim: '#14140F' },
 } as const;
 export type PlateTone = keyof typeof Plates;
 
@@ -147,7 +149,7 @@ export const THEMES: Record<ThemeId, Record<Scheme, ThemePalette>> = {
 export const THEME_IDS: readonly ThemeId[] = ['demo', 'ember'];
 
 export const THEME_LABELS: Record<ThemeId, { name: string; blurb: string }> = {
-  demo: { name: 'Demo', blurb: 'Road-sign yellow on paper and asphalt' },
+  demo: { name: 'Signage', blurb: 'Road-sign yellow on paper and asphalt' },
   ember: { name: 'Ember', blurb: 'WeRide brand orange' },
 };
 

@@ -16,6 +16,7 @@ import { shortPlace } from '../../../utils/rides';
 import { ticketWhen } from '../../../utils/planWhen';
 import { durationLabel } from '../../../utils/routeOptions';
 import { formatDistance } from '../../../utils/units';
+import { isStraightLineEstimate } from '../../../utils/routeProgress';
 import { haversineMeters } from '../../../utils/geoUtils';
 import type { Units } from '../../../models/domain';
 import AvatarRow from './AvatarRow';
@@ -49,7 +50,10 @@ export function KvForRide(ride: Ride, units: Units) {
   const stats = routeStatsOf(ride);
   const items: { value: string; unit?: string; label: string }[] = [];
   if (stats) {
-    const km = formatDistance(stats.distance_km, units, false);
+    // A saved straight-line fallback (2-point path) is endpoint math, not a
+    // surveyed road distance: mark it with ≈ like the waypoint-only case below.
+    const estimated = isStraightLineEstimate(stats.path);
+    const km = `${estimated ? '≈' : ''}${formatDistance(stats.distance_km, units, false)}`;
     items.push({ value: km, unit: units === 'mi' ? 'mi' : 'km', label: 'Distance' });
     items.push({ value: durationLabel(stats.eta_minutes), label: 'Est. time' });
     items.push({ value: String(Math.round(stats.safety_score * 100)), label: 'Safety score' });

@@ -1,6 +1,6 @@
 /**
- * PlanWhen — step 3 of 3 (demo `plan-when`): day, roll-out time, who (members of the chosen crew), pace and
- * fuel / chai stops found with the Mapbox geocoder near the route's midpoint. "Create ride" writes the ride.
+ * PlanWhen — step 3 of 3 (demo `plan-when`): day, roll-out time, who (members of the chosen crew), pace and the
+ * stops added to the ride (searched places, added on the PlanStop step). "Create ride" writes the ride.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -9,7 +9,7 @@ import type { RootStackParamList } from '../../navigation/types';
 import { RIDING_STYLES, RidingStyle } from '../../models/domain';
 import { createRide } from '../../services/rideService';
 import { useCrewsStore } from '../../store/crewsStore';
-import { PLAN_STOP_ID, usePlanDraftStore } from '../../store/planDraftStore';
+import { usePlanDraftStore } from '../../store/planDraftStore';
 import { riderInitials, riderName, useProfileStore } from '../../store/profileStore';
 import { useSessionStore } from '../../store/sessionStore';
 import { useToastStore } from '../../store/toastStore';
@@ -17,20 +17,14 @@ import { colorForUid } from './crew/CrewAvatars';
 import { useScaleBy } from '../../theme/responsive';
 import { CAP } from '../../theme/textPolicy';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
-import { Avatar, Button, Card, Chip, Icon, List, ListItem, PressableScale, Screen, Segmented, Toggle } from '../../ui';
-import { geocodeSearchStrict, geocodingAvailable } from '../../utils/geocode';
+import { Avatar, Button, Card, Chip, Icon, List, ListItem, PressableScale, Screen, Segmented } from '../../ui';
+import { geocodingAvailable } from '../../utils/geocode';
 import { MAX_TIME_MIN, MIN_TIME_MIN, TIME_STEP_MIN, clockParts, dayChips, startMsFor } from '../../utils/planWhen';
-import { distanceAlongPathKm, distanceToPathM, pairsToPoints, pathMidpoint } from '../../utils/routeGeo';
+import { distanceAlongPathKm, pairsToPoints } from '../../utils/routeGeo';
 import { shortPlace } from '../../utils/rides';
 import StepHeader from './parts/StepHeader';
 
 type Props = StackScreenProps<RootStackParamList, 'PlanWhen'>;
-type StopKind = 'fuel' | 'chai';
-
-/** A found stop must be this close to the route to be offered (km); the geocoder only biases, it does not bound. */
-const MAX_STOP_OFF_ROUTE_M = 15_000;
-const STOP_QUERY: Record<StopKind, string> = { fuel: 'fuel station', chai: 'cafe' };
-const STOP_ICON: Record<StopKind, string> = { fuel: '⛽', chai: '☕' };
 
 export default function PlanWhenScreen({ navigation }: Props) {
   const { colors, type } = useTheme();
@@ -51,13 +45,11 @@ export default function PlanWhenScreen({ navigation }: Props) {
   const ensure = useProfileStore((s) => s.ensure);
   const push = useToastStore((s) => s.push);
   const draft = usePlanDraftStore();
-  const { setCrew, setDay, stepTime, toggleInvitee, setPace, setStopFlag } = draft;
+  const { setCrew, setDay, stepTime, toggleInvitee, setPace, removeStop } = draft;
 
   const [now] = useState(() => new Date());
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<StopKind | null>(null);
-  const [stopMsg, setStopMsg] = useState<Partial<Record<StopKind, string>>>({});
 
   const crew = crews.find((c) => c.id === draft.crewId) ?? null;
   const others = useMemo(() => (crew ? crew.member_ids.filter((m) => m !== uid) : []), [crew, uid]);
@@ -69,6 +61,15 @@ export default function PlanWhenScreen({ navigation }: Props) {
     setCrew(first.id, first.member_ids.filter((m) => m !== uid), false);
   }, [crews, uid, draft.crewTouched, draft.crewId, setCrew]);
 
+  // Re-apply the chosen day on entry: a draft that already points at Today with
+  // a time that has passed snaps forward to the next slot (see setDay), so the
+  // rider can start now instead of landing on a blocked Create button.
+  const dayOffset = draft.dayOffset;
+  useEffect(() => {
+    setDay(dayOffset);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- entry snap only; day taps go through setDay directly
+  }, []);
+
   useEffect(() => {
     void ensure(others);
   }, [others, ensure]);
@@ -77,40 +78,6 @@ export default function PlanWhenScreen({ navigation }: Props) {
   const startMs = startMsFor(draft.dayOffset, draft.timeMin, now);
   const inPast = startMs <= Date.now();
   const clock = clockParts(draft.timeMin);
-
-  const toggleStop = async (kind: StopKind, on: boolean) => {
-    setStopMsg((m) => ({ ...m, [kind]: undefined }));
-    if (!on) {
-      setStopFlag(kind, false);
-      return;
-    }
-    const mid = pathMidpoint(path);
-    if (!mid) return;
-    setBusy(kind);
-    try {
-      const found = await geocodeSearchStrict(STOP_QUERY[kind], 5, { proximity: mid });
-      const hit = found.find((r) => distanceToPathM({ lat: r.lat, lng: r.lng }, path) <= MAX_STOP_OFF_ROUTE_M);
-      if (!hit) {
-        setStopMsg((m) => ({ ...m, [kind]: `No ${kind === 'fuel' ? 'fuel station' : 'cafe'} found near your route.` }));
-        return;
-      }
-      setStopFlag(kind, true, { id: PLAN_STOP_ID[kind], label: hit.label, lat: hit.lat, lng: hit.lng, icon: STOP_ICON[kind] });
-    } catch {
-      setStopMsg((m) => ({ ...m, [kind]: 'Search is unavailable. Check your connection.' }));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const stopSub = (kind: StopKind, idle: string): string => {
-    if (busy === kind) return 'Searching near your route…';
-    const stop = draft.stops.find((x) => x.id === PLAN_STOP_ID[kind]);
-    if (stop) {
-      const km = distanceAlongPathKm(path, stop);
-      return `${shortPlace(stop.label) ?? stop.label}${km != null ? ` ∙ after ${Math.round(km)} km` : ''}`;
-    }
-    return stopMsg[kind] ?? idle;
-  };
 
   const create = async () => {
     if (!draft.destination || !draft.route || creating || inPast) return;
@@ -130,7 +97,7 @@ export default function PlanWhenScreen({ navigation }: Props) {
         pace: draft.pace,
         invitedIds: draft.invitees.filter((u) => others.includes(u)),
         meetup: draft.start,
-        route: { distanceKm: draft.route.distance_km, etaMinutes: draft.route.eta_minutes, safetyScore: draft.route.safety_score, path },
+        route: { distanceKm: draft.route.distance_km, etaMinutes: draft.route.eta_minutes, safetyScore: draft.route.safety_score, path, turnSteps: draft.route.turn_steps },
       });
       navigation.replace('PlanDone', { rideId });
     } catch {
@@ -245,21 +212,42 @@ export default function PlanWhenScreen({ navigation }: Props) {
       <Segmented<RidingStyle> options={RIDING_STYLES.map((p) => ({ value: p, label: p }))} value={draft.pace} onChange={setPace} testID="pace" />
 
       {canPOI ? (
-        <List style={{ marginTop: 16 }}>
-          <ListItem
-            first
-            icon="fuel"
-            title="Fuel stop"
-            subtitle={stopSub('fuel', 'Find a fuel station near the route')}
-            right={<Toggle value={draft.fuel} onChange={(v) => void toggleStop('fuel', v)} accessibilityLabel="Add a fuel stop" testID="toggle-fuel" />}
-          />
-          <ListItem
-            icon="cup"
-            title="Chai break"
-            subtitle={stopSub('chai', 'Find a cafe near the route')}
-            right={<Toggle value={draft.chai} onChange={(v) => void toggleStop('chai', v)} accessibilityLabel="Add a chai break" testID="toggle-chai" />}
-          />
-        </List>
+        <>
+          <Text style={styles.label}>STOPS</Text>
+          <List>
+            {draft.stops.map((st, i) => {
+              const km = distanceAlongPathKm(path, st);
+              return (
+                <ListItem
+                  key={st.id}
+                  first={i === 0}
+                  icon="pin"
+                  title={shortPlace(st.label) ?? st.label}
+                  subtitle={km != null ? `after ${Math.round(km)} km` : st.label}
+                  right={(
+                    <PressableScale
+                      onPress={() => removeStop(st.id)}
+                      haptic="tap"
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${st.label}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      testID={`remove-stop-${i}`}
+                    >
+                      <Icon name="trash" size={20} color={colors.ink3} />
+                    </PressableScale>
+                  )}
+                />
+              );
+            })}
+            <ListItem
+              icon="plus"
+              title="Add a stop"
+              subtitle="Fuel, chai or any place — search and pick it"
+              onPress={() => navigation.navigate('PlanStop')}
+              testID="add-stop"
+            />
+          </List>
+        </>
       ) : null}
 
       {error ? (

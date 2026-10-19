@@ -43,8 +43,10 @@ const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
   useEffect(() => {
     if (error && error !== lastError.current && !reduced) {
       const d = Motion.shake.distance;
+      // Keep JS-driven: this view also animates borderColor/borderWidth,
+      // which the native animated module does not support.
       const step = (to: number) =>
-        Animated.timing(shake, { toValue: to, duration: Motion.shake.stepMs, useNativeDriver: true });
+        Animated.timing(shake, { toValue: to, duration: Motion.shake.stepMs, useNativeDriver: false });
       Animated.sequence([step(-d), step(d), step(-d / 2), step(0)]).start();
     }
     lastError.current = error;

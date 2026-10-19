@@ -65,10 +65,27 @@ export async function fetchMapboxRoutes(origin, destination) {
     return data.routes.map((r) => {
       const points = (r.geometry?.coordinates || []).map(([lng, lat]) => ({ lat, lng }));
       let turnCount = 0;
+      const steps = [];
       for (const leg of r.legs || []) {
         for (const step of leg.steps || []) {
           const type = step.maneuver?.type;
           if (type === 'turn' || type === 'roundabout' || type === 'rotary') turnCount += 1;
+          // The maneuver point is where the rider acts ("turn right in 500 m");
+          // `instruction` is Mapbox's full sentence. The step geometry is dropped:
+          // turn-by-turn only needs where each maneuver starts.
+          const loc = step.maneuver?.location || [];
+          if (Array.isArray(loc) && loc.length >= 2) {
+            steps.push({
+              lat: loc[1],
+              lng: loc[0],
+              instruction: step.maneuver?.instruction || '',
+              distance: Math.round(step.distance || 0),
+              drive_time: Math.round(step.duration || 0),
+              maneuver_type: type || 'unknown',
+              modifier: step.maneuver?.modifier || '',
+              name: step.name || '',
+            });
+          }
         }
       }
       return {
@@ -76,6 +93,7 @@ export async function fetchMapboxRoutes(origin, destination) {
         durationS: r.duration,
         points,
         turnCount,
+        steps,
       };
     });
   } catch (e) {

@@ -51,8 +51,10 @@ describe('SignalSheet', () => {
     });
     expect(onSend).toHaveBeenCalledWith('Pull over');
     expect(useToastStore.getState().toasts.map((t: any) => t.message)).toEqual([
-      expect.stringContaining('Signal sent'),
+      expect.stringContaining('PULL OVER sent'),
     ]);
+    // Demo two-line form: the subtitle names the real result.
+    expect(useToastStore.getState().toasts.map((t: any) => t.subtitle)).toEqual(['Crew notified']);
   });
 
   it('offline: does NOT emit, does NOT report success, tells the rider', () => {

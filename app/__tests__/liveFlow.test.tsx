@@ -13,6 +13,7 @@ jest.mock('@tracking/sensorStream', () => ({ SensorStream: jest.fn().mockImpleme
 jest.mock('@tracking/locationPublisher', () => ({ LocationPublisher: jest.fn().mockImplementation(() => ({ fetchGroupLastKnown: jest.fn().mockResolvedValue([]) })) }));
 jest.mock('@tracking/trackingService', () => ({ TrackingService: jest.fn().mockImplementation(() => ({ start: jest.fn().mockResolvedValue(true), stop: jest.fn().mockResolvedValue(undefined) })) }));
 jest.mock('@tracking/hlcStore', () => ({ loadHlc: jest.fn().mockReturnValue({ now: jest.fn().mockReturnValue('0:0') }) }));
+jest.mock('@tracking/ekfStore', () => ({ loadEkfState: jest.fn().mockReturnValue(null), persistEkf: jest.fn() }));
 const mockHandlers: Record<string, (p: any) => void> = {};
 const mockSocket = {
   on: jest.fn((ev: string, cb: (p: any) => void) => { mockHandlers[ev] = cb; }),
@@ -323,17 +324,17 @@ describe('controls, prefs and recording', () => {
     act(() => sheet.props.onSend('Pull over'));
     expect((mockRec as any).countSignal).toHaveBeenCalled();
   });
-  it('glove mode: speed 132, control keys 104 high', () => {
+  it('glove mode: speed 52, control keys 104 high', () => {
     usePrefsStore.setState({ prefs: { ...DEFAULT_PREFS, glove: true } });
     setOwn(north(0), 10);
     const t = mount();
-    expect(StyleSheet.flatten(host(t, 'speed-value').props.style).fontSize).toBe(132);
+    expect(StyleSheet.flatten(host(t, 'speed-value').props.style).fontSize).toBe(52);
     const key = t.root.findAll((n) => n.props.testID === 'key-hazard' && typeof n.props.onPressIn === 'function')[0];
     expect(StyleSheet.flatten(key.props.style).height).toBe(104);
   });
-  it('normal mode: speed 122, keys 88', () => {
+  it('normal mode: speed 48, keys 88', () => {
     const t = mount();
-    expect(StyleSheet.flatten(host(t, 'speed-value').props.style).fontSize).toBe(122);
+    expect(StyleSheet.flatten(host(t, 'speed-value').props.style).fontSize).toBe(48);
     const key = t.root.findAll((n) => n.props.testID === 'key-hazard' && typeof n.props.onPressIn === 'function')[0];
     expect(StyleSheet.flatten(key.props.style).height).toBe(88);
   });
@@ -345,7 +346,8 @@ describe('controls, prefs and recording', () => {
     expect(text(t, 'speed-value')).toBe('30');
     expect(text(t, 'speed-unit')).toBe('MPH');
     const rem = host(t, 'remaining-value').props.children as any[];
-    expect(rem[0]).toBe('10');
+    // The 5 km test path from its start: 5 km = 3.1 mi left (remaining, not the total).
+    expect(rem[0]).toBe('3.1');
     expect(rem[1].props.children.join('')).toBe(' mi');
   });
   it('writes own presence "riding" while it is the screen in front', () => {
@@ -377,6 +379,8 @@ describe('controls, prefs and recording', () => {
     setOwn(north(0));
     setRider('m', north(400));
     const t = mount();
+    // Follow only engages once the style has loaded (mapReady), like on device.
+    act(() => { (t.root.findAll((n) => (n.type as unknown as string) === 'MapView')[0].props as { onDidFinishLoadingMap: () => void }).onDidFinishLoadingMap(); });
     const side = pressable(t, 'Show the whole group');
     act(() => side.props.onPress({}));
     expect(mockFit).toHaveBeenCalled();

@@ -66,7 +66,14 @@ export default function HazardSheet({ visible, onClose, groupId, riderId, locati
     try {
       const { queued } = await submitHazardReport(hazardType, location.lat, location.lng, riderId, groupId, location.timestamp_hlc ?? '');
       await triggerClustering(groupId);
-      push(queued ? 'Hazard queued — will sync when online' : 'Hazard reported', queued ? 'warn' : undefined);
+      // Demo two-line form: "Pothole reported" + what happens next.
+      const label = HAZARD_SHEET_OPTIONS.find((o) => o.type === hazardType)?.label ?? 'Hazard';
+      push(
+        queued ? 'Hazard queued — will sync when online' : `${label} reported`,
+        queued ? 'warn' : 'info',
+        queued ? undefined : 'One more report arms the crew alert',
+        queued ? undefined : 'yellow',
+      );
       haptic('success');
       onReported?.(hazardType);
       onClose();

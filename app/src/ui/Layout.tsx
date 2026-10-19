@@ -45,14 +45,17 @@ export function Stepper({ step, of = 5, style }: { step: number; of?: number; st
   );
 }
 
+/** Height of the floating (overlay) Garage tab bar; screens with `tabs` reserve this + the inset. */
+export const TAB_BAR_HEIGHT = 64;
+
 /**
  * The standard screen: scrolls under a status-bar-aware top pad with 20 pt gutters (16 on compact widths). `cta` is
  * pinned to the bottom (above the home bar, like the demo) and the scrolling content fades beneath it.
  * On tablets the content (and the pinned CTA) sit in a centred column of at most `column` pt (garage 560, road 640)
  * while the page background fills the screen.
  */
-export function Screen({ children, cta, tabs, style, contentStyle, testID, onScroll, column = GARAGE_COLUMN }: {
-  children: React.ReactNode; cta?: React.ReactNode; tabs?: boolean; style?: StyleProp<ViewStyle>; contentStyle?: StyleProp<ViewStyle>; testID?: string;
+export function Screen({ children, cta, tabs, sheets, style, contentStyle, testID, onScroll, column = GARAGE_COLUMN }: {
+  children: React.ReactNode; cta?: React.ReactNode; tabs?: boolean; sheets?: React.ReactNode; style?: StyleProp<ViewStyle>; contentStyle?: StyleProp<ViewStyle>; testID?: string;
   onScroll?: (y: number) => void; column?: number;
 }) {
   const insets = useSafeAreaInsets();
@@ -68,7 +71,7 @@ export function Screen({ children, cta, tabs, style, contentStyle, testID, onScr
   // last row of content can always be scrolled clear of it (never less than the demo's 120 + inset).
   const [ctaH, setCtaH] = useState(0);
   const ctaBottom = Math.max(insets.bottom, 12) + 20;
-  const bottomGap = cta ? Math.max(120 + insets.bottom, ctaH + ctaBottom + 28) : tabs ? 24 : 40 + insets.bottom;
+  const bottomGap = cta ? Math.max(120 + insets.bottom, ctaH + ctaBottom + 28) : tabs ? TAB_BAR_HEIGHT + insets.bottom + 12 : 40 + insets.bottom;
   return (
     <View style={[s.root, style]} testID={testID}>
       <ScrollView
@@ -100,6 +103,10 @@ export function Screen({ children, cta, tabs, style, contentStyle, testID, onScr
           </View>
         </>
       ) : null}
+      {/* Bottom sheets live here — viewport-positioned, never inside the
+        scroller (absolute sheets mounted in scroll content render relative to
+        the content and slide off-screen, exactly the Family/Perms bug). */}
+      {sheets}
     </View>
   );
 }
@@ -111,7 +118,7 @@ export function KV({ items, style, size = 25, keyLines = 2 }: { items: { value: 
     <View style={[{ flexDirection: 'row' }, style]}>
       {items.map((it) => (
         <View key={it.label} style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[type.statValue, { fontSize: size, lineHeight: size }, it.color ? { color: it.color } : null]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={CAP.fixed}>
+          <Text style={[type.statValue, { fontSize: size, lineHeight: Math.round(size * 1.2) }, it.color ? { color: it.color } : null]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={CAP.fixed}>
             {it.value}
             {it.unit ? <Text style={{ fontSize: 14 }} maxFontSizeMultiplier={CAP.fixed}> {it.unit}</Text> : null}
           </Text>

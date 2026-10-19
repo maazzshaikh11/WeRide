@@ -9,6 +9,7 @@ import SplashScreen, { SPLASH_MS } from '../src/screens/onboarding/SplashScreen'
 import PromiseScreen, { PROOFS } from '../src/screens/onboarding/PromiseScreen';
 import { Plates, THEMES } from '../src/theme/palettes';
 import { useSessionStore } from '../src/store/sessionStore';
+import { usePrefsStore } from '../src/store/prefsStore';
 import { ALL_PALETTES, hostById, hasText, hasTestId, hostStyles, mount, pressId, texts, unmountAll } from './onboardingTestUtils';
 
 jest.mock('react-native-safe-area-context', () => require('./onboardingTestUtils').safeAreaMock());
@@ -16,6 +17,7 @@ jest.mock('react-native-safe-area-context', () => require('./onboardingTestUtils
 beforeEach(() => {
   jest.useFakeTimers();
   useSessionStore.setState({ uid: null, authKnown: true });
+  usePrefsStore.setState({ loaded: true, onboarded: false });
 });
 afterEach(() => {
   unmountAll();
@@ -31,9 +33,11 @@ describe('SplashScreen', () => {
     expect(texts(t)).toEqual(expect.arrayContaining(['WeRide', 'EVERYONE HOME']));
   });
 
-  it('the logo sits on the road-yellow plate tile', () => {
+  it('the logo has no road-yellow tile behind it', () => {
     const t = mount(<SplashScreen navigation={{ replace: jest.fn() }} />);
-    expect(hostStyles(t).some((s) => s.backgroundColor === Plates.yellow.bg && s.width === 116)).toBe(true);
+    // The brand mark sits directly on the background — no road-yellow tile/rim.
+    expect(hostStyles(t).some((s) => s.backgroundColor === Plates.yellow.bg && s.width === 116)).toBe(false);
+    expect(t.root.findByProps({ testID: 'weride-logo' })).toBeTruthy();
   });
 
   it('replaces itself with Promise after 2.3 s, exactly once', () => {
@@ -53,6 +57,24 @@ describe('SplashScreen', () => {
     act(() => t.unmount());
     act(() => { jest.advanceTimersByTime(SPLASH_MS * 2); });
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('hands a signed-in, onboarded rider to the Garage', () => {
+    useSessionStore.setState({ uid: 'u1' });
+    usePrefsStore.setState({ loaded: true, onboarded: true });
+    const replace = jest.fn();
+    mount(<SplashScreen navigation={{ replace }} />);
+    act(() => { jest.advanceTimersByTime(SPLASH_MS); });
+    expect(replace).toHaveBeenCalledWith('GarageTabs');
+  });
+
+  it('hands a signed-in rider who has not finished onboarding back to Profile', () => {
+    useSessionStore.setState({ uid: 'u1' });
+    usePrefsStore.setState({ loaded: true, onboarded: false });
+    const replace = jest.fn();
+    mount(<SplashScreen navigation={{ replace }} />);
+    act(() => { jest.advanceTimersByTime(SPLASH_MS); });
+    expect(replace).toHaveBeenCalledWith('Profile');
   });
 });
 

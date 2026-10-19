@@ -17,6 +17,7 @@ import { P } from '../models/paths';
 import { createWithJoinCode } from './joinCodes';
 import { flattenPath, unflattenPath } from '../utils/routeGeo';
 import type { LatLng } from '../utils/mapFit';
+import type { TurnStep } from '../models/routeResponse';
 
 export interface NewRideInput {
   name: string;
@@ -30,7 +31,13 @@ export interface NewRideInput {
   invitedIds?: string[];
   meetup?: Place | null;
   /** The route chosen in the Plan flow: saved with the ride so every member sees the same distance / time / safety. */
-  route?: { distanceKm: number; etaMinutes: number; safetyScore: number; path: LatLng[] } | null;
+  route?: {
+    distanceKm: number;
+    etaMinutes: number;
+    safetyScore: number;
+    path: LatLng[];
+    turnSteps?: TurnStep[];
+  } | null;
 }
 
 /** What the planner knew about the road route when the ride was created (absent on rides made elsewhere). */
@@ -41,6 +48,8 @@ export interface RouteStats {
   safety_score: number;
   /** The road geometry, compacted (≤ 150 points). */
   path: LatLng[];
+  /** Turn-by-turn maneuvers, when the route was planned with Mapbox guidance. */
+  turn_steps?: TurnStep[];
 }
 /** A Ride as the converters below return it: `route_stats` rides along (read it with `routeStatsOf`). */
 export type RideWithRoute = Ride & { route_stats?: RouteStats | null };
@@ -55,7 +64,29 @@ export function routeStatsFromDoc(r: any): RouteStats | null {
   const eta_minutes = finite(r.eta_minutes);
   const safety_score = finite(r.safety_score);
   if (distance_km == null || eta_minutes == null || safety_score == null) return null;
-  return { distance_km, eta_minutes, safety_score: Math.max(0, Math.min(1, safety_score)), path: unflattenPath(r.path) };
+  const stats: RouteStats = { distance_km, eta_minutes, safety_score: Math.max(0, Math.min(1, safety_score)), path: unflattenPath(r.path) };
+  if (Array.isArray(r.turn_steps)) {
+    const steps = r.turn_steps
+      .map((s: any) => {
+        if (!s || typeof s !== 'object') return null;
+        const lat = finite(s.lat);
+        const lng = finite(s.lng);
+        if (lat == null || lng == null) return null;
+        return {
+          lat,
+          lng,
+          instruction: typeof s.instruction === 'string' ? s.instruction : '',
+          distance: finite(s.distance) ?? 0,
+          driveTime: finite(s.drive_time) ?? 0,
+          maneuverType: typeof s.maneuver_type === 'string' ? s.maneuver_type : 'unknown',
+          ...(typeof s.modifier === 'string' && s.modifier ? { modifier: s.modifier } : {}),
+          ...(typeof s.name === 'string' && s.name ? { name: s.name } : {}),
+        } as TurnStep;
+      })
+      .filter((s: TurnStep | null): s is TurnStep => s != null);
+    if (steps.length) stats.turn_steps = steps;
+  }
+  return stats;
 }
 
 const STATUSES: readonly RideStatus[] = ['planned', 'meetup', 'live', 'finished'];
@@ -205,6 +236,9 @@ export async function createRide(input: NewRideInput): Promise<string> {
                 eta_minutes: input.route.etaMinutes,
                 safety_score: input.route.safetyScore,
                 path: flattenPath(input.route.path),
+                ...(input.route.turnSteps && input.route.turnSteps.length > 0
+                  ? { turn_steps: input.route.turnSteps }
+                  : {}),
               },
             }
           : {}),

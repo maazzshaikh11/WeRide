@@ -243,9 +243,9 @@ describe('Live chrome is height-aware', () => {
       const n = t.root.findAll((x) => x.props.testID === 'speed-value' && x.type === Text)[0];
       return { size: flat(n).fontSize as number, cap: n.props.maxFontSizeMultiplier };
     };
-    expect(speed('phone').size).toBe(122);
-    expect(speed('phone', true).size).toBe(132);
-    expect(speed('se').size).toBeLessThan(122);
+    expect(speed('phone').size).toBe(48);
+    expect(speed('phone', true).size).toBe(52);
+    expect(speed('se').size).toBeLessThan(48);
     expect(speed('xs').size).toBeLessThan(speed('se').size + 1);
     expect(speed('xs').cap).toBe(CAP.fixed);
     for (const id of ['eta-value', 'remaining-value']) {

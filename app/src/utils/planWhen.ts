@@ -5,14 +5,25 @@
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** Roll-out time range, minutes after midnight (the demo's 5:00–10:00 AM, 15-minute steps). */
-export const MIN_TIME_MIN = 300;
-export const MAX_TIME_MIN = 600;
+/** Roll-out time range, minutes after midnight (the full day in 15-minute steps, so a ride can start at any hour). */
+export const MIN_TIME_MIN = 0;
+export const MAX_TIME_MIN = 23 * 60 + 45; // 1425: the last 15-minute slot, 11:45 PM
 export const DEFAULT_TIME_MIN = 390;
 export const TIME_STEP_MIN = 15;
 
 export function clampTime(min: number): number {
   return Math.max(MIN_TIME_MIN, Math.min(MAX_TIME_MIN, min));
+}
+
+/**
+ * Next roll-out slot at or after `now`, for starting a ride today: the current
+ * time rounded up to the next 15-minute step (clamped to the last slot of the
+ * day). Near-exact boundary hits still count as past (`startMs <= Date.now()`),
+ * so the stepper's + button stays available to move one step later.
+ */
+export function nextSlotMin(now: Date): number {
+  const mins = now.getHours() * 60 + now.getMinutes() + (now.getSeconds() > 0 || now.getMilliseconds() > 0 ? 1 : 0);
+  return Math.min(MAX_TIME_MIN, Math.ceil(mins / TIME_STEP_MIN) * TIME_STEP_MIN);
 }
 
 /** 390 → { hh: 6, mm: '30', ampm: 'AM' }; 12 o'clock is 12 PM, 0 is 12 AM. */

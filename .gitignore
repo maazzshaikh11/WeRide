@@ -81,3 +81,10 @@ ui-debug.log
 .expo/
 # Firebase project selector - machine-local, never commit
 .firebaserc
+
+# Build / cache / editor junk
+app/android/.gradle/
+app/ios/Pods/
+*.swo
+*.sww
+.opencode/

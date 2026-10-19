@@ -1,0 +1,77 @@
+/**
+ * TurnGuide — the live turn-by-turn banner ("Turn right onto Ghodbunder Road · in 250 m").
+ *
+ * Sits below the header plate. Backed entirely by REAL Mapbox maneuvers (the
+ * route's `turn_steps`); when the route has none (degraded straight-line) or the
+ * rider is past every maneuver, it renders nothing — never a made-up prompt.
+ */
+import React from 'react';
+import { Text, View } from 'react-native';
+import { useRouteStore } from '@routing/client/routeStore';
+import { useStyles, useTheme } from '../../../theme/ThemeProvider';
+import { Icon, IconName } from '../../../ui';
+import { formatTurnDistance, nextTurn } from '../../../utils/routeProgress';
+import type { TurnStep } from '../../../models/routeResponse';
+import { CAP } from '../../../theme/textPolicy';
+
+/** The arrow glyph for a maneuver (modifier wins; roundabouts/arrivals have their own marks). */
+export function turnIcon(step: TurnStep): IconName {
+  const t = step.maneuverType;
+  const m = step.modifier ?? '';
+  if (t === 'arrive') return 'pin';
+  if (t === 'roundabout' || t === 'rotary' || t === 'exit roundabout' || t === 'roundabout turn' || m.includes('roundabout')) return 'aroundb';
+  if (t === 'uturn' || m.includes('u-turn') || m.includes('reverse')) return 'auturn';
+  if (m.includes('left')) return 'aleft';
+  if (m.includes('right')) return 'aright';
+  return 'aup'; // straight / continue / merge / fork / ramps, and depart (which nextTurn skips)
+}
+
+export default function TurnGuide() {
+  const route = useRouteStore((s) => s.route);
+  const pos = useRouteStore((s) => s.lastValidLocation);
+  const { road } = useTheme();
+  const styles = useStyles(({ colors: c, type: t }) => ({
+    wrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      alignSelf: 'center',
+      backgroundColor: c.card,
+      borderWidth: 2,
+      borderColor: c.line2,
+      borderRadius: 18,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+      maxWidth: '100%',
+    },
+    disk: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: c.bg,
+    },
+    text: { flexShrink: 1 },
+    instruction: { ...t.label, color: c.ink, textTransform: 'none', fontSize: 17, lineHeight: 22, letterSpacing: 0 },
+    chip: { ...t.smStrong, color: c.pri, marginTop: 2, fontSize: 13.5, lineHeight: 18 },
+  }));
+
+  const guide = nextTurn(route?.path_points, pos, route?.turn_steps);
+  if (!guide) return null;
+
+  return (
+    <View style={styles.wrap} pointerEvents="none" accessibilityLiveRegion="polite" testID="turn-guide">
+      <View style={styles.disk}>
+        <Icon name={turnIcon(guide.step)} size={26} color={road.pri} />
+      </View>
+      <View style={styles.text}>
+        <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={CAP.hud} style={styles.instruction}>
+          {guide.step.instruction || 'Next maneuver'}
+        </Text>
+        <Text style={styles.chip} maxFontSizeMultiplier={CAP.hud}>{formatTurnDistance(guide.distanceM)}</Text>
+      </View>
+    </View>
+  );
+}
+

@@ -1,7 +1,8 @@
 /**
  * SosSentOverlay — the red full-screen "SOS SENT" (demo startSOS / sosRows / endSOS; docs/DEMO_PARITY_SPEC.md §3 SOS).
  * Everything on it is the REAL result of triggerSosFlow: sent vs saved-offline, the position used, how many crew the ride
- * has, the rider's own emergency contacts (each opens the SMS composer, the app never sends SMS), whether tracking is on,
+ * has, the rider's own emergency contacts (texted automatically from this phone on Android — the row shows what really
+ * happened; tapping a row that could not be sent opens the SMS composer), whether tracking is on,
  * and the responders as they tap "I'm going". Variants: auto (crash), drill (nothing is sent), offline (queued).
  */
 /* eslint-disable no-console -- failures here are logged for diagnostics; the rider is told through the UI */
@@ -104,6 +105,9 @@ function Body({ state }: { state: SentState }) {
   const { isShortHeight } = useResponsive();
   const sz = useScaleBy();
   const { toast, show: showToast } = useOverlayToast();
+  // Measured dock height (from OverlayFrame) so a toast floats just ABOVE the
+  // buttons instead of landing on the "SOS SENT" headline at the top.
+  const [dockH, setDockH] = useState(0);
   const drill = !!state.drill;
   const auto = !!state.auto;
   const sosId = state.sosId;
@@ -213,6 +217,20 @@ function Body({ state }: { state: SentState }) {
   };
   const call112 = () => useOverlayStore.getState().show({ kind: 'call112', back: state });
 
+  // What really happened to the automatic text (sosSms), per contact: in flight, sent, or the fallback reason.
+  const smsResults = useMemo(() => new Map((session?.sms ?? []).map((o) => [o.id, o.status])), [session]);
+  const contactRow = (c: { id: string; name: string; number: string }): { kind: RowKind; title: string; sub: string; extra: string; onPress?: () => void } => {
+    const fallback = { extra: c.number, onPress: () => openSms(c.number) };
+    if (drill) return { kind: 'action', title: `Text ${c.name}`, sub: 'Opens your messages — a drill texts nobody', ...fallback };
+    if (session && !session.sms) return { kind: 'pending', title: `Texting ${c.name}…`, sub: 'Sending automatically from this phone', extra: c.number };
+    const status = smsResults.get(c.id);
+    if (status === 'sent') return { kind: 'done', title: `Texted ${c.name}`, sub: 'Sent automatically from this phone', extra: c.number };
+    if (status === 'blocked') return { kind: 'action', title: `Text ${c.name}`, sub: 'SMS permission is off — tap to send it yourself', ...fallback };
+    if (status === 'unsupported') return { kind: 'action', title: `Text ${c.name}`, sub: 'This phone can’t text for you — tap to send it yourself', ...fallback };
+    if (status === 'failed') return { kind: 'action', title: `Text ${c.name}`, sub: 'Couldn’t send it automatically — tap to send it yourself', ...fallback };
+    return { kind: 'action', title: `Text ${c.name}`, sub: 'Opens your messages', ...fallback };
+  };
+
   if (ended) {
     return (
       <View style={[st.root, { backgroundColor: Plates.black.bg, justifyContent: 'center', padding: 30 }]} testID="sos-ended">
@@ -269,6 +287,7 @@ function Body({ state }: { state: SentState }) {
       <OverlayFrame
         bg={RED}
         paddingTop={drill ? 18 : top + 16}
+        onDockHeight={setDockH}
         dock={
           <>
             <PressableScale onPress={call112} accessibilityRole="button" accessibilityLabel="Call 112, emergency services" style={[st.call, { height: callH }]} testID="sos-call112">
@@ -298,7 +317,7 @@ function Body({ state }: { state: SentState }) {
         }
       >
         <Text style={[type.label, { color: FG, opacity: 0.85, letterSpacing: 2.75 }]} testID="sos-label">{helpLabel}</Text>
-        <Text style={[type.display, { color: FG, fontSize: sz(58), lineHeight: sz(58), letterSpacing: -sz(58) * 0.035, marginTop: 8 }]} accessibilityRole="header" testID="sos-big" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={CAP.fixed}>{big}</Text>
+        <Text style={[type.display, { color: FG, fontSize: sz(58), lineHeight: sz(64), letterSpacing: -sz(58) * 0.035, marginTop: 8 }]} accessibilityRole="header" testID="sos-big" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={CAP.fixed}>{big}</Text>
         <Text style={[type.num, { color: FG, fontSize: 14, lineHeight: 18, opacity: 0.9, marginTop: 8 }]} testID="sos-stamp" maxFontSizeMultiplier={CAP.hud}>{stamp}</Text>
 
         {queued ? (
@@ -310,26 +329,25 @@ function Body({ state }: { state: SentState }) {
         <View style={{ marginTop: 14, gap: 8 }}>
           <Row {...crewRow} testID="sos-row-crew" />
           {contacts.length === 0 ? (
-            <Row kind="none" title="Add an emergency contact in Me" sub="Then SOS can open a text to them for you" testID="sos-row-nocontact" />
+            <Row kind="none" title="Add an emergency contact in Me" sub="Then SOS can text them your live location for you" testID="sos-row-nocontact" />
           ) : (
-            contacts.map((c) => (
-              <Row
-                key={c.id}
-                kind="action"
-                title={`Text ${c.name}`}
-                extra={c.number}
-                sub="Opens your messages — we can’t send SMS for you"
-                onPress={() => openSms(c.number)}
-                accessibilityLabel={`Text ${c.name} at ${c.number}. Opens your messages`}
-                testID={`sos-text-${c.id}`}
-              />
-            ))
+            contacts.map((c) => {
+              const row = contactRow(c);
+              return (
+                <Row
+                  key={c.id}
+                  {...row}
+                  accessibilityLabel={`${row.title} at ${row.extra}. ${row.sub}`}
+                  testID={`sos-text-${c.id}`}
+                />
+              );
+            })
           )}
           <Row {...trackingRow} title="Live location on" testID="sos-row-live" />
           <Row {...responderRow} testID="sos-row-responder" />
         </View>
       </OverlayFrame>
-      <OverlayToast toast={toast} />
+      <OverlayToast toast={toast} bottom={Math.max(dockH, 210) + 12} />
     </View>
   );
 }

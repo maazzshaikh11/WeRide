@@ -8,6 +8,7 @@ import { Text, TextInput, View } from 'react-native';
 import { Button, Sheet, TextField } from '../ui';
 import { useTheme } from '../theme/ThemeProvider';
 import { normalizeNumber } from '../services/userService';
+import { requestSmsPermission } from '../services/sosSms';
 import { usePrefsStore } from '../store/prefsStore';
 import type { EmergencyContact } from '../models/domain';
 
@@ -78,6 +79,7 @@ export default function AddContactSheet({ visible, onClose, onAdded }: AddContac
         return;
       }
       if (saved !== 'queued') onAdded?.(saved);
+      void requestSmsPermission(); // asked now (Android) so an SOS never starts with a system dialog over the red screen
       onClose();
     } catch {
       if (alive.current) setFormError(SAVE_ERROR);

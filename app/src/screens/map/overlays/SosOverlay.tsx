@@ -75,6 +75,10 @@ export function SosOverlayMapLayer({ groupId, userId, onSosEventsChange }: MapLa
     sosMarkerText: { ...type.button, fontSize: 17, lineHeight: 20, color: '#FFFFFF', marginTop: -1 },
   }));
   const [sosEvents, setSosEvents] = useState<ActiveSos[]>([]);
+  // Mirror for callbacks that need the latest list outside the render phase —
+  // notifying the parent from inside a state updater fired the
+  // "Cannot update a component while rendering" warning (React 18).
+  const sosRef = useRef<ActiveSos[]>([]);
   const unsubRef = useRef<(() => void) | null>(null);
 
   // Create pulsing animation for active SOS
@@ -121,47 +125,49 @@ export function SosOverlayMapLayer({ groupId, userId, onSosEventsChange }: MapLa
     if (!groupId) return;
 
     unsubRef.current = subscribeToSosEvents(groupId, (events: SOSElement[]) => {
-      setSosEvents((prev) => {
-        // The service deliberately emits active OR-Set members only; resolved
-        // records are tombstones and must never be rendered as active SOS.
-        const activeEvents = events;
-        const resolvedEvents: SOSElement[] = [];
+      const prev = sosRef.current;
+      // The service deliberately emits active OR-Set members only; resolved
+      // records are tombstones and must never be rendered as active SOS.
+      const activeEvents = events;
+      const resolvedEvents: SOSElement[] = [];
 
-        const newActive: ActiveSos[] = activeEvents.map((e) => {
-          const existing = prev.find((p) => p.sos_id === e.sos_id);
-          const isSender = e.rider_id === userId;
-          if (existing && existing.pulseAnim) {
-            return { ...e, resolved: false, resolved_at_hlc: null, isSender, pulseAnim: existing.pulseAnim };
-          }
-          return { ...e, resolved: false, resolved_at_hlc: null, isSender, pulseAnim: createPulseAnim() };
-        });
-
-        const newResolved: ActiveSos[] = resolvedEvents.map((e) => {
-          const existing = prev.find((p) => p.sos_id === e.sos_id);
-          const isSender = e.rider_id === userId;
-          // Stop pulse animation for resolved
-          if (existing?.pulseAnim) {
-            existing.pulseAnim.stopAnimation();
-          }
-          // Auto-hide resolved after 5 minutes
-          const timer = setTimeout(() => {
-            setSosEvents((p) => p.filter((s) => s.sos_id !== e.sos_id));
-          }, 5 * 60 * 1000);
-          return {
-            ...e,
-            isSender,
-            resolved: true,
-            resolved_at_hlc: null,
-            pulseAnim: undefined,
-            resolvedTimer: timer,
-          };
-        });
-
-        const merged = [...newActive, ...newResolved];
-        // Report to parent so InfoCards can render
-        onSosEventsChange?.(merged);
-        return merged;
+      const newActive: ActiveSos[] = activeEvents.map((e) => {
+        const existing = prev.find((p) => p.sos_id === e.sos_id);
+        const isSender = e.rider_id === userId;
+        if (existing && existing.pulseAnim) {
+          return { ...e, resolved: false, resolved_at_hlc: null, isSender, pulseAnim: existing.pulseAnim };
+        }
+        return { ...e, resolved: false, resolved_at_hlc: null, isSender, pulseAnim: createPulseAnim() };
       });
+
+      const newResolved: ActiveSos[] = resolvedEvents.map((e) => {
+        const existing = prev.find((p) => p.sos_id === e.sos_id);
+        const isSender = e.rider_id === userId;
+        // Stop pulse animation for resolved
+        if (existing?.pulseAnim) {
+          existing.pulseAnim.stopAnimation();
+        }
+        // Auto-hide resolved after 5 minutes
+        const timer = setTimeout(() => {
+          sosRef.current = sosRef.current.filter((s) => s.sos_id !== e.sos_id);
+          setSosEvents((p) => p.filter((s) => s.sos_id !== e.sos_id));
+        }, 5 * 60 * 1000);
+        return {
+          ...e,
+          isSender,
+          resolved: true,
+          resolved_at_hlc: null,
+          pulseAnim: undefined,
+          resolvedTimer: timer,
+        };
+      });
+
+      const merged = [...newActive, ...newResolved];
+      // Event-handler context: notifying the parent here is safe; the parent's
+      // InfoCards need the same list this layer renders.
+      sosRef.current = merged;
+      setSosEvents(merged);
+      onSosEventsChange?.(merged);
     });
 
     return () => {

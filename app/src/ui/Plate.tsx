@@ -42,24 +42,31 @@ export default function Plate({ tone, title, subtitle, subtitleLines, icon, righ
     plate: { borderRadius: 18, paddingVertical: 14, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: 14 },
     rim: { position: 'absolute', top: 4, left: 4, right: 4, bottom: 4, borderRadius: 14, borderWidth: 2, opacity: 0.92 },
     text: { flex: 1, minWidth: 0 },
-    plateCompact: { borderRadius: 16, paddingVertical: 11, paddingHorizontal: 16, minHeight: 44 },
+    // Compact plates (toasts) size intrinsically: `flex: 1` sets flexBasis 0%,
+    // which Yoga excludes from the intrinsic-width measurement — on device the
+    // text column collapsed to zero width (the "empty toast pill" bug). An
+    // 'auto' basis puts the text back into intrinsic sizing; minWidth: 0 +
+    // flexShrink still let the parent constrain it.
+    textCompact: { flexBasis: 'auto' },
+    // DIAG canary: explicit width proves whether width-allocation or something else hides the text.
+    textDiag: { width: 170 },
+    plateCompact: { borderRadius: 16, paddingVertical: 13, paddingHorizontal: 16, minHeight: 56 },
     rimCompact: { borderRadius: 12 },
   }));
   const p = Plates[tone];
   const body = (
     <>
       {icon ? <Icon name={icon} size={compact ? 28 : isCompactWidth ? 32 : 40} color={p.fg} /> : null}
-      <View style={s.text}>
+      <View style={[s.text, compact && [s.textCompact, s.textDiag]]}>
         <Text
           style={[
             type.plateTitle,
             { color: p.fg },
             compact ? { fontFamily: type.h2.fontFamily, fontSize: 15.5, lineHeight: 19, letterSpacing: -0.08 } : null,
-            titleSize ? { fontSize: isCompactWidth && !compact ? Math.min(titleSize, 24) : titleSize, lineHeight: isCompactWidth && !compact ? Math.min(titleSize, 24) : titleSize } : isCompactWidth && !compact ? { fontSize: 22, lineHeight: 22 } : null,
+            titleSize ? { fontSize: isCompactWidth && !compact ? Math.min(titleSize, 24) : titleSize, lineHeight: Math.round((isCompactWidth && !compact ? Math.min(titleSize, 24) : titleSize) * 1.2) } : isCompactWidth && !compact ? { fontSize: 22, lineHeight: 26 } : null,
           ]}
           numberOfLines={titleLines ?? (compact ? 2 : 1)}
           adjustsFontSizeToFit={!compact}
-          minimumFontScale={0.7}
           maxFontSizeMultiplier={CAP.fixed}
         >
           {compact ? title : title.toUpperCase()}

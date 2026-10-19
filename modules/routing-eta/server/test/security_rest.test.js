@@ -83,7 +83,16 @@ describe('REST security', () => {
       const r = await post('/route', routeBody(), asUser('bob'));
       assert.equal(r.status, 200);
       assert.ok((await r.json()).route_id);
-      assert.equal((await post('/fl/submit', { round_id: 1 }, asUser('bob'))).status, 200);
+      // Contract-valid fl_model_update (contracts/fl_model_update.json); client_id is
+      // overwritten server-side with the verified uid, not taken from the body.
+      const validFl = {
+        client_id: 'forged-client-id',
+        round_id: 1,
+        masked_weights_delta: Buffer.from(new Float32Array([0.1, 0.2]).buffer).toString('base64'),
+        local_loss: 0.5,
+        sample_count: 2,
+      };
+      assert.equal((await post('/fl/submit', validFl, asUser('bob'))).status, 200);
       assert.equal((await fetch(`${base}/fl/global`, { headers: asUser('bob') })).status, 200);
     });
 

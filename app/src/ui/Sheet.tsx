@@ -3,13 +3,20 @@
  * gutters, over a scrim. Slides up on the native driver; tapping the scrim or
  * the grab handle closes it. Rendered in place (absolute) so it sits inside the
  * screen that owns it. Stays mounted during the close animation.
+ *
+ * `halfHeight` (RouteSheet): opens at HALF the screen height — never full — and
+ * the grab handle becomes a drag affordance: drag up to expand (88%), drag down
+ * to collapse back to half, drag down further (or flick) to close. A chevron on
+ * the handle shows the drag direction. Other sheets keep the plain behaviour.
  */
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { GARAGE_COLUMN, useResponsive } from '../theme/responsive';
 import { useStyles } from '../theme/ThemeProvider';
 import { Motion, useReducedMotion } from './motion';
+import Icon from './Icon';
+import { useSheetStore } from '../store/sheetStore';
 
 export interface SheetProps {
   visible: boolean;
@@ -17,11 +24,13 @@ export interface SheetProps {
   children: React.ReactNode;
   testID?: string;
   accessibilityLabel?: string;
+  /** Open at half the screen height with drag up/down on the grab handle. */
+  halfHeight?: boolean;
 }
 
 const CLOSE_MS = 180;
 
-export default function Sheet({ visible, onClose, children, testID, accessibilityLabel }: SheetProps) {
+export default function Sheet({ visible, onClose, children, testID, accessibilityLabel, halfHeight = false }: SheetProps) {
   // Context (not the hook): works without a SafeAreaProvider, e.g. in isolated tests.
   const insets = useContext(SafeAreaInsetsContext);
   const { height } = useWindowDimensions();
@@ -30,6 +39,48 @@ export default function Sheet({ visible, onClose, children, testID, accessibilit
   const t = useRef(new Animated.Value(visible ? 1 : 0)).current;
   const [mounted, setMounted] = useState(visible);
   const alive = useRef(true);
+  // Half-height mode: 0 = half of the screen, 1 = full (88%). `dragY` follows the
+  // finger while dragging; both are plain JS-driven values so they can compose
+  // with the slide animation on a single card node.
+  const [expanded, setExpanded] = useState(false);
+  const expandedRef = useRef(false);
+  const grow = useRef(new Animated.Value(0)).current;
+  const dragY = useRef(new Animated.Value(0)).current;
+  const dragEnabled = useRef(false);
+  dragEnabled.current = halfHeight && visible;
+  const fullH = Math.round(height * 0.88);
+  const halfH = Math.round(height * 0.5);
+  const dragRef = useRef({ halfHeight, onClose, halfH });
+  dragRef.current = { halfHeight, onClose, halfH };
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_e, g) =>
+        dragRef.current.halfHeight && Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderMove: (_e, g) => dragY.setValue(g.dy),
+      onPanResponderTerminate: () => dragY.setValue(0),
+      onPanResponderRelease: (_e, g) => {
+        if (!dragEnabled.current) return;
+        const { onClose: close, halfH: dragHalf, halfHeight: enabled } = dragRef.current;
+        dragY.setValue(0);
+        if (!enabled) return;
+        const dy = g.dy;
+        const vy = g.vy;
+        const wasExpanded = expandedRef.current;
+        if (!wasExpanded && (dy < -(dragHalf * 0.18) || vy < -0.7)) {
+          expandedRef.current = true;
+          setExpanded(true);
+          Animated.spring(grow, { toValue: 1, ...Motion.spring, useNativeDriver: false }).start();
+        } else if (wasExpanded && (dy > dragHalf * 0.18 || vy > 0.7)) {
+          expandedRef.current = false;
+          setExpanded(false);
+          Animated.spring(grow, { toValue: 0, ...Motion.spring, useNativeDriver: false }).start();
+        } else if (dy > dragHalf * 0.35 || vy > 1.1) {
+          close();
+        }
+      },
+    }),
+  ).current;
   const s = useStyles(({ colors }) => ({
     root: { ...StyleSheet.absoluteFillObject, zIndex: 120 },
     scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.scrim },
@@ -51,23 +102,50 @@ export default function Sheet({ visible, onClose, children, testID, accessibilit
     };
   }, []);
 
+  // Tell the floating Garage tab bar to get out of the way while this sheet
+  // (or another one) is on screen — it draws over the sheet otherwise.
+  const mark = useSheetStore((st) => st.mark);
   useEffect(() => {
+    if (!mounted) return;
+    mark(1);
+    return () => mark(-1);
+  }, [mounted, mark]);
+
+  useEffect(() => {
+    // Native driver only when the plain slide runs; half-height mode composes
+    // this value with JS-driven height/drag nodes on the same card, so JS it is.
+    const driver = !halfHeight;
     if (visible) {
       setMounted(true);
+      if (halfHeight) {
+        expandedRef.current = false;
+        setExpanded(false);
+        grow.setValue(0);
+        dragY.setValue(0);
+      }
       const a = reduced
-        ? Animated.timing(t, { toValue: 1, duration: 100, useNativeDriver: true })
-        : Animated.spring(t, { toValue: 1, ...Motion.spring, useNativeDriver: true });
+        ? Animated.timing(t, { toValue: 1, duration: 100, useNativeDriver: driver })
+        : Animated.spring(t, { toValue: 1, ...Motion.spring, useNativeDriver: driver });
       a.start();
       return () => a.stop();
     }
-    const out = Animated.timing(t, { toValue: 0, duration: CLOSE_MS, useNativeDriver: true });
+    const out = Animated.timing(t, { toValue: 0, duration: CLOSE_MS, useNativeDriver: driver });
     out.start(({ finished }) => {
       if (finished && alive.current) setMounted(false);
     });
     return () => out.stop();
-  }, [visible, reduced, t]);
+  }, [visible, reduced, t, halfHeight, grow, dragY]);
 
   if (!visible && !mounted) return null;
+
+  const slideY = t.interpolate({ inputRange: [0, 1], outputRange: [height, 0] });
+  const growY = grow.interpolate({ inputRange: [0, 1], outputRange: [Math.max(0, fullH - halfH), 0] });
+  const cardY: Animated.AnimatedInterpolation<number> = halfHeight
+    ? Animated.add(Animated.add(slideY, growY), dragY)
+    : slideY;
+  const cardHeight: Animated.AnimatedInterpolation<number> | undefined = halfHeight
+    ? grow.interpolate({ inputRange: [0, 1], outputRange: [halfH, fullH] })
+    : undefined;
 
   return (
     // iOS lifts the sheet above the keyboard (padding); Android resizes the window itself (windowSoftInputMode=adjustResize)
@@ -81,13 +159,28 @@ export default function Sheet({ visible, onClose, children, testID, accessibilit
         style={[
           s.sheet,
           isTablet && s.card,
-          { paddingHorizontal: gutter, paddingBottom: isTablet ? 26 : Math.max(insets?.bottom ?? 0, 12) + 26, transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }] },
+          halfHeight && { height: cardHeight, maxHeight: undefined },
+          { paddingHorizontal: gutter, paddingBottom: isTablet ? 26 : Math.max(insets?.bottom ?? 0, 12) + 26, transform: [{ translateY: cardY }] },
         ]}
       >
-        <Pressable style={s.grabHit} hitSlop={{ top: 8, bottom: 8 }} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close sheet">
-          <View style={s.grab} />
-        </Pressable>
-        <ScrollView bounces={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+        <View {...(halfHeight ? pan.panHandlers : null)} testID="sheet-drag" style={s.grabHit}>
+          <Pressable
+            style={s.grabHit}
+            hitSlop={{ top: 8, bottom: 8 }}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close sheet"
+            accessibilityHint={halfHeight ? 'Drag up to expand the sheet, drag down to collapse and then close' : undefined}
+          >
+            <View style={s.grab} />
+          </Pressable>
+          {halfHeight ? (
+            <View pointerEvents="none" style={{ position: 'absolute', right: gutter, top: 5 }}>
+              <Icon testID="sheet-chevron" name={expanded ? 'down' : 'up'} size={19} />
+            </View>
+          ) : null}
+        </View>
+        <ScrollView style={halfHeight ? { flex: 1 } : undefined} bounces={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>
       </Animated.View>
     </KeyboardAvoidingView>
   );

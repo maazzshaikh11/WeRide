@@ -87,6 +87,29 @@ describe('ControlKey push-to-talk / glove, SpeedCluster units', () => {
     expect(txt('speed-value')).toBe('60');
     expect(txt('speed-unit')).toBe('MPH');
   });
+  it('SpeedCluster marks a straight-line fallback as an estimate, road routes stay bare', () => {
+    const texts = (t: ReactTestRenderer): string[] =>
+      t.root
+        .findAll((n) => typeof n.type === 'string' && typeof n.props.testID === 'string')
+        .flatMap((n) => {
+          const out: string[] = [n.props.testID as string];
+          const walk = (c: unknown): void => {
+            if (typeof c === 'string') out.push(c);
+            else if (Array.isArray(c)) c.forEach(walk);
+            else if (c != null && typeof c === 'object' && 'props' in c) walk((c as { props: { children?: unknown } }).props.children);
+          };
+          walk(n.props.children);
+          return out;
+        });
+    const est = texts(render(<SpeedCluster speedKmh={0} etaClock="6:30 PM" remainingKm={322.9} toLabel="Kasarvadavali" estimated />));
+    expect(est).toContain('remaining-estimate');
+    expect(est.join(' ')).toContain('STRAIGHT-LINE ESTIMATE');
+    expect(est.join('')).toContain('~323');
+    const road = texts(render(<SpeedCluster speedKmh={0} etaClock="6:30 PM" remainingKm={12.4} toLabel="Kasarvadavali" />));
+    expect(road).not.toContain('remaining-estimate');
+    expect(road.join('')).toContain('12 km');
+    expect(road.join('')).not.toContain('~');
+  });
 });
 
 describe('SignalSheet (motion)', () => {
@@ -214,11 +237,14 @@ describe('NetworkBanner', () => {
 });
 
 describe('clockAfter (ETA clock)', () => {
-  it('has no leading zero on the hour, like the demo (8:01), and keeps two-digit minutes', () => {
+  it('is a 12-hour clock: no leading zero, two-digit minutes, AM/PM', () => {
     const now = new Date(2026, 9, 4, 5, 0);
-    expect(clockAfter(166, now)).toBe('7:46');
-    expect(clockAfter(61, new Date(2026, 9, 4, 7, 0))).toBe('8:01');
-    expect(clockAfter(0, new Date(2026, 9, 4, 0, 5))).toBe('0:05');
-    expect(clockAfter(0, new Date(2026, 9, 4, 17, 30))).toBe('17:30');
+    expect(clockAfter(166, now)).toBe('7:46 AM');
+    expect(clockAfter(61, new Date(2026, 9, 4, 7, 0))).toBe('8:01 AM');
+    expect(clockAfter(0, new Date(2026, 9, 4, 0, 5))).toBe('12:05 AM');
+    expect(clockAfter(0, new Date(2026, 9, 4, 17, 30))).toBe('5:30 PM');
+    expect(clockAfter(0, new Date(2026, 9, 4, 11, 59))).toBe('11:59 AM');
+    expect(clockAfter(1, new Date(2026, 9, 4, 11, 59))).toBe('12:00 PM');
+    expect(clockAfter(0, new Date(2026, 9, 4, 12, 0))).toBe('12:00 PM');
   });
 });

@@ -21,6 +21,9 @@ jest.mock('@react-native-firebase/firestore', () => ({
   }),
 }));
 
+const mockSendSms = jest.fn();
+jest.mock('../src/services/sosSms', () => ({ sendSosSms: (...a: unknown[]) => mockSendSms(...a) }));
+
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore no type declarations for this package in the app context
 import Geolocation from 'react-native-geolocation-service';
@@ -30,6 +33,8 @@ import {
 } from '../src/services/sosFlowService';
 import { useAppStore } from '../src/store/appStore';
 import { useOverlayStore } from '../src/store/overlayStore';
+import { usePrefsStore } from '../src/store/prefsStore';
+import { useProfileStore } from '../src/store/profileStore';
 import { useSessionStore } from '../src/store/sessionStore';
 import { useToastStore } from '../src/store/toastStore';
 
@@ -48,6 +53,9 @@ beforeEach(() => {
   useOverlayStore.setState({ current: null });
   useToastStore.setState({ toasts: [] });
   useSosSessionStore.setState({ session: null });
+  usePrefsStore.setState({ contacts: [] });
+  useProfileStore.setState({ me: { name: 'Arjun' } } as never);
+  mockSendSms.mockResolvedValue([]);
   mockTrigger.mockResolvedValue({ sosId: 'sos-1', queued: false });
   (Geolocation.getCurrentPosition as jest.Mock).mockImplementation((_ok: unknown, err: (e: unknown) => void) => err({ code: 2 }));
 });
@@ -106,8 +114,10 @@ describe('sendSos', () => {
   });
   it('drill sends nothing', async () => {
     useRouteStore.setState({ lastValidLocation: fix() as never });
+    usePrefsStore.setState({ contacts: [{ id: 'c1', name: 'Mom', number: '+919800000000' }] as never });
     expect(await sendSos({ groupId: 'g1', drill: true })).toBeNull();
     expect(mockTrigger).not.toHaveBeenCalled();
+    expect(mockSendSms).not.toHaveBeenCalled();
     expect(useSosSessionStore.getState().session).toMatchObject({ drill: true, fix: { lat: 18.9718 } });
     expect(useSosSessionStore.getState().session?.sosId).toBeUndefined();
   });
@@ -121,6 +131,28 @@ describe('sendSos', () => {
     mockTrigger.mockClear();
     expect(await sendSos({ groupId: 'g1' })).toBeNull();
     expect(mockTrigger).not.toHaveBeenCalled();
+  });
+
+  it('texts the rider\'s own emergency contacts from this phone; the session carries the real per-contact result', async () => {
+    useRouteStore.setState({ lastValidLocation: fix() as never });
+    usePrefsStore.setState({ contacts: [{ id: 'c1', name: 'Mom', number: '+919800000000' }] as never });
+    mockSendSms.mockResolvedValue([{ id: 'c1', status: 'sent' }]);
+    await sendSos({ groupId: 'g1' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mockSendSms).toHaveBeenCalledWith(
+      [{ id: 'c1', name: 'Mom', number: '+919800000000' }],
+      'Arjun',
+      { lat: 18.9718, lng: 73.3902, accuracy_m: 4 },
+    );
+    expect(useSosSessionStore.getState().session?.sms).toEqual([{ id: 'c1', status: 'sent' }]);
+  });
+
+  it('no emergency contacts: nothing is texted (session stays sms: null)', async () => {
+    useRouteStore.setState({ lastValidLocation: fix() as never });
+    await sendSos({ groupId: 'g1' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mockSendSms).not.toHaveBeenCalled();
+    expect(useSosSessionStore.getState().session?.sms).toBeNull();
   });
 });
 

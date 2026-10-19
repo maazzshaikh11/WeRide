@@ -23,7 +23,7 @@ export type { PillTone, SegmentedProps } from './Controls';
 
 export { default as Sheet } from './Sheet';
 export type { SheetProps } from './Sheet';
-export { TopBar, Stepper, Screen, KV, Ring, Bars, Rail } from './Layout';
+export { TopBar, Stepper, Screen, KV, Ring, Bars, Rail, TAB_BAR_HEIGHT } from './Layout';
 export type { RailTone } from './Layout';
 export { CodeBoxes, Keypad, LetterKeypad } from './Input';
 export { Ticket } from './Ticket';

@@ -38,7 +38,26 @@ export function setupVoxSignaling(namespace, ctx) {
   }
   namespace.use(socketAuthMiddleware(ctx));
 
+  // Presence roster: socketId -> verified uid, so mesh peers carry the app-level
+  // riderId without trusting any client-supplied id. Entries are added on connect
+  // and dropped on disconnect.
+  const roster = new Map();
   namespace.on('connection', (socket) => {
+    if (!roster.has(socket.id)) roster.set(socket.id, socket.data.uid);
+
+    // Dev observability: log every inbound signalling event except ICE (too chatty).
+    socket.onAny((event, ...args) => {
+      if (event === 'ice') return;
+      const first = args[0];
+      const shown = typeof first === 'object' && first !== null ? JSON.stringify(first).slice(0, 90) : String(first);
+      console.log('[vox] event uid=%s %s %s', socket.data.uid, event, shown);
+    });
+
+    const broadcastPeerEvent = (room, event) => {
+      if (!namespace.adapter.rooms.get(room)) return;
+      namespace.to(room).emit(event, { riderId: roster.get(socket.id), socketId: socket.id });
+    };
+
     const enqueue = onSocketConnected(ctx, socket);
 
     socket.on('join', (groupIdArg, cb) => {
@@ -55,13 +74,35 @@ export function setupVoxSignaling(namespace, ctx) {
           return ack(cb, { ok: false, error: 'forbidden' });
         }
         if (socket.data.groupId && socket.data.groupId !== groupId) {
+          broadcastPeerEvent(VOX_ROOM(socket.data.groupId), 'peer-left');
           socket.leave(VOX_ROOM(socket.data.groupId));
         }
-        socket.join(VOX_ROOM(groupId));
+        const room = VOX_ROOM(groupId);
+        // Roster payload for the joiner: who is already in the room (uid + socketId).
+        // Values come from the verified handshake uid only.
+        const peers = [];
+        for (const sid of namespace.adapter.rooms.get(room) ?? []) {
+          if (sid !== socket.id) peers.push({ riderId: roster.get(sid), socketId: sid });
+        }
+        socket.join(room);
         socket.data.groupId = groupId;
+        // Tell the joiner who is already in the room, and the room that a member
+        // joined (own socket excluded). riderId is always the verified uid.
+        console.log('[vox] join ok uid=%s room=%s peers=%d', socket.data.uid, groupId, peers.length);
+        socket.emit('peers', peers);
+        socket.to(room).emit('peer-joined', { riderId: socket.data.uid, socketId: socket.id });
         ack(cb, { ok: true });
       });
     });
+
+    socket.on('disconnecting', () => {
+      const groupId = socket.data.groupId;
+      if (!groupId) return;
+      socket.to(VOX_ROOM(groupId)).emit('peer-left', { riderId: socket.data.uid, socketId: socket.id });
+      roster.delete(socket.id);
+    });
+    const removeRosterEntry = () => roster.delete(socket.id);
+    socket.on('disconnect', removeRosterEntry);
 
     // Relay SDP offer/answer / ICE candidate to a specific peer of the SAME group room.
     const relay = (event, field) => (payload) => {
@@ -81,18 +122,24 @@ export function setupVoxSignaling(namespace, ctx) {
         socket.to(targetId).emit(event, { fromId: socket.id, uid: socket.data.uid, [field]: payload[field] });
       });
     };
-    socket.on('sdp', relay('sdp', 'sdp'));
+    socket.on('sdp', (payload) => {
+      if (payload && payload.sdp) console.log('[vox] sdp %s -> %s', payload.sdp.type, String(payload.targetId).slice(0, 6));
+      relay('sdp', 'sdp')(payload);
+    });
     socket.on('ice', relay('ice', 'candidate'));
+
+    // Dev diagnostics from the client's WebRTC lifecycle (one line each).
+    socket.on('vox_debug', (msg) => console.log('[vox][client] %s', String(msg).slice(0, 180)));
 
     // Broadcast voice_active to the group
     socket.on('voice_active', (active) => {
-      if (!allow(ctx, socket, 'vox')) return;
-      if (typeof active !== 'boolean') {
+      if (!allow(ctx, socket, 'vox')) return;      if (typeof active !== 'boolean') {
         ctx.stats.invalid_payload += 1;
         return;
       }
       const groupId = socket.data.groupId;
       if (groupId) {
+        console.log('[vox] voice_active uid=%s active=%s', socket.data.uid, active);
         socket.to(VOX_ROOM(groupId)).emit('voice_active', { riderId: socket.id, uid: socket.data.uid, active });
       }
     });

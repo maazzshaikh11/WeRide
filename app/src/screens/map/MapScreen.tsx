@@ -24,7 +24,7 @@
  *  - The screen stays mounted underneath Stop / Arrive (they are pushed on top), so tracking never restarts
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { View, Text, Linking, ScrollView } from 'react-native';
+import { View, Text, Linking, ScrollView, Platform, Animated } from 'react-native';
 import MapboxGL from '@rnmapbox/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -46,7 +46,8 @@ import ToastContainer from '../../components/ToastContainer';
 import NetworkBanner from '../../components/NetworkBanner';
 import SignalSheet from '../../components/SignalSheet';
 import HazardSheet from '../../components/HazardSheet';
-import RouteSheet from '../../components/RouteSheet';
+import RouteBottomSheet, { RouteBottomSheetHandle, ROUTE_SHEET_HANDLE_H } from '../../components/RouteBottomSheet';
+import RouteDetailsContent from '../../components/RouteDetailsContent';
 import SosFab from '../../components/SosFab';
 import { googleMapsDeepLink } from '@routing/client/deepLink';
 import { GroupService } from '@routing/group/groupService';
@@ -61,11 +62,13 @@ import { usePrefsStore } from '../../store/prefsStore';
 import { useStopsStore } from '../../store/stopsStore';
 import { Icon, PressableScale } from '../../ui';
 import { fitPadding, planFit } from '../../utils/mapFit';
+import { isStraightLineEstimate, routeProgress } from '../../utils/routeProgress';
 import { nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
 import { fitPointsFor, fitSignature } from './rideGeometry';
 import { useRouteFit } from './useRouteFit';
 import LiveAvatar from './live/LiveAvatar';
 import { ControlKey, SideButton, SpeedCluster, Vignettes, clockAfter, useLiveLayout } from './live/LiveChrome';
+import TurnGuide from './live/TurnGuide';
 import { CONTROL_GAP, HEADER_BAR_H, HEADER_PAD } from './live/liveLayout';
 import { hazardName } from './live/liveRide';
 import { formatGap, freshRiders, groupSpreadM, liveStatus, nearestRider, staleRider } from './live/liveGeometry';
@@ -80,6 +83,8 @@ import { setTalking, startVoice, stopVoice, useVoiceChannel } from '../../hooks/
 // Phase 6 — tracking service wiring (Person A, unchanged)
 import { Ekf } from '@tracking/ekf';
 import { SensorStream } from '@tracking/sensorStream';
+import { accelUnitScale } from '@tracking/accelUnits';
+import { loadEkfState } from '@tracking/ekfStore';
 import { OwnLocationPublisher, isUsableOwnFix } from '../../services/ownLocationPublisher';
 import { TrackingService } from '@tracking/trackingService';
 import { loadHlc } from '@tracking/hlcStore';
@@ -95,6 +100,14 @@ const FOLLOW_ZOOM = 16;
 const GROUP_VIEW_MS = 7000;                           // GROUP button: fit everyone for 7 s, then follow again
 const PRESENCE_MS = 15000;                            // own presence (riding) is refreshed this often while live
 const GAP_EVENT_M = 500;                              // the recorded "gap" event starts past this spread
+// Status keys that are real events/warnings: their plate stays until it expires.
+// Everything else (Riding solo, Finding you, …) is a brief resting heads-up.
+const EVENT_STATUS_KEYS = new Set(['sos', 'no-signal', 'hazard', 'signal', 'stop-ahead', 'rider-no-signal', 'gap']);
+// Publish the EKF-filtered verified location (GPS+IMU fusion, NIS anti-spoof).
+// Set to true only to bypass fusion for debugging — it publishes the raw
+// hardware fix and skips prediction; anti-spoof metadata still comes from the
+// EKF update that runs on each fix.
+const USE_RAW_GPS = false;
 
 /** Minimal slice of the tab navigator's `navigation` prop that MapScreen uses. */
 export interface MapScreenNavigation {
@@ -143,16 +156,18 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     titleBox: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: 12, height: 44, borderRadius: 14, backgroundColor: r.card, borderWidth: 1.5, borderColor: r.line },
     title: { ...t.h3, fontSize: 16, lineHeight: 20 },
     bannerWrap: { position: 'absolute', left: 0, right: 0, zIndex: 20 },
+    turnWrap: { position: 'absolute', left: 0, right: 0, zIndex: 18, alignItems: 'center' },
     sideColumn: { position: 'absolute', zIndex: 30 },
     bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 25 },
     controls: { position: 'absolute', flexDirection: 'row', gap: CONTROL_GAP, zIndex: 25 },
+    controlsRow: { flexDirection: 'row', gap: CONTROL_GAP },
     noGroup: { flex: 1, backgroundColor: r.bg, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 8 },
     noGroupTitle: { ...t.h2 },
     noGroupSub: { ...t.body, textAlign: 'center' },
   }));
   const [signalOpen, setSignalOpen] = useState(false);
   const [hazardOpen, setHazardOpen] = useState(false);
-  const [routeOpen, setRouteOpen] = useState(false);
+  const routeSheetRef = useRef<RouteBottomSheetHandle>(null);
   const [groupView, setGroupView] = useState(false);
   const groupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -192,8 +207,26 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       return;
     }
 
-    const ekf      = new Ekf({ lat: 0, lng: 0 });
-    const sensors  = new SensorStream();
+    // Resume the EKF from persisted state when it is valid and fresh; a missing,
+    // corrupt, out-of-range or stale state safely cold-starts instead of
+    // throwing or trusting an over-confident old covariance.
+    let ekf: Ekf;
+    let ekfInitialized = false;
+    try {
+      const restored = loadEkfState();
+      if (restored) {
+        ekf = Ekf.fromState(restored);
+        ekfInitialized = true;
+      } else {
+        ekf = new Ekf({ lat: 0, lng: 0 });
+      }
+    } catch {
+      ekf = new Ekf({ lat: 0, lng: 0 });
+    }
+    // react-native-sensors reports g on iOS and m/s² on Android (see
+    // @tracking/accelUnits). Pass the platform scale so the attitude filter
+    // always receives m/s².
+    const sensors  = new SensorStream({ accelScale: accelUnitScale(Platform.OS) });
     const socket   = getLocationSocket();
     const hlc      = loadHlc();
 
@@ -213,7 +246,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       },
     );
 
-    const service = new TrackingService({ ekf, sensors, publisher, hlc });
+    const service = new TrackingService({ ekf, sensors, publisher, hlc, rawGps: USE_RAW_GPS, ekfInitialized });
     serviceRef.current = service;
 
     // Prefer background tracking; fall back to foreground when the native
@@ -390,14 +423,20 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     setFollowPref(!following);
   }, [following, fitPoints.length, push]);
 
-  // FAB: open Google Maps deep link (Person C's deepLink util)
+  // FAB: open Google Maps deep link (Person C's deepLink util). Origin = where
+  // the rider is right now (falling back to the planned meeting point), and the
+  // destination = the ride's destination as set in the app (else the route end).
   const openGoogleMaps = useCallback(() => {
     const origin = lastValidLocation
       ? { lat: lastValidLocation.lat, lng: lastValidLocation.lng }
-      : null;
-    const dest = route?.path_points?.length
-      ? { lat: route.path_points[route.path_points.length - 1][0], lng: route.path_points[route.path_points.length - 1][1] }
-      : null;
+      : planStart
+        ? { lat: planStart.lat, lng: planStart.lng }
+        : null;
+    const dest = planDestination
+      ? { lat: planDestination.lat, lng: planDestination.lng }
+      : route?.path_points?.length
+        ? { lat: route.path_points[route.path_points.length - 1][0], lng: route.path_points[route.path_points.length - 1][1] }
+        : null;
     if (!dest) {
       push('No route destination yet', 'warn');
       return;
@@ -406,7 +445,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       ? googleMapsDeepLink(origin, dest)
       : `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}`;
     Linking.openURL(url).catch(() => push('Could not open Google Maps', 'warn'));
-  }, [lastValidLocation, route, push]);
+  }, [lastValidLocation, planStart, planDestination, route, push]);
 
   const handleResolveSos = useCallback(async (sosId: string) => {
     if (!groupId) return;
@@ -504,9 +543,25 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const sosRiderIds = useMemo(() => sosEvents.filter((e) => !e.resolved).map((e) => e.rider_id), [sosEvents]);
   const sosActive = sosEvents.some((e) => e.isSender && !e.resolved);
   const speedKmh = lastValidLocation && Number.isFinite(lastValidLocation.speed_mps) ? Math.max(0, lastValidLocation.speed_mps * 3.6) : null;
-  const etaClock = route && Number.isFinite(route.eta_minutes) ? clockAfter(route.eta_minutes) : null;
-  const remainingKm = route && Number.isFinite(route.distance_km) ? route.distance_km : null;
-  const toLabel = planDestination?.label?.split(',')[0] ?? null;
+  // Left-to-ride from the live position along the actual path — never the
+  // planned totals (those do not shrink and belong to a possibly stale route).
+  const progress = useMemo(
+    () =>
+      route && lastValidLocation
+        ? routeProgress(
+            route.path_points,
+            { lat: lastValidLocation.lat, lng: lastValidLocation.lng },
+            route.eta_minutes,
+          )
+        : null,
+    [route, lastValidLocation],
+  );
+  const etaClock = progress?.remainingMin != null ? clockAfter(progress.remainingMin) : null;
+  const remainingKm = progress?.remainingKm ?? null;
+  // Degraded straight-line fallback (exactly [origin, destination]): the HUD
+  // marks the number as an estimate instead of presenting road kilometres.
+  const routeEstimated = isStraightLineEstimate(route?.path_points);
+  const toLabel = (ride?.ride_plan?.destination ?? planDestination)?.label?.split(',')[0] ?? null;
   const ctlH = layout.controlH;
   const controlsBottom = layout.controlsBottom;
 
@@ -518,6 +573,25 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     gapWas.current = gapOpen;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the edge is what matters
   }, [gapOpen]);
+
+  // The status plate is a heads-up. Event / warning banners (SOS, hazard, signal,
+  // stop ahead, gap…) stay until they expire on their own; the quiet resting
+  // banner (RIDING SOLO / FINDING YOU) shows for ~2.5 s, then fades and frees
+  // the space so the turn guide moves up into it.
+  const plateShown = !voice.talking && !flow.confirm;
+  const [plateHidden, setPlateHidden] = useState(false);
+  const plateOpacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    setPlateHidden(false);
+    plateOpacity.setValue(1);
+    if (!plateShown || EVENT_STATUS_KEYS.has(status.key)) return undefined;
+    const timer = setTimeout(() => {
+      Animated.timing(plateOpacity, { toValue: 0, duration: 350, useNativeDriver: true }).start(({ finished }) => {
+        if (finished) setPlateHidden(true);
+      });
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [plateShown, status.key, plateOpacity]);
 
   // Tapping the plate: the useful next step for what it says.
   const onPlateTap = useCallback(() => {
@@ -567,7 +641,11 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       >
         <MapboxGL.Camera
           ref={cameraRef}
-          followUserLocation={following && !groupView}
+          // Gated on mapReady: engaging follow before the style has finished
+          // loading makes the native location component touch the
+          // `mapboxUserLocation` source while it is not in the style yet, which
+          // Mapbox reports as "Map load failed" (a dev LogBox error).
+          followUserLocation={mapReady && following && !groupView}
           followUserMode={MapboxGL.UserTrackingMode.FollowWithHeading}
           followZoomLevel={FOLLOW_ZOOM}
           onUserTrackingModeChange={(e) => {
@@ -579,8 +657,13 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             }
           }}
         />
-        {/* The system puck only until our own avatar (below) has a fix to sit on. */}
-        <MapboxGL.UserLocation showsUserHeadingIndicator visible={!lastValidLocation} />
+        {/* The system puck only until our own avatar (below) has a fix to sit on.
+            Mounting UserLocation before the style loads makes Mapbox report
+            "Source mapboxUserLocation is not in style" (a dev LogBox error), so
+            it waits for mapReady exactly like the camera follow below. */}
+        {mapReady && !lastValidLocation ? (
+          <MapboxGL.UserLocation showsUserHeadingIndicator visible />
+        ) : null}
         {/* Layer 1 — map overlays */}
         <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
         <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />
@@ -634,18 +717,20 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             <TalkPlate />
           ) : flow.confirm ? (
             <HazardConfirmButtons onAnswer={flow.answerConfirm} name={hazardName(flow.confirm.cluster.hazard_type)} />
-          ) : (
-            <Plate
-              key={status.key}
-              testID="status-plate"
-              tone={status.tone}
-              icon={status.icon}
-              title={status.title}
-              subtitle={status.subtitle}
-              titleSize={status.title.length > 17 ? 23 : 28}
-              style={{ minHeight: layout.plateH }}
-              onPress={onPlateTap}
-            />
+          ) : plateHidden ? null : (
+            <Animated.View style={{ opacity: plateOpacity }}>
+              <Plate
+                key={status.key}
+                testID="status-plate"
+                tone={status.tone}
+                icon={status.icon}
+                title={status.title}
+                subtitle={status.subtitle}
+                titleSize={status.title.length > 17 ? 23 : 28}
+                style={{ minHeight: layout.plateH }}
+                onPress={onPlateTap}
+              />
+            </Animated.View>
           )}
         </View>
       </View>
@@ -662,7 +747,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       )}
 
       {/* Toasts: below the plate (and below the banner when it is up) */}
-      <ToastContainer top={topInset + (networkBanner ? NETWORK_BANNER_H : 0)} />
+      <ToastContainer top={topInset + (networkBanner ? NETWORK_BANNER_H : 0)} align="end" />
+
+      {/* Turn-by-turn banner: below the plate, inset from the sides so it fits
+          the screen with even margins (never edge-to-edge). */}
+      <View
+        style={[styles.turnWrap, { top: topH + 8, paddingHorizontal: hudX }]}
+        pointerEvents="box-none"
+      >
+        <TurnGuide />
+      </View>
 
       {/* Side buttons: group view, follow/fit. Route details + Google Maps live behind the speed / ETA cluster. */}
       <View style={[styles.sideColumn, { top: topInset + layout.sideGap, right: hudX, gap: layout.sideGap }]} pointerEvents="box-none">
@@ -713,46 +807,69 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         </ScrollView>
       </View>
 
-      {/* Speed, ETA, distance left — tap for route details */}
-      <View style={{ position: 'absolute', left: layout.sideMargin, right: layout.sideMargin, bottom: controlsBottom + ctlH + 8, zIndex: 20 }} pointerEvents="box-none">
+      {/* Speed, ETA, distance left — tap for route details (opens the bottom sheet) */}
+      <View style={{ position: 'absolute', left: layout.sideMargin, right: layout.sideMargin, bottom: controlsBottom + ctlH + ROUTE_SHEET_HANDLE_H, zIndex: 20 }} pointerEvents="box-none">
         <SpeedCluster
           speedKmh={speedKmh}
           etaClock={etaClock}
           remainingKm={remainingKm}
           toLabel={toLabel}
-          onPress={() => setRouteOpen(true)}
+          onPress={() => routeSheetRef.current?.expand()}
           units={units}
           glove={glove}
+          estimated={routeEstimated}
         />
       </View>
 
-      {/* Control keys: SOS (hold) ∙ Signal ∙ Hazard ∙ Talk (hold) */}
-      <View style={[styles.controls, { alignItems: 'flex-end', left: hudX, right: hudX, bottom: controlsBottom }]}>
-        <View style={{ height: ctlH, justifyContent: 'center' }}>
-          <SosFab
-            width={layout.sosKeyW}
-            height={ctlH}
-            onHoldComplete={() => {
-              rideRecorder.addEvent('sos', 'SOS sent');
-              triggerSosFlow(groupId).catch((e: unknown) => warn('[MapScreen] triggerSosFlow failed:', e));
-            }}
-            disabled={sosActive}
-          />
-        </View>
-        <ControlKey icon="signal" label="Signal" glove={glove} onPress={() => setSignalOpen(true)} accessibilityLabel="Send a quick signal" testID="key-signal" />
-        <ControlKey icon="haz" label="Hazard" glove={glove} onPress={() => setHazardOpen(true)} accessibilityLabel="Report a hazard" testID="key-hazard" />
-        <ControlKey
-          icon="mic"
-          label="Talk"
-          glove={glove}
-          active={voice.talking}
-          onPressIn={onTalkIn}
-          onPressOut={onTalkOut}
-          accessibilityLabel="Talk to the crew"
-          accessibilityHint="Press and hold to talk, release to stop"
-          testID="key-talk"
+      {/* Google-Maps-style draggable bottom sheet: the four control cards are its
+          header; the route details fill in below them when dragged up. */}
+      <RouteBottomSheet
+        ref={routeSheetRef}
+        testID="route-sheet"
+        headerHeight={ctlH}
+        bottomPad={controlsBottom}
+        header={
+          <View style={[styles.controlsRow, { alignItems: 'flex-end' }]}>
+            <View style={{ height: ctlH, width: layout.sosKeyW, flexShrink: 0, justifyContent: 'center' }}>
+              <SosFab
+                width={layout.sosKeyW}
+                height={ctlH}
+                onHoldComplete={() => {
+                  rideRecorder.addEvent('sos', 'SOS sent');
+                  triggerSosFlow(groupId).catch((e: unknown) => warn('[MapScreen] triggerSosFlow failed:', e));
+                }}
+                disabled={sosActive}
+              />
+            </View>
+            <ControlKey icon="signal" label="Signal" glove={glove} onPress={() => setSignalOpen(true)} accessibilityLabel="Send a quick signal" testID="key-signal" />
+            <ControlKey icon="haz" label="Hazard" glove={glove} onPress={() => setHazardOpen(true)} accessibilityLabel="Report a hazard" testID="key-hazard" />
+            <ControlKey
+              icon="mic"
+              label="Talk"
+              glove={glove}
+              active={voice.talking}
+              onPressIn={onTalkIn}
+              onPressOut={onTalkOut}
+              accessibilityLabel="Talk to the crew"
+              accessibilityHint="Press and hold to talk, release to stop"
+              testID="key-talk"
+            />
+          </View>
+        }
+      >
+        <RouteDetailsContent
+          avoidHazards={avoidHazardTypes.length > 0}
+          onToggleAvoidHazards={() => {
+            const toggle = getToggleAvoidHazards();
+            if (toggle) {
+              toggle();
+            } else {
+              push('Route not ready yet', 'warn');
+            }
+          }}
+          onOpenInGoogleMaps={openGoogleMaps}
         />
-      </View>
+      </RouteBottomSheet>
 
       {/* Sheets */}
       <SignalSheet
@@ -775,20 +892,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           rideRecorder.countHazard();
           rideRecorder.addEvent('hazard', `Reported ${hazardName(type).toLowerCase()}`);
         }}
-      />
-      <RouteSheet
-        visible={routeOpen}
-        onClose={() => setRouteOpen(false)}
-        avoidHazards={avoidHazardTypes.length > 0}
-        onToggleAvoidHazards={() => {
-          const toggle = getToggleAvoidHazards();
-          if (toggle) {
-            toggle();
-          } else {
-            push('Route not ready yet', 'warn');
-          }
-        }}
-        onOpenInGoogleMaps={openGoogleMaps}
       />
     </View>
   );

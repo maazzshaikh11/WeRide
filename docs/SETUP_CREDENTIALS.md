@@ -9,9 +9,27 @@ end-to-end on a device.
 | Variable | Where it comes from | Notes |
 |---|---|---|
 | `MAPBOX_ACCESS_TOKEN` (server env) / `MAPBOX_TOKEN` (`app/.env`) | Mapbox account → Tokens | Needs Directions + Maps SDK scopes. Public token is fine in the client; never use a secret token. |
+| `GOOGLE_MAPS_API_KEY` (`app/.env`) | Google Cloud console → Credentials (project `aifashionrecommendation-c5e15`) | Optional. When set, **place search** uses Google (Google-Maps-quality India place names); Mapbox/OSM remain the fallback. Map rendering stays Mapbox either way. Must be restricted — see below. Empty = current Mapbox/OSM search. |
 | `ROUTING_URL` | Base URL of the routing server (the app appends `/route`) | e.g. `https://<host>` — do NOT include `/route`. Unset: Android emulator → `http://10.0.2.2:3000`, iOS simulator → `http://localhost:3000`. Physical devices need your machine's LAN address. |
 | `SOCKET_URL` | Same server (Socket.io) | Same host rules as above. |
 | `ETA_SIDECAR_URL` | ETA model sidecar | If unset, the app falls back to server-side ETA. |
+
+## Routing server — provider selection (`modules/routing-eta/server/.env`)
+
+The routing server gets road routes/geocoding from a provider. **Mapbox is the
+default**; Ola Maps is opt-in. See `docs/ROUTING_PROVIDERS.md` for the full guide.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ROUTING_PROVIDER` | `mapbox` | `mapbox` or `ola`. |
+| `ROUTING_AB_TEST` | `false` | `true` attaches opt-in A/B diagnostics (both providers, same origin/destination). |
+| `MAPBOX_ACCESS_TOKEN` | – | Mapbox token. Needs Directions + Geocoding scopes (see the App table above). |
+| `OLA_MAPS_API_KEY` | – | Ola Maps API key from Krutrim Cloud (server-side only; never logged). |
+| `OLA_MAPS_BASE_URL` | `https://api.olamaps.io` | Override for a proxy/tests. |
+
+Missing credentials degrade to a straight-line route (never an error), exactly
+as an absent Mapbox token always has.
+
 
 ## Firebase
 
@@ -23,6 +41,41 @@ end-to-end on a device.
    this creates `.firebaserc`, which is **deliberately uncommitted**.
 4. Deploy rules: `firebase deploy --only firestore:rules`.
 5. Enable Email/Password (or your chosen provider) in Authentication.
+
+### Phone sign-in (OTP SMS) + SOS push — project-side, already set up (2026-10-18, `aifashionrecommendation-c5e15`)
+
+- **Phone** provider is enabled; SHA-1/SHA-256 of **both** signing keys are registered. If SMS never arrives:
+  check Authentication → Sign-in method → Phone, and run
+  `firebase apps:android:sha:list 1:877925169855:android:b25d68770712cf1c22640a` — the release keystore
+  (`~/keystores/weride-upload.jks`) and debug keystore hashes must both be listed; missing hashes show as
+  `auth/invalid-app-credential` (the app logs the raw Firebase code).
+- **SMS sending and Cloud Functions are Blaze-only.** The project runs on Google Cloud trial credits
+  (~$300 / 90 days); if the trial ends without upgrading the billing account, the project drops to Spark and
+  OTP + SOS push stop working. Play Integrity API is enabled for silent app verification.
+- Fixed-code **test numbers** (Sign-in method → Phone → phone numbers for testing) sign in without sending an
+  SMS and work on any plan — useful as a demo fallback.
+- **SOS push**: `infra/firebase/functions/index.js` (`onSosCreate`) is deployed on `sos_events/{sosId}` create in
+  **asia-south1** (must match the Firestore database region, or the trigger fails). Redeploy:
+  `cd infra/firebase && firebase deploy --only functions`. Each device saves
+  `users/{uid}/private/settings.fcm_token` on sign-in (accept the notification permission); the function pushes to
+  every crew member's token except the sender's.
+
+### Google place search (optional, `app/.env`)
+
+Search names otherwise come from Mapbox + OSM; Google matches the Google Maps app people compare against.
+
+1. Console → project `aifashionrecommendation-c5e15` → **APIs & Services** → enable **Places API (New)** and **Geocoding API**.
+2. **Credentials** → create an API key, then restrict it:
+   - Application restrictions → **Android apps** → package `com.weride` with both signing SHA-1s
+     (release `06:71:C0:DD:07:3F:99:94:42:8C:99:85:58:24:B9:A4:39:FC:CB:A5`, debug
+     `88:58:08:A4:7B:62:8D:18:FD:8E:7C:89:79:AE:C0:81:F6:3E:79:D6` — same hashes as the Firebase list; the console takes them *with* colons).
+   - API restrictions → only **Places API (New)** + **Geocoding API**.
+3. Put the key in `app/.env` as `GOOGLE_MAPS_API_KEY=…` and rebuild (the value is inlined at build time; in dev, restart Metro).
+   The app sends the Android identity headers itself (`app/src/utils/geocode.ts`).
+
+If the key is missing/blocked/search stays on Mapbox, the device log shows the reason:
+`[geocode] google search failed: HTTP 403: <Google's message>`. Maps Platform is covered by the same $300 trial
+credit; free monthly caps (map loads are free, 10k+ search/geocode calls) dwarf demo usage.
 
 ## Fonts (already bundled — nothing to do)
 

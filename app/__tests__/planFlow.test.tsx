@@ -136,7 +136,7 @@ describe('PlanWhere', () => {
   it.each(ALL)('%s/%s: renders the step header, search and the start', async (id, scheme) => {
     const { t } = await mount(PlanWhereScreen, nav(), undefined, id, scheme);
     expect(has(t, 'PLAN A RIDE ∙ 1 OF 3')).toBe(true);
-    expect(has(t, 'Where to?')).toBe(true);
+    expect(has(t, 'Where to go?')).toBe(true);
     expect(t.root.findByProps({ testID: 'plan-search' }).props.placeholder).toBe('Search a town, ghat or lake');
     expect(t.root.findAllByProps({ testID: 'step-on' }).filter((n) => typeof n.type === 'string')).toHaveLength(1);
   });
@@ -145,7 +145,8 @@ describe('PlanWhere', () => {
     const { t } = await mount(PlanWhereScreen);
     expect(usePlanDraftStore.getState().start).toEqual({ label: 'Bandra West', lat: 19.06, lng: 72.83 });
     expect(has(t, 'BANDRA WEST')).toBe(true);
-    expect(has(t, 'Starting from')).toBe(true);
+    expect(has(t, 'From')).toBe(true);
+    expect(has(t, 'THE MEETING POINT')).toBe(true);
   });
   it('falls back to a plain label when the place name can\'t be found', async () => {
     mockReverse.mockResolvedValue(null);
@@ -199,7 +200,7 @@ describe('PlanWhere', () => {
       expect(t.root.findAllByProps({ testID: 'search-loading' }).length).toBeGreaterThan(0);
       expect(mockGeocode).not.toHaveBeenCalled();
       await flush(450);
-      expect(mockGeocode).toHaveBeenCalledWith('lon');
+      expect(mockGeocode).toHaveBeenCalledWith('lon', 5, { proximity: { lat: 19.06, lng: 72.83 } });
       expect(has(t, 'RESULTS')).toBe(true);
       expect(has(t, 'Lonavala')).toBe(true);
       expect(has(t, 'Maharashtra, India')).toBe(true);
@@ -240,16 +241,16 @@ describe('PlanWhere', () => {
     it('the start can be changed to a searched place (and does not leave the screen)', async () => {
       mockGeocode.mockResolvedValue([{ label: 'Dadar, Mumbai', lat: 19.02, lng: 72.84 }]);
       const { t, navigation } = await mount(PlanWhereScreen);
-      press(t, 'Starting from Bandra West. Tap to change');
-      expect(has(t, 'Starting from?')).toBe(true);
-      expect(t.root.findByProps({ testID: 'plan-search' }).props.placeholder).toBe('Search a starting point');
+      press(t, 'Meeting point Bandra West. Tap to change');
+      expect(has(t, 'Meeting point?')).toBe(true);
+      expect(t.root.findByProps({ testID: 'plan-search' }).props.placeholder).toBe('Search a meeting point');
       type(t, 'dadar');
       await flush(450);
       press(t, 'Select Dadar, Mumbai');
       expect(usePlanDraftStore.getState().start).toEqual({ label: 'Dadar, Mumbai', lat: 19.02, lng: 72.84 });
       expect(usePlanDraftStore.getState().destination).toBeNull();
       expect(navigation.navigate).not.toHaveBeenCalled();
-      expect(has(t, 'Where to?')).toBe(true);
+      expect(has(t, 'Where to go?')).toBe(true);
     });
   });
   it('Back goes back', async () => {
@@ -448,7 +449,7 @@ describe('PlanWhen', () => {
     expect(sel('day-1')).toBe(false);
   });
 
-  it('the roll-out time steps 15 minutes, shows correct AM/PM and stops at 5:00 and 10:00', async () => {
+  it('the roll-out time steps 15 minutes, shows correct AM/PM and stops at 12:00 AM and 11:45 PM', async () => {
     ready();
     const { t } = await mount(PlanWhenScreen);
     pressId(t, 'time-plus');
@@ -456,12 +457,12 @@ describe('PlanWhen', () => {
     pressId(t, 'time-minus');
     pressId(t, 'time-minus');
     expect(clockText(t)).toBe('Roll out at 6:15 AM');
-    for (let i = 0; i < 12; i++) pressId(t, 'time-minus');
-    expect(clockText(t)).toBe('Roll out at 5:00 AM');
+    for (let i = 0; i < 30; i++) pressId(t, 'time-minus');
+    expect(clockText(t)).toBe('Roll out at 12:00 AM');
     expect(find(t, (n) => n.props.testID === 'time-minus')?.props.disabled).toBeTruthy();
-    usePlanDraftStore.setState({ timeMin: 600 });
+    usePlanDraftStore.setState({ timeMin: 23 * 60 + 45 });
     await act(async () => undefined);
-    expect(clockText(t)).toBe('Roll out at 10:00 AM');
+    expect(clockText(t)).toBe('Roll out at 11:45 PM');
     expect(find(t, (n) => n.props.testID === 'time-plus')?.props.disabled).toBeTruthy();
   });
 
@@ -527,69 +528,42 @@ describe('PlanWhen', () => {
     expect(usePlanDraftStore.getState().pace).toBe('Spirited');
   });
 
-  describe('fuel / chai stops', () => {
-    const FUEL = { label: 'HP Petrol Pump, Khopoli, India', lat: 18.9, lng: 73.1 };
-    it('add a real stop found near the route midpoint; toggling off removes it', async () => {
+  describe('stops', () => {
+    it('lists a searched stop with how far along the route it is, and removing it clears it', async () => {
       ready();
-      mockGeocode.mockResolvedValue([FUEL]);
+      usePlanDraftStore.getState().addStop({ id: 'plan-stop-1', label: 'HP Petrol Pump, Khopoli, India', lat: 18.9, lng: 73.1, icon: '📍' });
       const { t } = await mount(PlanWhenScreen);
-      expect(has(t, 'Find a fuel station near the route')).toBe(true);
-      const toggle = () => find(t, (n) => n.props.testID === 'toggle-fuel');
-      await act(async () => toggle().props.onPress());
-      const [query, limit, opts] = mockGeocode.mock.calls[0];
-      expect(query).toBe('fuel station');
-      expect(limit).toBe(5);
-      expect(opts.proximity.lat).toBeCloseTo(18.9, 1); // the middle of the path
-      expect(usePlanDraftStore.getState().stops).toEqual([{ id: 'plan-fuel', label: FUEL.label, lat: 18.9, lng: 73.1, icon: '⛽' }]);
-      expect(has(t, /^HP Petrol Pump ∙ after \d+ km$/)).toBe(true);
-      await act(async () => toggle().props.onPress());
+      expect(has(t, 'HP Petrol Pump')).toBe(true);
+      expect(has(t, /^after \d+ km$/)).toBe(true);
+      await act(async () => find(t, (n) => n.props.testID === 'remove-stop-0').props.onPress());
       expect(usePlanDraftStore.getState().stops).toEqual([]);
     });
-    it('chai uses a cafe search', async () => {
+    it('"Add a stop" opens the PlanStop search', async () => {
       ready();
-      mockGeocode.mockResolvedValue([{ label: 'Chai Point, Khopoli', lat: 18.9, lng: 73.1 }]);
-      const { t } = await mount(PlanWhenScreen);
-      await act(async () => find(t, (n) => n.props.testID === 'toggle-chai').props.onPress());
-      expect(mockGeocode.mock.calls[0][0]).toBe('cafe');
-      expect(usePlanDraftStore.getState().stops[0]).toMatchObject({ id: 'plan-chai', icon: '☕' });
+      const { t, navigation } = await mount(PlanWhenScreen);
+      await act(async () => pressId(t, 'add-stop'));
+      expect(navigation.navigate).toHaveBeenCalledWith('PlanStop');
     });
-    it('a result far from the route is not offered; says none found', async () => {
-      ready();
-      mockGeocode.mockResolvedValue([{ label: 'Far away', lat: 10, lng: 70 }]);
-      const { t } = await mount(PlanWhenScreen);
-      await act(async () => find(t, (n) => n.props.testID === 'toggle-fuel').props.onPress());
-      expect(usePlanDraftStore.getState().stops).toEqual([]);
-      expect(usePlanDraftStore.getState().fuel).toBe(false);
-      expect(has(t, 'No fuel station found near your route.')).toBe(true);
-    });
-    it('a failed search says so and leaves the toggle off', async () => {
-      ready();
-      mockGeocode.mockRejectedValue(new Error('offline'));
-      const { t } = await mount(PlanWhenScreen);
-      await act(async () => find(t, (n) => n.props.testID === 'toggle-chai').props.onPress());
-      expect(has(t, 'Search is unavailable. Check your connection.')).toBe(true);
-      expect(usePlanDraftStore.getState().chai).toBe(false);
-    });
-    it('the toggles are hidden without a map token', async () => {
+    it('the stops section is hidden without a map token', async () => {
       mockHasToken = false;
       ready();
       const { t } = await mount(PlanWhenScreen);
-      expect(has(t, 'Fuel stop')).toBe(false);
-      expect(has(t, 'Chai break')).toBe(false);
+      expect(has(t, 'Add a stop')).toBe(false);
     });
   });
 
   describe('Create ride', () => {
     it('writes the ride with what was chosen and goes to PlanDone', async () => {
       ready();
-      mockGeocode.mockImplementation(async (q: string) => (q === 'cafe' ? [{ label: 'Chai Point', lat: 18.8, lng: 73.3 }] : [{ label: 'HP Fuel', lat: 18.9, lng: 73.1 }]));
       const { t, navigation } = await mount(PlanWhenScreen);
       pressId(t, 'day-2');
       pressId(t, 'time-plus');
       press(t, 'Spirited');
       pressId(t, 'invitee-u3');
-      await act(async () => find(t, (n) => n.props.testID === 'toggle-chai').props.onPress());
-      await act(async () => find(t, (n) => n.props.testID === 'toggle-fuel').props.onPress());
+      act(() => {
+        usePlanDraftStore.getState().addStop({ id: 'stop-fuel', label: 'HP Fuel, Khopoli', lat: 18.9, lng: 73.1, icon: '📍' });
+        usePlanDraftStore.getState().addStop({ id: 'stop-chai', label: 'Chai Point, Khopoli', lat: 18.8, lng: 73.3, icon: '📍' });
+      });
       await act(async () => pressId(t, 'create-ride'));
       expect(mockCreateRide).toHaveBeenCalledTimes(1);
       const input = mockCreateRide.mock.calls[0][0];
@@ -600,7 +574,7 @@ describe('PlanWhen', () => {
       });
       expect(input.route.path[0]).toEqual({ lat: 19.06, lng: 72.83 });
       // stops are ordered along the route: the fuel stop (18.9,73.1) comes before the cafe (18.8,73.3)
-      expect(input.stops.map((s: any) => s.id)).toEqual(['plan-fuel', 'plan-chai']);
+      expect(input.stops.map((s: any) => s.id)).toEqual(['stop-fuel', 'stop-chai']);
       expect(navigation.replace).toHaveBeenCalledWith('PlanDone', { rideId: 'new-ride' });
     });
     it('a solo ride has no crew and no invitees', async () => {

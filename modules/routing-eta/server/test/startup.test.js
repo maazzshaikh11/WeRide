@@ -18,8 +18,8 @@ const freePort = () => new Promise((resolve) => {
 
 function run(env, { killAfterMs = 4000 } = {}) {
   return new Promise((resolve) => {
-    // minimal env: nothing inherited that could configure auth
-    const child = spawn(process.execPath, [entry], { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    // minimal env: nothing inherited that could configure auth, and no .env loaded
+    const child = spawn(process.execPath, [entry], { env: { PATH: process.env.PATH, WERIDE_NO_DOTENV: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -56,7 +56,7 @@ test('no NODE_ENV and no opt-in: refuses to start (never open by default)', asyn
 
 test('explicit dev opt-in starts, with a loud warning', async () => {
   const port = await freePort();
-  const child = spawn(process.execPath, [entry], { env: { PATH: process.env.PATH, ALLOW_INSECURE_DEV_AUTH: '1', PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [entry], { env: { PATH: process.env.PATH, WERIDE_NO_DOTENV: '1', ALLOW_INSECURE_DEV_AUTH: '1', PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });

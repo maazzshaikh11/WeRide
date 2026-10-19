@@ -126,7 +126,7 @@ export default function LogScreen({ navigation }: Props) {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', rowGap: 12 }}>
               <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 0 }}>
                 <Text
-                  style={[type.statValue, { fontSize: 52, lineHeight: 47, letterSpacing: -2.6 }]}
+                  style={[type.statValue, { fontSize: 52, lineHeight: 62, letterSpacing: -2.6 }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.6}

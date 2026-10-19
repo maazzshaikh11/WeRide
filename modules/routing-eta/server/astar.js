@@ -12,8 +12,8 @@ import { haversineMeters, densifySegment } from './geo.js';
 export { haversineMeters };
 
 import { v4 as uuidv4 } from 'uuid';
-import { extractEtaFeatures, predictEta } from './eta_model.js';
-import { fetchMapboxRoutes, getMapboxToken } from './mapbox_directions.js';
+import { extractEtaFeatures, predictEtaWithSource } from './eta_model.js';
+import { getRouteProvider, isAbTestEnabled, routeComparisonDiagnostics } from './providers/index.js';
 import {
   calculateSafetyScoreForPoints,
   countHazardsNearPoints,
@@ -189,10 +189,54 @@ export function labelAlternatives(opts) {
   return labels;
 }
 
+/** Round to 2 decimals (contract-friendly ETA minutes). */
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/**
+ * Resolve the ETA for a route and record where it came from, without ever
+ * combining sources. The primary source is configurable via `priority`
+ * ('model' by default — the trained model is the product's ETA estimator;
+ * set ETA_PRIORITY=mapbox to prefer Mapbox's live-traffic road duration):
+ *   1. the preferred source when genuinely available;
+ *   2. the other source when the preferred one is not;
+ *   3. the heuristic fallback otherwise.
+ * Both real values are preserved in the output (`road_duration_min`,
+ * `ml_eta_minutes`) so clients can distinguish road duration from the model.
+ *
+ * @param {number|null} mapboxDurationMin
+ * @param {{eta:number, source:'model'|'heuristic'}} etaResult
+ * @param {'model'|'mapbox'} priority
+ */
+export function resolveEta(mapboxDurationMin, etaResult, priority = 'model') {
+  const mapboxOk =
+    typeof mapboxDurationMin === 'number' &&
+    Number.isFinite(mapboxDurationMin) &&
+    mapboxDurationMin > 0;
+  const modelOk = !!(etaResult && etaResult.source === 'model');
+
+  const road = mapboxOk ? { road_duration_min: round2(mapboxDurationMin) } : {};
+  const ml = modelOk ? { ml_eta_minutes: round2(etaResult.eta) } : {};
+
+  const preferMapbox = priority === 'mapbox';
+  const chosen = preferMapbox
+    ? (mapboxOk ? 'mapbox' : (modelOk ? 'model' : 'heuristic'))
+    : (modelOk ? 'model' : (mapboxOk ? 'mapbox' : 'heuristic'));
+
+  if (chosen === 'mapbox') return { eta_minutes: round2(mapboxDurationMin), eta_source: 'mapbox', ...road, ...ml };
+  if (chosen === 'model') return { eta_minutes: round2(etaResult.eta), eta_source: 'model', ...road, ...ml };
+  return { eta_minutes: etaResult ? etaResult.eta : 0, eta_source: 'heuristic', ...road, ...ml };
+}
+
+/** ETA source preference: 'model' (default) or 'mapbox'. */
+function etaPriority() {
+  return process.env.ETA_PRIORITY === 'mapbox' ? 'mapbox' : 'model';
+}
+
 /**
  * Evaluate each candidate route (safety from real hazard exposure, ETA from the
- * model) into the `alternatives` array. `chosen` is the already-computed
- * top-level response and is reused verbatim for the first entry.
+ * Mapbox road duration / ML model) into the `alternatives` array. `chosen` is
+ * the already-computed top-level response and is reused verbatim for the first
+ * entry (including its eta_source/road_duration_min/ml_eta_minutes).
  */
 async function buildAlternatives(chosen, chosenHazardCount, options, hazardsToAvoid, now) {
   const first = {
@@ -200,9 +244,13 @@ async function buildAlternatives(chosen, chosenHazardCount, options, hazardsToAv
     path_points: chosen.path_points,
     distance_km: chosen.distance_km,
     eta_minutes: chosen.eta_minutes,
+    eta_source: chosen.eta_source,
+    ...(chosen.road_duration_min != null ? { road_duration_min: chosen.road_duration_min } : {}),
+    ...(chosen.ml_eta_minutes != null ? { ml_eta_minutes: chosen.ml_eta_minutes } : {}),
     safety_score: chosen.safety_score,
     hazard_count: chosenHazardCount,
     label: 'Alternative',
+    ...(chosen.turn_steps ? { turn_steps: chosen.turn_steps } : {}),
   };
   if (!options || options.length === 0) {
     return [first];
@@ -218,14 +266,21 @@ async function buildAlternatives(chosen, chosenHazardCount, options, hazardsToAv
         },
         now
       );
+      const candidateDurationMin =
+        typeof o.durationS === 'number' && Number.isFinite(o.durationS) ? o.durationS / 60 : null;
+      const eta = resolveEta(candidateDurationMin, await predictEtaWithSource(features), etaPriority());
       return {
         route_id: uuidv4(),
         path_points: o.points.map((p) => [p.lat, p.lng]),
         distance_km: o.distanceKm,
-        eta_minutes: await predictEta(features),
+        eta_minutes: eta.eta_minutes,
+        eta_source: eta.eta_source,
+        ...(eta.road_duration_min != null ? { road_duration_min: eta.road_duration_min } : {}),
+        ...(eta.ml_eta_minutes != null ? { ml_eta_minutes: eta.ml_eta_minutes } : {}),
         safety_score: calculateSafetyScoreForPoints(o.points, hazardsToAvoid, DEFAULT_HAZARD_RADIUS_M),
         hazard_count: o.conflicts,
         label: 'Alternative',
+        ...(o.steps && o.steps.length > 0 ? { turn_steps: o.steps } : {}),
       };
     })
   );
@@ -292,23 +347,27 @@ export async function handleRoute(req, res) {
     let distanceKm;
     let turnCount = 0;
     let hazardCount = 0;
+    let turnSteps = []; // maneuver-by-maneuver turn-by-turn list (road mode only)
+    let mapboxDurationMin = null; // canonical road-route duration (minutes), when the provider answers
 
-    // --- Option A: Mapbox Directions base route + hazard post-processing ---
-    let mapboxCandidates = null;
+    // --- Option A: provider Directions base route + hazard post-processing ---
+    // The primary provider is chosen by env (Mapbox default; ROUTING_PROVIDER=ola).
+    const routeProvider = getRouteProvider();
+    let roadCandidates = null;
     try {
-      mapboxCandidates = await fetchMapboxRoutes(origin, destination);
+      roadCandidates = await routeProvider.routes(origin, destination);
     } catch (e) {
-      console.warn(`[handleRoute] Mapbox request failed, using degraded mode: ${e.message}`);
+      console.warn(`[handleRoute] ${routeProvider.name} request failed, using degraded mode: ${e.message}`);
     }
 
     // Every route we can offer, best first (the first one is what the top-level
     // fields describe). Evaluated below into `alternatives`.
     let options; // [{ points:[{lat,lng}], distanceKm, turnCount, conflicts }]
 
-    if (mapboxCandidates && mapboxCandidates.length > 0) {
+    if (roadCandidates && roadCandidates.length > 0) {
       // Post-process: pick the candidate with the fewest hazard conflicts
       // (ties broken by shortest distance). This is "reroute around hazards".
-      const scored = mapboxCandidates.map((c) => ({
+      const scored = roadCandidates.map((c) => ({
         candidate: c,
         conflicts: countHazardsNearPoints(c.points, hazardsToAvoid, DEFAULT_HAZARD_RADIUS_M),
       }));
@@ -321,19 +380,26 @@ export async function handleRoute(req, res) {
       distanceKm = best.candidate.distanceM / 1000;
       pathPoints = best.candidate.points.map((p) => [p.lat, p.lng]);
       scoringPoints = best.candidate.points;
+      turnSteps = best.candidate.steps || [];
+      mapboxDurationMin =
+        Number.isFinite(best.candidate.durationS) && best.candidate.durationS > 0
+          ? best.candidate.durationS / 60
+          : null;
       options = scored.slice(0, MAX_ALTERNATIVES).map((x) => ({
         points: x.candidate.points,
         distanceKm: x.candidate.distanceM / 1000,
         turnCount: x.candidate.turnCount,
         conflicts: x.conflicts,
+        durationS: x.candidate.durationS,
+        steps: x.candidate.steps || [],
       }));
     } else {
-      // --- Degraded mode: no Mapbox token (or Mapbox down). ---
+      // --- Degraded mode: no provider credentials (or provider down). ---
       // Straight-line geometry, but hazard scoring and ETA features are real.
-      if (!getMapboxToken()) {
+      if (!routeProvider.available()) {
         console.warn(
-          '[handleRoute] MAPBOX_ACCESS_TOKEN unset — degraded straight-line routing. ' +
-            'Set the token (see docs/SETUP_CREDENTIALS.md) for road-based routes.'
+          `[handleRoute] routing provider '${routeProvider.name}' has no credentials — ` +
+            'degraded straight-line routing. See docs/SETUP_CREDENTIALS.md / docs/ROUTING_PROVIDERS.md.'
         );
       }
       const distanceM = haversineMeters(origin.lat, origin.lng, destination.lat, destination.lng);
@@ -357,8 +423,10 @@ export async function handleRoute(req, res) {
       DEFAULT_HAZARD_RADIUS_M
     );
 
-    // ETA: real features where computable; sidecar when reachable, heuristic fallback otherwise.
-    // avg_speed_limit has no source (Mapbox doesn't provide it) — 40 km/h documented fallback.
+    // ETA. Prefer the provider's real road-route duration; otherwise the ML
+    // model's validated prediction; otherwise the heuristic fallback. Sources
+    // are never combined. avg_speed_limit has no source (providers don't supply
+    // it) — 40 km/h.
     const etaFeatures = extractEtaFeatures(
       {
         distance_km: distanceKm,
@@ -368,7 +436,8 @@ export async function handleRoute(req, res) {
       },
       now
     );
-    const eta_minutes = await predictEta(etaFeatures);
+    const eta = resolveEta(mapboxDurationMin, await predictEtaWithSource(etaFeatures), etaPriority());
+    const eta_minutes = eta.eta_minutes;
 
     const recalculated_at_hlc = generateHlcTimestamp();
 
@@ -377,16 +446,46 @@ export async function handleRoute(req, res) {
       path_points: pathPoints,
       distance_km: distanceKm,
       eta_minutes: eta_minutes,
+      // ETA provenance (additive; not part of the frozen 6-field contract):
+      // 'mapbox' = real road duration, 'model' = ML prediction, 'heuristic' = fallback.
+      eta_source: eta.eta_source,
+      ...(eta.road_duration_min != null ? { road_duration_min: eta.road_duration_min } : {}),
+      ...(eta.ml_eta_minutes != null ? { ml_eta_minutes: eta.ml_eta_minutes } : {}),
       safety_score: safety_score,
       recalculated_at_hlc: recalculated_at_hlc,
+      // Turn-by-turn maneuvers (top-level route only). Absent when the provider
+      // was unavailable: callers then show no turn guidance (never a made-up list).
+      ...(turnSteps.length > 0 ? { turn_steps: turnSteps } : {}),
     };
 
     // Additive: up to three real route options for the Plan flow. The first is
     // exactly the route described by the fields above.
     response.alternatives = await buildAlternatives(response, hazardCount, options, hazardsToAvoid, now);
 
+    // Opt-in diagnostics (ROUTING_AB_TEST=true): every provider's own numbers for
+    // the SAME origin/destination. It never changes the primary route or its ETA,
+    // never averages durations, and never throws (failures are reported ok:false).
+    if (isAbTestEnabled()) {
+      response.routing_ab = await routeComparisonDiagnostics(
+        routeProvider.name,
+        roadCandidates,
+        origin,
+        destination
+      );
+    }
+
     // Validate the response against the contract (§6.4)
     validateRouteResponse(response);
+
+    // One line per request: origin → destination, which provider/mode served it
+    // and the headline numbers. Past "wrong number on the phone" mysteries took
+    // hours for lack of exactly this (coords are the rider's own; server logs only).
+    console.log(
+      `[handleRoute] ${origin.lat},${origin.lng} -> ${destination.lat},${destination.lng} ` +
+        `provider=${routeProvider.name} ` +
+        `mode=${roadCandidates && roadCandidates.length > 0 ? `road(${roadCandidates.length})` : 'degraded'} ` +
+        `distance_km=${distanceKm.toFixed(2)} eta_min=${Math.round(eta_minutes)} eta_source=${eta.eta_source}`
+    );
 
     res.json(response);
   } catch (e) {

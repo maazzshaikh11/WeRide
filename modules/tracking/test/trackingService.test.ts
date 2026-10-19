@@ -208,4 +208,152 @@ describe('TrackingService', () => {
       expect(ekf.predict).not.toHaveBeenCalled();
     });
   });
+
+  describe('Anti-spoof metadata comes from the EKF (never placeholders)', () => {
+    beforeEach(async () => {
+      (requestLocationPermission as jest.Mock).mockResolvedValue(true);
+      await service.start();
+      const onGpsFix = sensors.start.mock.calls[0][0].onGpsFix;
+      onGpsFix(37.7749, -122.4194);
+    });
+
+    it('publishes the EKF spoof flag and NIS score on the default (fused) path', () => {
+      (ekf as any).spoofFlag = true;
+      (ekf as any).nisScore = 42.5;
+      (ekf as any).accuracyM = 7.25;
+      (ekf as any).lat = 12.34;
+      (ekf as any).lng = 56.78;
+      (ekf as any).speed = 3.5;
+      (ekf as any).heading = 180;
+
+      sensors.popImuSample.mockReturnValue(null);
+      jest.advanceTimersByTime(1000);
+
+      expect(publisher.publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lat: 12.34,
+          lng: 56.78,
+          speedMps: 3.5,
+          headingDeg: 180,
+          spoofFlag: true,
+          nisScore: 42.5,
+          accuracyM: 7.25,
+        }),
+      );
+    });
+  });
+
+  describe('Raw GPS mode', () => {
+    it('publishes the raw fix but still reports real EKF anti-spoof metadata', async () => {
+      const rawService = new TrackingService({ ekf, sensors, publisher, hlc, tickMs: 1000, rawGps: true });
+      (requestLocationPermission as jest.Mock).mockResolvedValue(true);
+      await rawService.start();
+
+      const onGpsFix = sensors.start.mock.calls[0][0].onGpsFix;
+      // The EKF would report a different (filtered) position; raw mode must use
+      // the hardware fix for the coordinate...
+      (ekf as any).lat = 11.11;
+      (ekf as any).lng = 22.22;
+      // ...but the anti-spoof metadata must come from the EKF, not literals.
+      (ekf as any).spoofFlag = true;
+      (ekf as any).nisScore = 17.5;
+      onGpsFix(19.2183, 72.9781, { accuracyM: 8, speedMps: 0, headingDeg: 90 });
+
+      sensors.popImuSample.mockReturnValue({ accelForward: 5, headingRate: 30 });
+      jest.advanceTimersByTime(1000);
+
+      // No prediction in raw mode.
+      expect(ekf.predict).not.toHaveBeenCalled();
+      expect(publisher.publish).toHaveBeenCalledTimes(1);
+      expect(publisher.publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lat: 19.2183,
+          lng: 72.9781,
+          accuracyM: 8,
+          spoofFlag: true,   // from the EKF, not hardcoded false
+          nisScore: 17.5,    // from the EKF, not hardcoded 0
+        }),
+      );
+      await rawService.stop();
+    });
+  });
+
+  describe('Fusion degradation reporting', () => {
+    beforeEach(async () => {
+      (requestLocationPermission as jest.Mock).mockResolvedValue(true);
+      await service.start();
+      const onGpsFix = sensors.start.mock.calls[0][0].onGpsFix;
+      onGpsFix(37.7749, -122.4194);
+    });
+
+    it('is not degraded while IMU samples arrive', () => {
+      sensors.popImuSample.mockReturnValue({ accelForward: 1, headingRate: 2 });
+      jest.advanceTimersByTime(1000);
+      expect(service.imuDegraded).toBe(false);
+    });
+
+    it('reports degradation after sustained missing IMU without fabricating data', () => {
+      sensors.popImuSample.mockReturnValue(null);
+      for (let i = 0; i < 5; i++) {
+        jest.advanceTimersByTime(1000);
+      }
+      expect(service.imuDegraded).toBe(true);
+      // Missing IMU must not be turned into a zero-acceleration predict call.
+      expect(ekf.predict).not.toHaveBeenCalled();
+    });
+
+    it('recovers to non-degraded when IMU samples resume', () => {
+      sensors.popImuSample.mockReturnValue(null);
+      for (let i = 0; i < 5; i++) jest.advanceTimersByTime(1000);
+      expect(service.imuDegraded).toBe(true);
+
+      sensors.popImuSample.mockReturnValue({ accelForward: 2, headingRate: 5 });
+      jest.advanceTimersByTime(1000);
+      expect(service.imuDegraded).toBe(false);
+    });
+
+    it('resets degradation state on stop', async () => {
+      sensors.popImuSample.mockReturnValue(null);
+      for (let i = 0; i < 5; i++) jest.advanceTimersByTime(1000);
+      expect(service.imuDegraded).toBe(true);
+
+      await service.stop();
+      expect(service.imuDegraded).toBe(false);
+    });
+  });
+
+  describe('EKF cold-start initialization', () => {
+    it('initializes the EKF at the first fix and updates on subsequent fixes', async () => {
+      const fresh = new TrackingService({ ekf, sensors, publisher, hlc, tickMs: 1000 });
+      (requestLocationPermission as jest.Mock).mockResolvedValue(true);
+      await fresh.start();
+
+      const onGpsFix = sensors.start.mock.calls[0][0].onGpsFix;
+      onGpsFix(19.1, 72.86, { headingDeg: 45 });
+
+      // First fix positions the filter — it must NOT be treated as an update
+      // from (0,0), which is what made the on-device filter diverge.
+      expect(ekf.initialize).toHaveBeenCalledWith(19.1, 72.86, 45);
+      expect(ekf.update).not.toHaveBeenCalled();
+
+      onGpsFix(19.1001, 72.8601);
+      expect(ekf.update).toHaveBeenCalledWith(19.1001, 72.8601);
+
+      await fresh.stop();
+    });
+
+    it('treats the first fix as an update when the EKF was restored (ekfInitialized=true)', async () => {
+      const restored = new TrackingService({ ekf, sensors, publisher, hlc, tickMs: 1000, ekfInitialized: true });
+      (requestLocationPermission as jest.Mock).mockResolvedValue(true);
+      await restored.start();
+
+      const onGpsFix = sensors.start.mock.calls[0][0].onGpsFix;
+      onGpsFix(19.1, 72.86);
+
+      expect(ekf.initialize).not.toHaveBeenCalled();
+      expect(ekf.update).toHaveBeenCalledWith(19.1, 72.86);
+
+      await restored.stop();
+    });
+  });
 });

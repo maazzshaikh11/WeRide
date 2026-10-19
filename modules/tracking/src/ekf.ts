@@ -49,6 +49,12 @@ export interface EkfState {
   p: number[];
   spoofFlag: boolean;
   nisScore: number;
+  /**
+   * Wall-clock time (ms) the state was persisted. Optional for backward
+   * compatibility with states written before staleness checks existed; when
+   * present, loadEkfState() rejects states older than its max age.
+   */
+  savedAtMs?: number;
 }
 
 // Matrix helpers
@@ -312,6 +318,41 @@ export class Ekf {
       flagged: state.spoofFlag,
     });
     return ekf;
+  }
+
+  /**
+   * Seed the filter at a known position (first GPS fix / cold start).
+   *
+   * Without this, a filter constructed at the (0,0) sentinel treats the first
+   * real fix (thousands of km away) as a colossal innovation: the state and
+   * covariance blow up (speed/heading diverge, NIS explodes). Initialising at
+   * the first fix makes the following updates small and well-behaved.
+   *
+   * Resets covariance to the cold-start prior, clears NIS, and re-arms the
+   * spoof detector (a fresh fix is not a spoof). Heading is optional and, when
+   * supplied, normalised into [0, 360).
+   */
+  initialize(lat: number, lng: number, heading?: number): void {
+    this.lat = lat;
+    this.lng = lng;
+    this.speed = 0;
+    this.heading =
+      heading != null && Number.isFinite(heading) ? ((heading % 360) + 360) % 360 : 0;
+
+    this.P = new Array(16).fill(0);
+    const gpsUncertainty = 50 / METERS_PER_DEGREE_LAT; // ~50 m cold-start
+    this.P[0] = gpsUncertainty * gpsUncertainty;
+    this.P[5] = gpsUncertainty * gpsUncertainty;
+    this.P[10] = 25; // (5 m/s)²
+    this.P[15] = 32400; // (180°)²
+
+    this.nisScore = 0;
+    this.lastUpdateRejected = false;
+    this._spoofDetector = new SpoofDetector({
+      threshold: this.nisThreshold,
+      triggerTicks: this.spoofTriggerTicks,
+      recoveryTicks: this.spoofRecoveryTicks,
+    });
   }
 
   /**

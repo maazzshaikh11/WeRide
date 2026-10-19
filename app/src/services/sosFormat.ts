@@ -49,7 +49,7 @@ export function smsRecipient(number: string): string {
   return (t.startsWith('+') ? '+' : '') + t.replace(/[^\d]/g, '');
 }
 
-/** `sms:<number>?body=<encoded>` — opens the SMS composer prefilled (the app never sends SMS itself). */
+/** `sms:<number>?body=<encoded>` — opens the SMS composer prefilled (the fallback path; Android also sends it automatically via sosSms.ts). */
 export function smsLink(number: string, name: string | null | undefined, fix: Fix | null): string {
   return `sms:${smsRecipient(number)}?body=${encodeURIComponent(sosSmsBody(name, fix))}`;
 }

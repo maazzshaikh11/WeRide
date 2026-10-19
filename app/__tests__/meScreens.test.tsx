@@ -113,14 +113,14 @@ describe('Me', () => {
     expect(hasText(t, 'ARJUN RAO')).toBe(true);
     expect(hasText(t, 'Himalayan 450 ∙ Steady')).toBe(true);
     expect(t.root.findByProps({ testID: 'weride-logo' })).toBeTruthy();
-    for (const s of ['SOS & emergency', 'Family sharing', 'Road screen & controls', 'Voice & signals', 'Privacy & learning', 'Permissions', 'Replay onboarding', 'Sign out']) {
+    for (const s of ['SOS & emergency', 'Family sharing', 'Road screen & controls', 'Voice & signals', 'Privacy & learning', 'Permissions', 'Sign out']) {
       expect(hasText(t, s)).toBe(true);
     }
     expect(hasText(t, '1 contact ∙ crash detection on')).toBe(true);
     expect(hasText(t, 'Sunset auto theme ∙ glove mode off')).toBe(true);
     expect(hasText(t, 'All set')).toBe(true);
-    // the plate is always road-sign yellow, the sign-out title uses the theme's `bad`
-    expect(hostStyles(t).some((s) => s.backgroundColor === '#FFC20E' && s.borderRadius === 18)).toBe(true);
+    // the plate uses the brand ember orange (not road yellow); the sign-out title uses the theme's `bad`
+    expect(hostStyles(t).some((s) => s.backgroundColor === '#FF4D00' && s.borderRadius === 18)).toBe(true);
     const out = t.root.findAllByType(Text).find((n) => [n.props.children].flat().join('') === 'Sign out')!;
     expect(StyleSheet.flatten(out.props.style).color).toBe(THEMES[id][scheme].bad);
   });
@@ -175,13 +175,6 @@ describe('Me', () => {
     expect(sheetOpen(t, 'sheet-Perms')).toBe(true);
   });
 
-  it('Replay onboarding clears onboarded then resets to Promise', async () => {
-    const t = await mount(<MeScreen navigation={nav()} />);
-    await pressAsync(t, /^Replay onboarding/);
-    expect(usePrefsStore.getState().onboarded).toBe(false);
-    expect(mNav.resetRoot).toHaveBeenCalledWith('Promise');
-  });
-
   it('Sign out calls authService.signOut then resets to Splash', async () => {
     const t = await mount(<MeScreen navigation={nav()} />);
     await pressAsync(t, 'Sign out');
@@ -215,7 +208,7 @@ describe('Safety', () => {
     const t = await mount(<SafetyScreen navigation={nav()} />, id, scheme);
     expect(hasText(t, 'How SOS works')).toBe(true);
     expect(hasText(t, 'Hold for 1.5 s')).toBe(true);
-    expect(hasText(t, /ready-to-send text with your live location/)).toBe(true);
+    expect(hasText(t, /your emergency contacts get your live location by text/)).toBe(true);
     expect(texts(t).join(' ')).not.toMatch(/SMS to your contacts|Sent instantly/);
     expect(hasText(t, 'Mom')).toBe(true);
     expect(hasText(t, '+91 98•••• 21034')).toBe(true);
@@ -282,7 +275,7 @@ describe('Safety', () => {
 describe('Display', () => {
   it.each(ALL)('%s/%s: every control, no spoken alerts, no preview', async (id, scheme) => {
     const t = await mount(<DisplayScreen navigation={nav()} />, id, scheme);
-    for (const s of ['GARAGE THEME', 'THEME', 'ROAD THEME', 'UNITS', 'Glove mode', 'Light', 'Dark', 'Auto', 'Demo', 'Ember', 'Night', 'Day', 'Sunset auto', 'Kilometres', 'Miles', 'Design rules for the Road screen', 'Nothing under 24 pt']) {
+    for (const s of ['GARAGE THEME', 'THEME', 'ROAD THEME', 'UNITS', 'Glove mode', 'Light', 'Dark', 'Auto', 'Signage', 'Ember', 'Night', 'Day', 'Sunset auto', 'Kilometres', 'Miles', 'Design rules for the Road screen', 'Nothing under 24 pt']) {
       expect(hasText(t, s)).toBe(true);
     }
     expect(texts(t).join(' ')).not.toMatch(/Spoken alerts|Preview Road/);
@@ -305,7 +298,7 @@ describe('Display', () => {
     expect(t.root.findAll((x) => x.props.testID === 'swatch-demo').length).toBeGreaterThan(0);
     press(t, 'Ember');
     expect(useThemeStore.getState().themeId).toBe('ember');
-    press(t, 'Demo');
+    press(t, 'Signage');
     expect(useThemeStore.getState().themeId).toBe('demo');
   });
 

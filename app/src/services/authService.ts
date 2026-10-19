@@ -7,7 +7,7 @@
  */
 import auth from '@react-native-firebase/auth';
 
-export type AuthFailure = 'invalid-phone' | 'too-many-requests' | 'invalid-code' | 'code-expired' | 'network' | 'unknown';
+export type AuthFailure = 'invalid-phone' | 'too-many-requests' | 'invalid-code' | 'code-expired' | 'network' | 'not-enabled' | 'app-not-verified' | 'unknown';
 export class AuthFlowError extends Error {
   constructor(public kind: AuthFailure, message: string) {
     super(message);
@@ -22,6 +22,10 @@ export const AUTH_FAILURE_MESSAGES: Record<AuthFailure, string> = {
   'invalid-code': 'That code is not right. Check the text and try again.',
   'code-expired': 'That code has expired. Ask for a new one.',
   network: 'No connection. Check your internet and try again.',
+  // Setup failures, not rider mistakes: phone sign-in off on the project, or this build's signing key not
+  // registered with Firebase (the SMS would never come). Email still works.
+  'not-enabled': 'Phone sign-in is off for this app. Use email instead.',
+  'app-not-verified': 'This build can’t send codes. Use email instead.',
   unknown: 'Something went wrong. Please try again.',
 };
 
@@ -36,13 +40,21 @@ const CODE_TO_KIND: Record<string, AuthFailure> = {
   'auth/code-expired': 'code-expired',
   'auth/session-expired': 'code-expired',
   'auth/invalid-verification-id': 'code-expired',
+  'auth/operation-not-allowed': 'not-enabled',
+  // Android app verification failed: the APK's signing sha isn't registered on the Firebase Android app.
+  'auth/invalid-app-credential': 'app-not-verified',
+  'auth/missing-app-credential': 'app-not-verified',
+  'auth/app-not-authorized': 'app-not-verified',
+  'auth/missing-client-identifier': 'app-not-verified',
 };
 
-/** Maps a Firebase error (or anything thrown) to an AuthFlowError. */
+/** Maps a Firebase error (or anything thrown) to an AuthFlowError. The raw code is logged for diagnosis only. */
 export function toAuthFlowError(e: unknown): AuthFlowError {
   if (e instanceof AuthFlowError) return e;
   const code = typeof (e as { code?: unknown } | null)?.code === 'string' ? (e as { code: string }).code : '';
   const kind = CODE_TO_KIND[code] ?? 'unknown';
+  // eslint-disable-next-line no-console -- the raw code is diagnosis for the team; the rider sees the mapped message
+  if (code) console.warn(`[auth] phone sign-in failed: ${code} → ${kind}`);
   return new AuthFlowError(kind, AUTH_FAILURE_MESSAGES[kind]);
 }
 

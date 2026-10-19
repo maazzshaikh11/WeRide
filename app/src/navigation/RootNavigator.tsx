@@ -24,6 +24,7 @@ import JoinScreen from '../screens/garage/JoinScreen';
 import PlanWhereScreen from '../screens/garage/PlanWhereScreen';
 import PlanRouteScreen from '../screens/garage/PlanRouteScreen';
 import PlanWhenScreen from '../screens/garage/PlanWhenScreen';
+import PlanStopScreen from '../screens/garage/PlanStopScreen';
 import PlanDoneScreen from '../screens/garage/PlanDoneScreen';
 import CrewScreen from '../screens/garage/CrewScreen';
 import RecapScreen from '../screens/garage/RecapScreen';
@@ -66,6 +67,7 @@ export default function RootNavigator() {
       <Stack.Screen name="PlanWhere" component={PlanWhereScreen} />
       <Stack.Screen name="PlanRoute" component={PlanRouteScreen} />
       <Stack.Screen name="PlanWhen" component={PlanWhenScreen} />
+      <Stack.Screen name="PlanStop" component={PlanStopScreen} />
       <Stack.Screen name="PlanDone" component={PlanDoneScreen} options={{ gestureEnabled: false }} />
       <Stack.Screen name="Crew" component={CrewScreen} />
       <Stack.Screen name="Recap" component={RecapScreen} />

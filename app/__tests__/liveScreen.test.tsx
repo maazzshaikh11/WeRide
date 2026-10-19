@@ -18,6 +18,7 @@ jest.mock('@tracking/trackingService', () => ({
   TrackingService: jest.fn().mockImplementation(() => ({ start: jest.fn().mockResolvedValue(true), stop: jest.fn().mockResolvedValue(undefined) })),
 }));
 jest.mock('@tracking/hlcStore', () => ({ loadHlc: jest.fn().mockReturnValue({ now: jest.fn().mockReturnValue('0:0') }) }));
+jest.mock('@tracking/ekfStore', () => ({ loadEkfState: jest.fn().mockReturnValue(null), persistEkf: jest.fn() }));
 const mockSocket = { on: jest.fn(), off: jest.fn(), emit: jest.fn(), connected: true };
 jest.mock('@app/services/socketService', () => ({ getLocationSocket: () => mockSocket }));
 jest.mock('../src/services/socketService', () => ({ getLocationSocket: () => mockSocket }));
@@ -197,8 +198,9 @@ describe('live ride screen', () => {
     setOwn(ORIGIN, 12.5); // 45 km/h
     expect(text('speed-value')).toBe('45');
     act(() => useRouteStore.setState({ route: { route_id: 'r', path_points: [[18.5, 73.8], [18.6, 73.9]], distance_km: 84.2, eta_minutes: 125, safety_score: 0.9, recalculated_at_hlc: '0:0' } as any }));
+    setOwn({ lat: 18.5, lng: 73.8 }, 12.5); // at the route start: the ~15.3 km path remains, not the 84.2 total
     expect(text('eta-value')).toMatch(/^([0-9]|1[0-9]|2[0-3]):\d\d$/);
-    expect(text('remaining-value')).toContain('84');
+    expect(text('remaining-value')).toContain('15');
   });
 
   it('colours come from the theme: road palette background in every theme', () => {

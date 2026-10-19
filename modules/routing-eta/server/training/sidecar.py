@@ -13,7 +13,9 @@ Usage:
   python sidecar.py
 
 Listens on:
-  http://127.0.0.1:5000
+  http://127.0.0.1:5001   (Flask's default of 5000 is owned by macOS AirPlay
+                           Receiver, so 5001 is the project dev default; override
+                           with the PORT env var)
 
 Endpoints:
   POST /predict
@@ -136,8 +138,9 @@ def main():
     print('Press Ctrl+C to stop')
     print()
 
-    # PORT env for prod (e.g. Cloud Run); dev default 5000 on localhost.
-    port = int(os.environ.get('PORT', '5000'))
+    # PORT env for prod (e.g. Cloud Run); dev default 5001 (5000 is taken by
+    # macOS AirPlay Receiver). Keep this in sync with ETA_SIDECAR_URL in Node.
+    port = int(os.environ.get('PORT', '5001'))
     app.run(host='0.0.0.0', port=port, debug=False)
 
 

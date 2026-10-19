@@ -1,4 +1,5 @@
 import { SensorStream, ImuSample } from '../src/sensorStream';
+import { accelUnitScale, STANDARD_GRAVITY } from '../src/accelUnits';
 // @ts-ignore
 import Geolocation from 'react-native-geolocation-service';
 // @ts-ignore
@@ -25,17 +26,21 @@ jest.mock('react-native-background-geolocation', () => ({
 // Provide minimal mock for accelerometer and gyroscope
 let accelCallback: ((val: {x:number,y:number,z:number}) => void) | undefined;
 let gyroCallback: ((val: {x:number,y:number,z:number}) => void) | undefined;
+let accelError: ((err: unknown) => void) | undefined;
+let gyroError: ((err: unknown) => void) | undefined;
 
 jest.mock('react-native-sensors', () => ({
   accelerometer: {
-    subscribe: jest.fn((cb) => {
+    subscribe: jest.fn((cb, err) => {
       accelCallback = cb;
+      accelError = err;
       return { unsubscribe: jest.fn() };
     }),
   },
   gyroscope: {
-    subscribe: jest.fn((cb) => {
+    subscribe: jest.fn((cb, err) => {
       gyroCallback = cb;
+      gyroError = err;
       return { unsubscribe: jest.fn() };
     }),
   },
@@ -51,6 +56,8 @@ describe('SensorStream', () => {
     sensorStream = new SensorStream();
     accelCallback = undefined;
     gyroCallback = undefined;
+    accelError = undefined;
+    gyroError = undefined;
   });
 
   describe('Lifecycle and GPS Configuration', () => {
@@ -70,6 +77,18 @@ describe('SensorStream', () => {
       expect(BackgroundGeolocation.onLocation).toHaveBeenCalled();
       expect(BackgroundGeolocation.start).toHaveBeenCalled();
       expect(Geolocation.watchPosition).not.toHaveBeenCalled();
+    });
+
+    it('survives a device with no gyroscope instead of dying', async () => {
+      const callbacks = { onGpsFix: jest.fn() };
+      await sensorStream.start(callbacks, false);
+
+      // Budget Android phones (e.g. Redmi 13C) have no gyroscope. The sensor
+      // library reports that through the observable's error channel, and in a
+      // release build an unhandled error kills the whole app.
+      expect(typeof gyroError).toBe('function');
+      expect(() => gyroError?.('Sensor gyroscope is not available')).not.toThrow();
+      expect(typeof accelError).toBe('function');
     });
 
     it('start twice does not create duplicate watchers', async () => {
@@ -249,5 +268,56 @@ describe('SensorStream', () => {
       const imu2 = sensorStream.popImuSample();
       expect(imu2).toBeNull();
     });
+  });
+});
+
+// react-native-sensors reports g on iOS and m/s² on Android. These tests drive
+// the raw subscriptions with both unit conventions and assert the pipeline
+// produces the same physical output.
+describe('SensorStream platform accelerometer units', () => {
+  afterEach(() => {
+    accelCallback = undefined;
+    gyroCallback = undefined;
+  });
+
+  function gpsMovingNorthWith() {
+    const calls = (Geolocation.watchPosition as jest.Mock).mock.calls;
+    const cb = calls[calls.length - 1][0] as (pos: { coords: { latitude: number; longitude: number } }) => void;
+    cb({ coords: { latitude: 37.0, longitude: -122.0 } });
+    cb({ coords: { latitude: 37.0 + 10 / 111320, longitude: -122.0 } });
+  }
+
+  it('converts iOS g samples to m/s² so forward accel matches Android', async () => {
+    // iOS: accelerometer reads ~1.0 g at rest and g-scaled acceleration.
+    const iosStream = new SensorStream({ accelScale: accelUnitScale('ios') });
+    await iosStream.start({ onGpsFix: jest.fn() }, false);
+    gpsMovingNorthWith();
+
+    gyroCallback!({ x: 0, y: 0, z: 0 });
+    accelCallback!({ x: 0, y: 0, z: 1.0 });              // 1 g ≈ 9.81 m/s²
+    iosStream.popImuSample();                             // discard seed window
+    accelCallback!({ x: 0, y: 2 / STANDARD_GRAVITY, z: 1.0 }); // 2 m/s² north, in g
+    accelCallback!({ x: 0, y: 2 / STANDARD_GRAVITY, z: 1.0 });
+
+    const imu = iosStream.popImuSample();
+    expect(imu).not.toBeNull();
+    // Same physical result as the Android test that feeds {x:0,y:2,z:9.81}.
+    expect(imu?.accelForward).toBeCloseTo(2.0, 0);
+    await iosStream.stop();
+  });
+
+  it('rejects a non-finite/non-positive accelScale and falls back to 1 (m/s²)', async () => {
+    const badStream = new SensorStream({ accelScale: NaN });
+    await badStream.start({ onGpsFix: jest.fn() }, false);
+
+    gyroCallback!({ x: 0, y: 0, z: 0 });
+    // If the bad scale had been applied, this would produce NaN and the
+    // attitude seed would never initialise. With the fallback it seeds normally.
+    accelCallback!({ x: 0, y: 0, z: 9.81 });
+
+    const imu = badStream.popImuSample();
+    expect(imu).not.toBeNull();
+    expect(Number.isFinite(imu!.accelForward ?? 0)).toBe(true);
+    await badStream.stop();
   });
 });

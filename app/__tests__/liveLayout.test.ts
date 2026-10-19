@@ -19,7 +19,14 @@ const DEVICES: [string, number, number, number, number][] = [
 describe('Live layout tiers', () => {
   it('uses the demo numbers on a regular phone', () => {
     const l = L(390, 844, 47, 34);
-    expect(l).toMatchObject({ tier: 'regular', sideBtn: 62, plateH: 82, controlH: 88, speedSize: 122, controlsBottom: 30, sosKeyW: 96, gutter: 14 });
+    expect(l).toMatchObject({ tier: 'regular', sideBtn: 62, plateH: 82, controlH: 88, speedSize: 48, controlsBottom: 30, sosKeyW: 96, gutter: 14 });
+  });
+  it('shrinks the control label on narrow keys so HAZARD is not truncated', () => {
+    // The 360 dp Redmi 13C clipped "HAZARD" to "HAZA..." at the 11.5 pt label.
+    expect(L(390, 844, 47, 34).keyLabelSize).toBe(11.5); // demo baseline unchanged
+    expect(L(423, 941, 40, 24).keyLabelSize).toBe(11.5); // wider phone unchanged
+    expect(L(360, 800, 24, 48).keyLabelSize).toBe(11);
+    expect(L(320, 568, 24, 48).keyLabelSize).toBe(10);
   });
   it('shrinks with the usable height, never below the 76 pt control row', () => {
     expect(L(375, 667, 20, 0).tier).toBe('short');
@@ -31,10 +38,10 @@ describe('Live layout tiers', () => {
     }
     expect(L(320, 568, 24, 48).speedSize).toBeLessThan(L(390, 844, 47, 34).speedSize);
   });
-  it('glove mode stays relative: 104 / 132 on a regular phone, larger than non-glove in every tier', () => {
+  it('glove mode stays relative: 104 / 52 on a regular phone, larger than non-glove in every tier', () => {
     const g = L(390, 844, 47, 34, true);
     expect(g.controlH).toBe(104);
-    expect(g.speedSize).toBe(132);
+    expect(g.speedSize).toBe(52);
     for (const [, w, h, t, b] of DEVICES) {
       expect(L(w, h, t, b, true).controlH).toBeGreaterThan(L(w, h, t, b).controlH);
       expect(L(w, h, t, b, true).speedSize).toBeGreaterThanOrEqual(L(w, h, t, b).speedSize);

@@ -21,7 +21,7 @@ import { useSessionStore } from '../src/store/sessionStore';
 import { DEFAULT_PREFS } from '../src/models/domain';
 import { hostStyles, mount, unmountAll } from './onboardingTestUtils';
 
-const SIZES = { se: [375, 667], xs: [320, 568], phone: [390, 844], ipad: [768, 1024], land: [1024, 768], fold: [673, 841] } as Record<string, [number, number]>;
+const SIZES = { se: [375, 667], xs: [320, 568], phone: [390, 844], ipad: [768, 1024], land: [1024, 768], fold: [673, 841], redmi: [360, 800], realme: [423, 941] } as Record<string, [number, number]>;
 const at = (d: string, fontScale = 1) => Object.assign(mockDims, { width: SIZES[d][0], height: SIZES[d][1], fontScale });
 const nav = () => ({ navigate: jest.fn(), goBack: jest.fn(), replace: jest.fn() });
 

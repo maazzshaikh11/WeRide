@@ -12,6 +12,10 @@
  * When no GPS bearing is available (stationary / no fixes yet),
  * accelForward is null — meaning "unknown", NOT zero — so the EKF runs a
  * GPS-only constant-velocity prediction instead of inventing acceleration.
+ *
+ * Accelerometer units differ by platform (g on iOS, m/s² on Android). The
+ * caller supplies `accelScale` (see accelUnits.ts) so this class stays free of
+ * a React Native import and remains unit-testable on Node.
  */
 import { AttitudeEstimator, Vec3 } from './attitude';
 
@@ -26,7 +30,27 @@ import BackgroundGeolocation from 'react-native-background-geolocation';
 import { accelerometer, gyroscope, setUpdateIntervalForType } from 'react-native-sensors';
 
 export interface SensorDataCallbacks {
-  onGpsFix: (lat: number, lng: number) => void;
+  /**
+   * @param meta Raw GPS quality when the platform reports it. Optional so that
+   *   existing callers and tests that only need a coordinate keep working.
+   */
+  onGpsFix: (lat: number, lng: number, meta?: GpsFixMeta) => void;
+}
+
+/** Raw GPS fix quality, straight from the platform (never fabricated). */
+export interface GpsFixMeta {
+  accuracyM?: number;
+  speedMps?: number;
+  headingDeg?: number;
+}
+
+export interface SensorStreamOptions {
+  /**
+   * Multiplier applied to raw accelerometer samples so the attitude filter
+   * receives m/s². 1 for Android (already m/s²), STANDARD_GRAVITY for iOS (g).
+   * Defaults to 1 (the m/s² platform) when omitted.
+   */
+  accelScale?: number;
 }
 
 export interface ImuSample {
@@ -67,10 +91,20 @@ export class SensorStream {
   private _latestGyro: Vec3 | null = null;
   private _lastAccelAtSec = 0;
 
+  /** Multiplier converting raw accel samples to m/s² (see accelUnits.ts). */
+  private _accelScale: number;
+
   // GPS course-over-ground bearing (radians, clockwise from north).
   private _lastGps: { lat: number; lng: number } | null = null;
   private _bearingRad: number | null = null;
   private _bearingAtMs = 0;
+
+  constructor(options: SensorStreamOptions = {}) {
+    const scale = options.accelScale ?? 1;
+    // Reject a non-finite/non-positive scale rather than silently producing NaN
+    // accelerations. Fall back to 1 (m/s²) and let the caller fix the value.
+    this._accelScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  }
 
   /**
    * Starts the sensor stream.
@@ -98,7 +132,11 @@ export class SensorStream {
       });
 
       this._bgLocationSub = BackgroundGeolocation.onLocation((location: any) => {
-        this._handleGpsFix(location.coords.latitude, location.coords.longitude, callbacks);
+        this._handleGpsFix(location.coords.latitude, location.coords.longitude, callbacks, {
+          accuracyM: location.coords.accuracy ?? undefined,
+          speedMps: location.coords.speed ?? undefined,
+          headingDeg: location.coords.heading ?? undefined,
+        });
       }, (err: any) => {
         console.warn('Background GPS error', err);
       });
@@ -110,7 +148,11 @@ export class SensorStream {
     } else {
       this._gpsWatch = Geolocation.watchPosition(
         (pos: any) => {
-          this._handleGpsFix(pos.coords.latitude, pos.coords.longitude, callbacks);
+          this._handleGpsFix(pos.coords.latitude, pos.coords.longitude, callbacks, {
+            accuracyM: pos.coords.accuracy ?? undefined,
+            speedMps: pos.coords.speed ?? undefined,
+            headingDeg: pos.coords.heading ?? undefined,
+          });
         },
         (err: any) => console.warn('GPS error', err),
         { enableHighAccuracy: true, distanceFilter: 0, interval: 1000, fastestInterval: 500 }
@@ -124,6 +166,12 @@ export class SensorStream {
 
     if (!this._accelSub) {
       this._accelSub = accelerometer.subscribe(({ x, y, z }: { x: number, y: number, z: number }) => {
+        // Normalise platform units to m/s² before the attitude filter and the
+        // aggregation accumulators see them (iOS reports g, Android m/s²).
+        const ax = x * this._accelScale;
+        const ay = y * this._accelScale;
+        const az = z * this._accelScale;
+
         const nowSec = Date.now() / 1000;
         const dt = this._lastAccelAtSec > 0
           ? Math.min(Math.max(nowSec - this._lastAccelAtSec, 0.001), 0.5)
@@ -132,19 +180,25 @@ export class SensorStream {
 
         // Feed the attitude filter with the latest gyro sample.
         if (this._latestGyro) {
-          this._attitude.update(this._latestGyro, { x, y, z }, dt);
+          this._attitude.update(this._latestGyro, { x: ax, y: ay, z: az }, dt);
         }
 
-        this._accelSumX += x;
-        this._accelSumY += y;
-        this._accelSumZ += z;
+        this._accelSumX += ax;
+        this._accelSumY += ay;
+        this._accelSumZ += az;
         this._accelCount++;
+      }, (err: unknown) => {
+        console.warn('[sensorStream] accelerometer unavailable:', err);
       });
     }
 
     if (!this._gyroSub) {
       this._gyroSub = gyroscope.subscribe(({ x, y, z }: { x: number, y: number, z: number }) => {
         this._latestGyro = { x, y, z };
+      }, (err: unknown) => {
+        // Budget Android phones have no gyroscope and the library reports that
+        // through the error channel; unhandled, it is fatal in a release build.
+        console.warn('[sensorStream] gyroscope unavailable:', err);
       });
     }
   }
@@ -153,7 +207,7 @@ export class SensorStream {
    * Records a GPS fix: updates the course-over-ground bearing when the
    * device has moved enough, then forwards the fix to the caller.
    */
-  private _handleGpsFix(lat: number, lng: number, callbacks: SensorDataCallbacks): void {
+  private _handleGpsFix(lat: number, lng: number, callbacks: SensorDataCallbacks, meta?: GpsFixMeta): void {
     const prev = this._lastGps;
     this._lastGps = { lat, lng };
     if (prev) {
@@ -165,7 +219,7 @@ export class SensorStream {
         this._bearingAtMs = Date.now();
       }
     }
-    callbacks.onGpsFix(lat, lng);
+    callbacks.onGpsFix(lat, lng, meta);
   }
 
   /** Current course-over-ground bearing, or null when unknown/stale. */

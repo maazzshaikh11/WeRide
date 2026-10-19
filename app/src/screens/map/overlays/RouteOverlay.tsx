@@ -18,9 +18,13 @@ import { RoutingClient } from '@routing/client/routingClient';
 import { useRouteStore } from '@routing/client/routeStore';
 import { routeToGeoJsonLine } from '@routing/client/routeLine';
 import { HazardCluster } from '@app/models/hazardCluster';
+import type { RouteResponse } from '@app/models/routeResponse';
 import { subscribeToHazardClusters } from '@hazard/services/hazardService';
+import { routeStatsOf } from '../../../services/rideService';
+import { useRidesStore } from '../../../store/ridesStore';
 import { useRidePlanStore } from '@app/store/ridePlanStore';
 import { registerToggleAvoidHazards } from './routeControls';
+import { createOriginGuard } from '../../../utils/recalcGuard';
 import { buildRidePins, routeLatLngs } from '../rideGeometry';
 import { useTheme } from '../../../theme/ThemeProvider';
 
@@ -52,6 +56,14 @@ export default function RouteOverlay({ groupId }: Props) {
   const destination = useRidePlanStore((s) => s.destination);
   const planStart = useRidePlanStore((s) => s.start);
   const planStops = useRidePlanStore((s) => s.stops);
+
+  // The ride itself: its saved destination / route are the anchor for Live.
+  // The plan-draft store above may already hold ANOTHER ride the rider started
+  // planning, so recalcs and the seed below must never use it.
+  const ride = useRidesStore((s) => s.rides.find((r) => r.id === groupId) ?? null);
+  const savedStats = ride ? routeStatsOf(ride) : null;
+  const rideDestination = ride?.ride_plan?.destination ?? null;
+  const liveDestination = rideDestination ?? destination;
 
   const setRoute = useRouteStore((state) => state.setRoute);
   const setActiveClusters = useRouteStore((state) => state.setActiveClusters);
@@ -97,11 +109,68 @@ export default function RouteOverlay({ groupId }: Props) {
   // Route origin = the rider's OWN verified fix. MapScreen's OwnLocationPublisher
   // writes it to the route store (the socket never echoes our own fix back, and
   // other riders' fixes must never become our origin).
+  // A fix with a huge error radius (cold GPS, cached garbage) must not become
+  // a recalc origin: one wild request poisons the displayed route, and with no
+  // further movement the poison sticks. The saved route below stays instead.
+  const MAX_ORIGIN_ACCURACY_M = 300;
+  // Teleport guard (one instance per mounted overlay): a wild fix implying
+  // impossible bike speed never becomes a recalc origin — e.g. a stable but
+  // wrong fix in the sea would otherwise replace the real road route with a
+  // straight-line fallback. The last good route keeps showing until the new
+  // area proves stable.
+  const originGuard = React.useRef(createOriginGuard());
+  const guardSeededForGroup = React.useRef<string | null>(null);
   const lastDestKey = React.useRef<string | null>(null);
+  const lastGroupKey = React.useRef<string | null>(null);
+  // A new group starts with no route: never draw the previous ride's line, and
+  // seed from the saved route so Live shows real data even before a recalc.
+  // First mount keeps whatever is already loaded (a fresh launch starts null).
   useEffect(() => {
-    // No fix yet, or no destination chosen in the Create Ride modal.
-    if (!lastValidLocation || !destination) return;
+    if (lastGroupKey.current === null) {
+      lastGroupKey.current = groupId;
+    } else if (lastGroupKey.current !== groupId) {
+      lastGroupKey.current = groupId;
+      lastDestKey.current = null;
+      setRoute(null);
+    }
+    // Anchor the teleport guard to the route already on screen (or the saved
+    // route we are about to seed): a wild first fix must not replace a good
+    // road route with a straight-line fallback on mount. Once per group only —
+    // mid-ride the guard tracks live origins itself.
+    const seedFrom = (p: number[] | undefined): void => {
+      if (p && Number.isFinite(p[0]) && Number.isFinite(p[1])) {
+        originGuard.current.seed({ lat: p[0], lng: p[1] });
+      }
+    };
+    const maySeedGuard = guardSeededForGroup.current !== groupId;
+    if (maySeedGuard) {
+      guardSeededForGroup.current = groupId;
+      const existing = useRouteStore.getState().route;
+      if (existing?.path_points?.length) seedFrom(existing.path_points[0] as number[]);
+    }
+    if (useRouteStore.getState().route == null && savedStats && savedStats.path.length >= 2) {
+      const saved: RouteResponse = {
+        route_id: `${groupId}#saved`,
+        path_points: savedStats.path.map((p) => [p.lat, p.lng]),
+        distance_km: savedStats.distance_km,
+        eta_minutes: savedStats.eta_minutes,
+        safety_score: savedStats.safety_score,
+        recalculated_at_hlc: `${ride?.start_time_ms ?? Date.now()}:0`,
+        ...(savedStats.turn_steps && savedStats.turn_steps.length > 0
+          ? { turn_steps: savedStats.turn_steps }
+          : {}),
+      };
+      setRoute(saved);
+      if (maySeedGuard) seedFrom(saved.path_points[0] as number[]);
+    }
+  }, [groupId, savedStats, ride, setRoute]);
+  useEffect(() => {
+    // No fix yet, or the ride has no destination (nothing to route to).
+    if (!lastValidLocation || !liveDestination) return;
+    const acc = lastValidLocation.accuracy_m;
+    if (Number.isFinite(acc) && acc > MAX_ORIGIN_ACCURACY_M) return;
     const origin = { lat: lastValidLocation.lat, lng: lastValidLocation.lng };
+    const destination = liveDestination;
 
     // New/changed destination → always recompute; the origin-moved gate below
     // would otherwise keep serving a route to the previous destination.
@@ -109,8 +178,10 @@ export default function RouteOverlay({ groupId }: Props) {
     if (lastDestKey.current !== destKey) {
       lastDestKey.current = destKey;
       // Drop the route to the previous destination so it is neither drawn nor
-      // used to frame the camera while the new one is being fetched.
-      setRoute(null);
+      // used to frame the camera while the new one is being fetched — unless
+      // it is the saved route we just seeded (same ride, better than empty).
+      if (useRouteStore.getState().route?.route_id !== `${groupId}#saved`) setRoute(null);
+      if (!originGuard.current.allow(origin)) return;
       client.scheduleRecalculation({
         group_id: groupId,
         origin,
@@ -121,7 +192,9 @@ export default function RouteOverlay({ groupId }: Props) {
       return;
     }
 
-    // Same destination: only recalc once the rider has moved > 100m (jitter guard).
+    // Same destination: only recalc once the rider has moved > 100m (jitter guard),
+    // and never from a teleported origin (glitch guard — see above).
+    if (!originGuard.current.allow(origin)) return;
     client.scheduleOriginRecalcIfMoved(
       origin,
       destination,
@@ -130,7 +203,7 @@ export default function RouteOverlay({ groupId }: Props) {
       RECALC_DISTANCE_THRESHOLD_M,
       activeHazards
     );
-  }, [groupId, client, avoidHazardTypes, activeHazards, lastValidLocation, destination, setRoute]);
+  }, [groupId, client, avoidHazardTypes, activeHazards, lastValidLocation, liveDestination, setRoute]);
 
   // Phase 6 T-17: Listen to real hazard_cluster stream (Person B).
   // Subscribes once per group; reads current origin/destination from latestRef
@@ -141,7 +214,9 @@ export default function RouteOverlay({ groupId }: Props) {
 
       // Trigger recalculation on hazard changes (Phase 6 T-17 marquee test)
       const { origin, destination: dest, avoidHazardTypes: avoid } = latestRef.current;
-      if (origin && dest) {
+      // Same teleport guard: a hazard arrival must not launder a wild origin
+      // into a poisoned request.
+      if (origin && dest && originGuard.current.allow(origin)) {
         client.scheduleRecalculation({
           group_id: groupId,
           origin,
@@ -202,14 +277,19 @@ export default function RouteOverlay({ groupId }: Props) {
     return routeToGeoJsonLine(route);
   }, [route?.recalculated_at_hlc, route]);
 
-  // Start / numbered stops / destination from the ride plan (real data only).
+  // Start / numbered stops / destination from the ride's saved plan (real data
+  // only). Falls back to the plan draft only when the ride itself is missing.
+  const pinPlan = useMemo(
+    () => ride?.ride_plan ?? { start: planStart, stops: planStops, destination },
+    [ride, planStart, planStops, destination],
+  );
   const pins = useMemo(
     () =>
       buildRidePins(
-        { start: planStart, stops: planStops, destination },
+        { start: pinPlan.start, stops: pinPlan.stops, destination: pinPlan.destination },
         route,
       ),
-    [planStart, planStops, destination, route],
+    [pinPlan, route],
   );
 
   // Draw order = z-order: casing < route < pins < labels.

@@ -23,6 +23,9 @@ jobs:
         working-directory: app
       - run: npm test
         working-directory: app
+      # Demo-fiction gate: no hardcoded demo.html values in production UI code
+      # (Phase 6 of docs/DEMO_UI_REAL_DATA_IMPLEMENTATION_PLAN.md).
+      - run: bash app/scripts/scan-demo-data.sh
 
   # Person A — tracking module (TS, Jest)
   tracking:

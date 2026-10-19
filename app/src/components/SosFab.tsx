@@ -141,7 +141,7 @@ export default function SosFab({ onHoldComplete, disabled, width = SOS_KEY_W, he
           },
         ]}
       />
-      <Text style={[type.h2, { color: fg, fontFamily: type.plateTitle.fontFamily, fontSize: 26, lineHeight: 26 }]} maxFontSizeMultiplier={CAP.fixed}>SOS</Text>
+      <Text style={[type.h2, { color: fg, fontFamily: type.plateTitle.fontFamily, fontSize: 26, lineHeight: 30 }]} maxFontSizeMultiplier={CAP.fixed}>SOS</Text>
       <Text style={[type.tab, { color: fg, fontSize: 10, lineHeight: 12 }]} maxFontSizeMultiplier={CAP.fixed}>HOLD</Text>
     </PressableScale>
   );

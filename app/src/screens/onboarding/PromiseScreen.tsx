@@ -52,7 +52,7 @@ function PromiseBody({ navigation }: { navigation: { navigate: (name: 'AuthPhone
         <LogoTile size={34} />
         <Text style={[type.h3, { letterSpacing: -0.34 }]}>WeRide</Text>
       </View>
-      <Text style={[type.display, { marginTop: 34, fontSize: sz(44), lineHeight: sz(44), letterSpacing: -sz(44) * 0.035 }]} accessibilityRole="header">
+      <Text style={[type.display, { marginTop: 34, fontSize: sz(44), lineHeight: sz(54), letterSpacing: -sz(44) * 0.035 }]} accessibilityRole="header">
         Ride together.{'\n'}
         <Text style={{ color: colors.pri }}>Everyone home.</Text>
       </Text>

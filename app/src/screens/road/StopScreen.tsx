@@ -177,7 +177,7 @@ function StopBody({ route }: Props) {
         glove={glove}
         dock={
           <>
-            <View style={{ height: btnH, justifyContent: 'center' }}>
+            <View style={{ height: btnH, width: layout.sosKeyW, flexShrink: 0, justifyContent: 'center' }}>
               <SosFab width={layout.sosKeyW} height={btnH} onHoldComplete={() => { rideRecorder.addEvent('sos', 'SOS sent'); triggerSosFlow(groupId).catch((e: unknown) => warn('[Stop] SOS flow failed:', e)); }} />
             </View>
             <Button
@@ -228,7 +228,7 @@ function StopBody({ route }: Props) {
           <Chip label="I’m fuelling" on={fuelling} onPress={onFuel} icon={<Icon name="fuel" size={18} color={fuelling ? colors.bg : colors.ink} />} testID="chip-fuel" />
         </View>
       </RoadFrame>
-      <ToastContainer top={Math.max(insets.top, 24) + 16} />
+      <ToastContainer top={Math.max(insets.top, 24) + 16} align="end" />
     </>
   );
 }

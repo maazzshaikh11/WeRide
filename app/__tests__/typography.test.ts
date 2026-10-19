@@ -11,6 +11,15 @@ describe('type scale', () => {
     expect(s.lineHeight).toBeGreaterThanOrEqual(s.fontSize);
   });
 
+  // Equality clips on Android (Black/ExtraBold caps and tabular numerals need
+  // headroom): mixed-case roles must clear a 1.1 ratio. Uppercase-only roles
+  // are exempt — they never render descenders.
+  const UPPERCASE_ONLY = new Set(['label', 'fieldLabel', 'tab', 'statKey']);
+  it.each(roles)('%s: mixed-case roles clear a 1.1 line-height ratio', (name, s) => {
+    if (UPPERCASE_ONLY.has(name as string)) return;
+    expect((s.lineHeight as number) / (s.fontSize as number)).toBeGreaterThanOrEqual(1.1);
+  });
+
   it.each(roles)('%s: weight comes from the font file, not fontWeight', (_name, s) => {
     expect((s as { fontWeight?: string }).fontWeight).toBeUndefined();
     expect(typeof s.fontFamily).toBe('string');

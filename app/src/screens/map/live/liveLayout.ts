@@ -4,7 +4,7 @@
  * The demo is drawn for a 390 x 844 phone; on shorter screens the fixed numbers (82 pt plate, 88 pt keys, 122 pt speed,
  * 62 pt side buttons) stack to more than the screen is tall and the side column ends up on top of the speed cluster.
  * The usable height (screen height minus the status-bar and home-indicator insets) picks a tier; glove mode scales
- * the keys and speed up by the demo's ratios (88 -> 104, 122 -> 132) within the tier, so it stays relative.
+ * the keys and speed up by the demo's ratios (88 -> 104, 48 -> 52) within the tier, so it stays relative.
  *
  *   regular  usable >= 700   the demo's numbers
  *   short    600 .. 700      iPhone SE, 360x640 Android
@@ -26,9 +26,9 @@ const GLOVE_CONTROL_RATIO = 104 / 88;
 const GLOVE_SPEED_RATIO = 132 / 122;
 
 const TIERS: Record<LiveTier, { sideBtn: number; sideGap: number; plateH: number; controlH: number; bottom: number; gloveBottom: number; speed: number; sos: number }> = {
-  regular: { sideBtn: 62, sideGap: 12, plateH: 82, controlH: 88, bottom: 30, gloveBottom: 26, speed: 122, sos: 96 },
-  short: { sideBtn: 56, sideGap: 10, plateH: 76, controlH: 80, bottom: 20, gloveBottom: 18, speed: 100, sos: 92 },
-  tiny: { sideBtn: 50, sideGap: 8, plateH: 70, controlH: MIN_CONTROL_H, bottom: 14, gloveBottom: 14, speed: 84, sos: 84 },
+  regular: { sideBtn: 62, sideGap: 12, plateH: 82, controlH: 88, bottom: 30, gloveBottom: 26, speed: 48, sos: 96 },
+  short: { sideBtn: 56, sideGap: 10, plateH: 76, controlH: 80, bottom: 20, gloveBottom: 18, speed: 40, sos: 92 },
+  tiny: { sideBtn: 50, sideGap: 8, plateH: 70, controlH: MIN_CONTROL_H, bottom: 14, gloveBottom: 14, speed: 34, sos: 84 },
 };
 
 export interface LiveLayoutInput {
@@ -92,7 +92,7 @@ export function liveLayout({ width, height, insets, glove }: LiveLayoutInput): L
   // Speed digits + the ETA column must fit side by side: ~1.6 em for 3 digits, ~100 pt for ETA and distance.
   const speedFit = Math.floor((inner - 36 - 12 - 100) / 1.6);
   const baseSpeed = glove ? Math.round(t.speed * GLOVE_SPEED_RATIO) : t.speed;
-  const speedSize = Math.max(64, Math.min(baseSpeed, speedFit));
+  const speedSize = Math.max(24, Math.min(baseSpeed, speedFit));
   const clusterH = Math.round(speedSize * 0.8 + 34);
   const keyW = (inner - sosKeyW - 3 * CONTROL_GAP) / 3;
   return {
@@ -111,7 +111,7 @@ export function liveLayout({ width, height, insets, glove }: LiveLayoutInput): L
     infoCardsMaxH: Math.max(120, Math.min(220, Math.round(usable * 0.28))),
     topChromeH: HEADER_PAD + HEADER_BAR_H + HEADER_PAD + t.plateH + HEADER_PAD,
     sideColumnW: t.sideBtn + gutter,
-    keyLabelSize: keyW < 66 ? 10 : 11.5,
+    keyLabelSize: keyW < 66 ? 10 : keyW < 78 ? 11 : 11.5,
   };
 }
 

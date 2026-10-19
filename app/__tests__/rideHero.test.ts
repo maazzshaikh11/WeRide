@@ -1,5 +1,6 @@
 import type { Ride } from '../src/models/domain';
 import { countdownLabel, pastDestinations, pickNextRide, upcomingRides, isUpcoming } from '../src/utils/rideHero';
+import { KvForRide } from '../src/screens/garage/parts/RideHero';
 
 const H = 3_600_000;
 const NOW = 1_800_000_000_000;
@@ -97,6 +98,22 @@ describe('countdownLabel', () => {
     [-3 * H, 'STARTED 3H AGO'],
   ])('start %i ms from now -> %s', (offset, label) => {
     expect(countdownLabel(NOW + offset, NOW)).toBe(label);
+  });
+});
+
+describe('KvForRide estimate marking', () => {
+  it('prefixes ≈ for a saved straight-line fallback, bare for road stats', () => {
+    const base = { id: 'r', route_stats: null } as any;
+    const est = KvForRide(
+      { ...base, route_stats: { distance_km: 322.9, eta_minutes: 484, safety_score: 1, path: [{ lat: 18.4, lng: 70.0 }, { lat: 19.2, lng: 72.9 }] } } as any,
+      'km',
+    );
+    expect(est.find((i) => i.label === 'Distance')?.value).toMatch(/^≈/);
+    const road = KvForRide(
+      { ...base, route_stats: { distance_km: 70.1, eta_minutes: 105, safety_score: 1, path: [{ lat: 0, lng: 0 }, { lat: 0, lng: 0.3 }, { lat: 0, lng: 0.63 }] } } as any,
+      'km',
+    );
+    expect(road.find((i) => i.label === 'Distance')?.value).not.toMatch(/^≈/);
   });
 });
 

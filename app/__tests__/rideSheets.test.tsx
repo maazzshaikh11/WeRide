@@ -154,4 +154,17 @@ describe('RideInfoSheet', () => {
     const t = mount(<RideInfoSheet visible onClose={jest.fn()} ride={null} />);
     expect(t.root.findAll((n) => n.props.testID === 'sheet-RideInfo' && typeof n.type === 'string')).toHaveLength(0);
   });
+  it('a planned ride offers Open roll call, a meetup ride Go to roll call', () => {
+    const onOpenRide = jest.fn();
+    const t = mount(<RideInfoSheet visible onClose={jest.fn()} ride={ride()} onOpenRide={onOpenRide} />);
+    press(t, 'Open roll call');
+    expect(onOpenRide).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
+    const m = mount(<RideInfoSheet visible onClose={jest.fn()} ride={ride({ status: 'meetup' })} onOpenRide={onOpenRide} />);
+    expect(has(m, 'Go to roll call')).toBe(true);
+    expect(has(m, 'Open roll call')).toBe(false);
+  });
+  it('no roll-call action without the handler, or for a live ride', () => {
+    expect(has(mount(<RideInfoSheet visible onClose={jest.fn()} ride={ride()} />), 'Open roll call')).toBe(false);
+    expect(has(mount(<RideInfoSheet visible onClose={jest.fn()} ride={ride({ status: 'live' })} onOpenRide={jest.fn()} />), 'roll call')).toBe(false);
+  });
 });

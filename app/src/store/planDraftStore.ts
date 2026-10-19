@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import type { Place, RidingStyle } from '../models/domain';
 import type { RouteAlternative } from '../models/routeResponse';
-import { DEFAULT_TIME_MIN, clampTime } from '../utils/planWhen';
+import { DEFAULT_TIME_MIN, clampTime, nextSlotMin } from '../utils/planWhen';
 
 export interface PlanStop {
   id: string;
@@ -33,8 +33,6 @@ export interface PlanDraft {
   timeMin: number;
   invitees: string[];
   pace: RidingStyle;
-  fuel: boolean;
-  chai: boolean;
   stops: PlanStop[];
 }
 
@@ -48,7 +46,9 @@ interface PlanDraftActions {
   stepTime: (deltaMin: number) => void;
   toggleInvitee: (uid: string) => void;
   setPace: (pace: RidingStyle) => void;
-  setStopFlag: (kind: 'fuel' | 'chai', on: boolean, stop?: PlanStop | null) => void;
+  /** Add a stop (searched place) or replace one with the same id. */
+  addStop: (stop: PlanStop) => void;
+  removeStop: (id: string) => void;
   reset: () => void;
   /** Start a new plan already pointing at a destination (Where next? chips). */
   prefill: (destination: Place) => void;
@@ -66,33 +66,28 @@ export const INITIAL_DRAFT: PlanDraft = {
   timeMin: DEFAULT_TIME_MIN,
   invitees: [],
   pace: 'Steady',
-  fuel: false,
-  chai: false,
   stops: [],
 };
-
-const STOP_ID = { fuel: 'plan-fuel', chai: 'plan-chai' } as const;
 
 export const usePlanDraftStore = create<PlanDraft & PlanDraftActions>((set) => ({
   ...INITIAL_DRAFT,
   setCrew: (crewId, invitees, touched = true) => set({ crewId, invitees, crewTouched: touched }),
   // A different start or destination invalidates the routes and the stops found along them.
-  setStart: (start) => set({ start, options: [], route: null, chosenOption: 0, fuel: false, chai: false, stops: [] }),
-  setDestination: (destination) => set({ destination, options: [], route: null, chosenOption: 0, fuel: false, chai: false, stops: [] }),
+  setStart: (start) => set({ start, options: [], route: null, chosenOption: 0, stops: [] }),
+  setDestination: (destination) => set({ destination, options: [], route: null, chosenOption: 0, stops: [] }),
   setOptions: (options, chosen = 0) => set({ options, chosenOption: chosen, route: options[chosen] ?? null }),
   chooseOption: (index) =>
-    set((s) => (s.options[index] ? { chosenOption: index, route: s.options[index], fuel: false, chai: false, stops: [] } : s)),
-  setDay: (dayOffset) => set({ dayOffset }),
+    set((s) => (s.options[index] ? { chosenOption: index, route: s.options[index], stops: [] } : s)),
+  setDay: (dayOffset) =>
+    // Picking Today with a time that already passed (e.g. the 6:30 AM default
+    // opened at noon) snaps forward to the next roll-out slot so the rider can
+    // start now; a later time they already chose is kept.
+    set((s) => (dayOffset === 0 ? { dayOffset, timeMin: Math.max(s.timeMin, nextSlotMin(new Date())) } : { dayOffset })),
   stepTime: (deltaMin) => set((s) => ({ timeMin: clampTime(s.timeMin + deltaMin) })),
   toggleInvitee: (uid) => set((s) => ({ invitees: s.invitees.includes(uid) ? s.invitees.filter((u) => u !== uid) : [...s.invitees, uid] })),
   setPace: (pace) => set({ pace }),
-  setStopFlag: (kind, on, stop) =>
-    set((s) => {
-      const rest = s.stops.filter((x) => x.id !== STOP_ID[kind]);
-      return { [kind]: on, stops: on && stop ? [...rest, stop] : rest } as Partial<PlanDraft>;
-    }),
+  addStop: (stop) => set((s) => ({ stops: [...s.stops.filter((x) => x.id !== stop.id), stop] })),
+  removeStop: (id) => set((s) => ({ stops: s.stops.filter((x) => x.id !== id) })),
   reset: () => set({ ...INITIAL_DRAFT }),
   prefill: (destination) => set({ ...INITIAL_DRAFT, destination }),
 }));
-
-export const PLAN_STOP_ID = STOP_ID;

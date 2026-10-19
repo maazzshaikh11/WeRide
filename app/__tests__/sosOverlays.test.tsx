@@ -77,7 +77,7 @@ const fix = (o: Record<string, unknown> = {}) => ({
   spoof_flag: false, nis_score: 0, accuracy_m: 4.2, ...o,
 });
 const SENT: OverlayState = { kind: 'sos-sent', sosId: 'sos-1', groupId: 'g1' };
-const session = (o: Record<string, unknown> = {}) => ({ sosId: 'sos-1', groupId: 'g1', drill: false, auto: false, startedMs: new Date(2025, 9, 11, 18, 43, 12).getTime(), fix: { lat: 18.9718, lng: 73.3902, accuracy_m: 4.2 }, queued: false, ...o });
+const session = (o: Record<string, unknown> = {}) => ({ sosId: 'sos-1', groupId: 'g1', drill: false, auto: false, startedMs: new Date(2025, 9, 11, 18, 43, 12).getTime(), fix: { lat: 18.9718, lng: 73.3902, accuracy_m: 4.2 }, queued: false, sms: null, ...o });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -175,13 +175,32 @@ describe('SosSentOverlay', () => {
     expect(has(t, 'Add an emergency contact in Me')).toBe(true);
   });
 
-  it('one "Text <name>" row per real contact; tapping opens the SMS composer with the location text', () => {
+  it('texted contacts: one done row each, with the number', () => {
     usePrefsStore.setState({ contacts: [{ id: 'c1', name: 'Mom', number: '+919800000000' }, { id: 'c2', name: 'Dad', number: '9811111111' }] });
+    useSosSessionStore.setState({ session: session({ sms: [{ id: 'c1', status: 'sent' }, { id: 'c2', status: 'sent' }] }) as never });
+    const t = render(<SosSentOverlay state={SENT} />);
+    expect(has(t, 'Texted Mom')).toBe(true);
+    expect(has(t, 'Texted Dad')).toBe(true);
+    expect(has(t, 'Sent automatically from this phone')).toBe(true);
+    expect(has(t, '+919800000000')).toBe(true);
+    expect(has(t, 'Text Mom')).toBe(false);
+  });
+
+  it('texts still going out: the rows say so (nobody has to tap)', () => {
+    usePrefsStore.setState({ contacts: [{ id: 'c1', name: 'Mom', number: '+919800000000' }] });
+    const t = render(<SosSentOverlay state={SENT} />);
+    expect(has(t, 'Texting Mom…')).toBe(true);
+    expect(has(t, 'Sending automatically from this phone')).toBe(true);
+  });
+
+  it('text not sent (permission off / failure / this phone can’t): tapping opens the SMS composer with the location text', () => {
+    usePrefsStore.setState({ contacts: [{ id: 'c1', name: 'Mom', number: '+919800000000' }, { id: 'c2', name: 'Dad', number: '9811111111' }, { id: 'c3', name: 'Sis', number: '9822222222' }] });
+    useSosSessionStore.setState({ session: session({ sms: [{ id: 'c1', status: 'blocked' }, { id: 'c2', status: 'failed' }, { id: 'c3', status: 'unsupported' }] }) as never });
     const t = render(<SosSentOverlay state={SENT} />);
     expect(has(t, 'Text Mom')).toBe(true);
-    expect(has(t, 'Text Dad')).toBe(true);
-    expect(has(t, '+919800000000')).toBe(true);
-    expect(has(t, 'Opens your messages — we can’t send SMS for you')).toBe(true);
+    expect(has(t, 'SMS permission is off — tap to send it yourself')).toBe(true);
+    expect(has(t, 'Couldn’t send it automatically — tap to send it yourself')).toBe(true);
+    expect(has(t, 'This phone can’t text for you — tap to send it yourself')).toBe(true);
     press(t, 'sos-text-c1');
     const url = (Linking.openURL as jest.Mock).mock.calls[0][0] as string;
     expect(url.startsWith('sms:+919800000000?body=')).toBe(true);
@@ -190,6 +209,7 @@ describe('SosSentOverlay', () => {
 
   it('SMS composer failing to open is reported, not swallowed', async () => {
     usePrefsStore.setState({ contacts: [{ id: 'c1', name: 'Mom', number: '+919800000000' }] });
+    useSosSessionStore.setState({ session: session({ sms: [{ id: 'c1', status: 'failed' }] }) as never });
     (Linking.openURL as jest.Mock).mockRejectedValue(new Error('no app'));
     const t = render(<SosSentOverlay state={SENT} />);
     press(t, 'sos-text-c1');
@@ -275,12 +295,14 @@ describe('SosSentOverlay', () => {
     beforeEach(() => useSosSessionStore.setState({ session: session({ sosId: undefined, drill: true }) as never }));
 
     it.each(CASES)('banner, PRACTICE, nothing is sent (%s %s)', (id, scheme) => {
+      usePrefsStore.setState({ contacts: [{ id: 'c1', name: 'Mom', number: '+919800000000' }] });
       const t = render(<SosSentOverlay state={DRILL} />, id, scheme);
       expect(exists(t, 'sos-drill-banner')).toBe(true);
       expect(has(t, 'DRILL ∙ NOBODY IS ALERTED')).toBe(true);
       expect(has(t, 'PRACTICE')).toBe(true);
       expect(has(t, 'Crew would be alerted')).toBe(true);
       expect(has(t, 'End drill')).toBe(true);
+      expect(has(t, 'Opens your messages — a drill texts nobody')).toBe(true);
       expect(exists(t, 'sos-cancel-hold')).toBe(false);
       expect(mockResponderCb).toBeNull(); // no responders watched for a drill
     });

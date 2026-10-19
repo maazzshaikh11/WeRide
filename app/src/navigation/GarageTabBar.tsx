@@ -7,16 +7,18 @@
 import React, { useEffect, useRef } from 'react';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { CommonActions } from '@react-navigation/native';
-import { View, Animated, Text } from 'react-native';
+import { View, Animated, Text, StyleSheet } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GARAGE_COLUMN } from '../theme/responsive';
 import { CAP } from '../theme/textPolicy';
 import { useStyles, useTheme } from '../theme/ThemeProvider';
-import { PressableScale, Motion, useReducedMotion, haptic, Icon, IconName } from '../ui';
+import { PressableScale, Motion, useReducedMotion, haptic, Icon, IconName, TAB_BAR_HEIGHT } from '../ui';
+import { useSheetStore } from '../store/sheetStore';
 import type { GarageTabParamList } from './types';
 
-export const TAB_BAR_HEIGHT = 64;
+export { TAB_BAR_HEIGHT } from '../ui';
 
 /** Label + icon of each tab (the screens themselves are wired in GarageTabs). */
 export const GARAGE_TAB_META = [
@@ -65,14 +67,31 @@ function TabItem({ label, icon, focused }: { label: string; icon: IconName; focu
 
 export function GarageTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
-  const styles = useStyles(({ colors: c }) => ({
-    // The bar's background and rule span the screen; its tabs sit in a centred column on tablets.
-    bar: { backgroundColor: c.bg, borderTopWidth: 1, borderTopColor: c.line, paddingTop: 8, alignItems: 'center' },
+  const { colors } = useTheme();
+  // Sheets render inside their screen; this bar floats above the screens, so it
+  // would cover them. Step aside while any sheet is on screen.
+  const sheetOpen = useSheetStore((st) => st.open > 0);
+  const styles = useStyles(() => ({
+    // Floating overlay (demo .tabbar): pinned to the bottom, content scrolls behind it.
+    bar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 8, alignItems: 'center' },
     row: { flexDirection: 'row', width: '100%', maxWidth: GARAGE_COLUMN, paddingHorizontal: 14, gap: 6, flex: 1 },
     tab: { flex: 1, minWidth: 44, alignItems: 'center', justifyContent: 'flex-start' },
   }));
+  const height = TAB_BAR_HEIGHT + insets.bottom;
+  if (sheetOpen) return null;
   return (
-    <View testID="garage-tab-bar" style={[styles.bar, { height: TAB_BAR_HEIGHT + insets.bottom, paddingBottom: insets.bottom }]}>
+    <View testID="garage-tab-bar" pointerEvents="box-none" style={[styles.bar, { height, paddingBottom: insets.bottom }]}>
+      {/* demo .tabbar gradient: the page colour fades up out of the tabs, so it overlays rather than looking like a bar */}
+      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" pointerEvents="none">
+        <Defs>
+          <LinearGradient id="tabfade" x1="0" y1="1" x2="0" y2="0">
+            <Stop offset="0" stopColor={colors.bg} stopOpacity={1} />
+            <Stop offset="0.62" stopColor={colors.bg} stopOpacity={1} />
+            <Stop offset="1" stopColor={colors.bg} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill="url(#tabfade)" />
+      </Svg>
       <View style={styles.row}>
         {state.routes.map((route, index) => {
           const { options } = descriptors[route.key];

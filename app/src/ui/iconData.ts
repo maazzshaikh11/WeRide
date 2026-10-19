@@ -66,6 +66,12 @@ export const ICONS = {
   speak: [{"t":"path","d":"M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"}],
   map: [{"t":"path","d":"M3.5 6.5l5.5-2.3 6 2.3 5.5-2.3v13l-5.5 2.3-6-2.3-5.5 2.3zM9 4.2v13M15 6.5v13"}],
   group: [{"t":"circle","cx":"7","cy":"9","r":"2.6"},{"t":"circle","cx":"17","cy":"9","r":"2.6"},{"t":"circle","cx":"12","cy":"15","r":"2.6"}],
+  // turn-by-turn maneuver arrows (stroke style, like the route/nav arrows)
+  aleft: [{"t":"path","d":"M19 12H6M9 6l-6 6 6 6"}],
+  aright: [{"t":"path","d":"M5 12h13M15 6l6 6-6 6"}],
+  aup: [{"t":"path","d":"M12 6v12M6 10l6-6 6 6"}],
+  auturn: [{"t":"path","d":"M18 7v6a5 5 0 0 1-10 0V3.5M8 5l-2-1 2-1"}],
+  aroundb: [{"t":"circle","cx":"12","cy":"12","r":"6.5"},{"t":"path","d":"M16.5 8.5L12 21M19 12h-7"}],
 } satisfies Record<string, IconPrim[]>;
 
 export type IconName = keyof typeof ICONS;

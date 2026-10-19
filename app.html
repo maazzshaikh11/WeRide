@@ -1,0 +1,1975 @@
+<!doctype html>
+<!--
+  app.html — WeRide end-to-end interactive UI mockup (single file, no build, no network).
+  HOW TO RUN: open this file in any browser (Chrome/Safari/Edge). Everything is local;
+  nothing real is sent (auth, SOS, contacts, photos, voice are all simulated).
+  WHAT IT IS: the complete WeRide journey — onboard → plan a group ride → crew → live
+  ride with GPS/IMU diagnostics → hazards/SOS → VOX voice → trips/settings → reset.
+  Design language: Material 3 Expressive on WeRide's identity (ember #FF4D00, paper/
+  asphalt, road-sign plates) + glass-as-chrome over the map. Fonts: bundled Overpass
+  (SIL OFL), same files the approved demo.html embeds.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WeRide — full app mockup</title>
+<style>
+/* ===== design tokens (M3 Expressive-informed × WeRide identity) ===== */
+:root{
+  --bg:#F7F4EC; --bg2:#EFEAE0; --card:#FFFFFF; --card2:#F1EDE3;
+  --ink:#1C1A16; --ink2:#5A554B; --ink3:#8B8578;
+  --line:#E3DED2; --line2:#CFC9BA;
+  --pri:#FF4D00; --priInk:#14140F;
+  --ok:#147A47; --bad:#D92B24; --warn:#B25E00; --info:#1B55C9;
+  --scrim:rgba(20,19,15,.44);
+  --glass:rgba(255,255,255,.72); --glassBd:rgba(28,26,22,.16); --glassHi:rgba(255,255,255,.85);
+  --pothole:#B25E00; --oil:#5A554B; --crash:#D92B24; --debris:#B25E00; --animal:#147A47; --lane:#1B55C9; --weather:#1B55C9;
+  /* shape scale (M3) */
+  --r8:8px; --r12:12px; --r16:16px; --r20:20px; --r28:28px; --r48:48px;
+  /* motion */
+  --ease:cubic-bezier(.2,0,0,1); --enter:280ms; --press:90ms;
+  --shadow:0 6px 24px rgba(20,19,15,.10), 0 1px 3px rgba(20,19,15,.07);
+}
+html[data-theme="dark"]{
+  --bg:#14130F; --bg2:#1C1B16; --card:#201F19; --card2:#282721;
+  --ink:#F4EFE4; --ink2:#B8B2A4; --ink3:#837D6F;
+  --line:#2E2C24; --line2:#403D31;
+  --pri:#FF6A1A; --priInk:#1A1208;
+  --ok:#3DD68C; --bad:#FF6B5E; --warn:#FFD84D; --info:#7AA5FF;
+  --scrim:rgba(0,0,0,.55);
+  --glass:rgba(28,27,22,.66); --glassBd:rgba(244,239,228,.14); --glassHi:rgba(255,255,255,.07);
+  --shadow:0 6px 24px rgba(0,0,0,.4), 0 1px 3px rgba(0,0,0,.3);
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+html,body{margin:0; padding:0; height:100%}
+body{background:var(--bg2); font-family:'OP',system-ui,-apple-system,'Segoe UI',sans-serif; color:var(--ink);
+  display:flex; justify-content:center; font-size:16px; line-height:1.35}
+button{font:inherit; border:0; background:none; color:inherit; cursor:pointer; padding:0}
+input,textarea{font:inherit; color:inherit}
+.mono{font-family:'OPM','OP',monospace}
+.hide{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+
+/* phone frame — the demo runs as a focused phone column on desktop too */
+#frame{width:100%; max-width:432px; height:100dvh; background:var(--bg); position:relative; overflow:hidden;
+  display:flex; flex-direction:column; box-shadow:0 0 0 1px var(--line)}
+@media (min-width:480px){ #frame{height:min(100dvh - 24px, 900px); margin:12px 0; border-radius:40px; border:1px solid var(--line); overflow:hidden} }
+
+/* ===== text roles ===== */
+.t-display{font-family:'OP'; font-weight:900; font-size:40px; line-height:1.06; letter-spacing:-.5px; color:var(--ink)}
+.t-title{font-family:'OP'; font-weight:800; font-size:28px; line-height:1.15; letter-spacing:-.3px}
+.t-h2{font-family:'OP'; font-weight:800; font-size:22px; line-height:1.18; letter-spacing:-.2px}
+.t-h3{font-family:'OP'; font-weight:700; font-size:17px}
+.t-body{font-weight:400; font-size:16px; color:var(--ink2)}
+.t-sm{font-weight:400; font-size:13.5px; color:var(--ink2)}
+.t-xs{font-weight:400; font-size:12px; color:var(--ink3)}
+.t-label{font-family:'OP'; font-weight:800; font-size:11px; letter-spacing:1.4px; text-transform:uppercase; color:var(--ink3)}
+.t-num{font-family:'OPM','OP',monospace; font-size:17px; color:var(--ink)}
+.t-numxl{font-family:'OPM','OP',monospace; font-size:34px; line-height:1.1; color:var(--ink)}
+.ink0{color:var(--ink)} .ink2{color:var(--ink2)} .ink3{color:var(--ink3)}
+
+/* ===== layout ===== */
+.pad{padding:16px}
+.padl{padding:0 16px}
+.row{display:flex; align-items:center; gap:12px}
+.row-tight{display:flex; align-items:center; gap:8px}
+.col{display:flex; flex-direction:column}
+.grow{flex:1}
+.stack>*+*{margin-top:14px}
+.sp-8>*+*{margin-top:8px}
+.grid2{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+.grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:10px}
+.scroll{overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch}
+
+/* ===== surfaces ===== */
+.card{background:var(--card); border:1.5px solid var(--line); border-radius:16px; padding:14px}
+.card-raised{box-shadow:var(--shadow)}
+.glass{background:var(--glass); border:1px solid var(--glassBd); border-radius:16px;
+  backdrop-filter:blur(14px) saturate(1.4); -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  box-shadow:inset 0 1px 0 var(--glassHi), 0 8px 28px rgba(20,19,15,.18); position:relative}
+.glass-big{border-radius:20px}
+.plate{display:inline-flex; align-items:center; gap:6px; border-radius:8px; padding:3px 8px;
+  font-family:'OP'; font-weight:800; font-size:11px; letter-spacing:.6px; color:#fff; background:var(--ok); text-transform:uppercase}
+.plate.yellow{background:#FFC20E; color:#14140F} .plate.red{background:#D92B24}
+.plate.blue{background:#1B55C9} .plate.ember{background:var(--pri); color:#14140F}
+.plate.ghost{background:transparent; color:var(--ink3); border:1.5px solid var(--line2)}
+.pill-ok{background:rgba(20,122,71,.13)} .pill-bad{background:rgba(217,43,36,.13)}
+.pill-warn{background:rgba(255,194,14,.18)} .pill-info{background:rgba(27,85,201,.12)} .pill-pri{background:rgba(255,77,0,.14)}
+.statuspill{display:inline-flex; align-items:center; gap:6px; border-radius:99px; padding:4px 10px;
+  font-family:'OP'; font-weight:800; font-size:10.5px; letter-spacing:.6px; text-transform:uppercase}
+.statuspill i{width:7px; height:7px; border-radius:4px; display:inline-block}
+.ok-txt{color:var(--ok)} .bad-txt{color:var(--bad)} .warn-txt{color:var(--warn)} .info-txt{color:var(--info)} .pri-txt{color:var(--pri)}
+
+/* ===== buttons (≥48dp targets) ===== */
+.btn{min-height:52px; border-radius:14px; display:flex; align-items:center; justify-content:center; gap:8px;
+  font-family:'OP'; font-weight:800; font-size:16.5px; padding:0 18px; width:100%;
+  transition:transform var(--press) var(--ease), opacity .18s; user-select:none}
+.btn:active{transform:scale(.96)}
+.btn.primary{background:var(--pri); color:var(--priInk)}
+.btn.tonal{background:var(--card2); color:var(--ink)}
+.btn.ghost{border:1.5px solid var(--line2); color:var(--ink)}
+.btn.sos{background:#D92B24; color:#fff; border-radius:16px; min-height:56px}
+.btn.small{min-height:48px; font-size:14px; border-radius:12px; padding:0 14px}
+.btn.sm-btn{min-height:44px; font-size:13.5px; border-radius:10px; width:auto; padding:0 14px}
+.btn[disabled]{opacity:.45; pointer-events:none}
+.iconbtn{width:48px; height:48px; min-width:48px; border-radius:24px; display:flex; align-items:center; justify-content:center;
+  transition:transform var(--press) var(--ease)}
+.iconbtn:active{transform:scale(.92)}
+.iconbtn.filled{background:var(--card); border:1.5px solid var(--line)}
+.iconbtn.danger{background:#D92B24}
+.iconbtn.pri{background:var(--pri)}
+.textbtn{font-family:'OP'; font-weight:800; font-size:13.5px; min-height:44px; padding:0 4px; color:var(--ink)}
+
+/* chips — selectable pills */
+.chip{min-height:46px; border-radius:99px; border:1.5px solid var(--line2); padding:10px 14px;
+  display:inline-flex; align-items:center; gap:6px; font-family:'OP'; font-weight:700; font-size:13.5px; color:var(--ink2);
+  transition:all .18s var(--ease); user-select:none}
+.chip:active{transform:scale(.96)}
+.chip.on{border-color:var(--pri); color:var(--ink); background:var(--card); font-weight:800}
+.chips{display:flex; flex-wrap:wrap; gap:8px}
+
+/* rows / tiles */
+.lr{min-height:56px; display:flex; align-items:center; gap:12px; padding:8px 14px;
+  background:var(--card); border:1.5px solid var(--line); border-radius:16px; width:100%;
+  transition:transform var(--press) var(--ease); text-align:left}
+.lr:active{transform:scale(.985)}
+.lr .ii{width:38px; height:38px; border-radius:12px; background:var(--card2); display:flex; align-items:center; justify-content:center; flex:none}
+.tile{background:var(--card); border:1.5px solid var(--line); border-radius:16px; padding:12px; flex:1}
+.tile .v{font-family:'OPM','OP',monospace; font-size:17px; color:var(--ink)}
+.tile .l,.tile .label{margin-top:3px}
+.saved{display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:14px; border:1.5px solid var(--line); background:var(--card); width:100%; text-align:left; transition:transform var(--press) var(--ease)}
+.saved:active{transform:scale(.98)}
+
+/* segmented + toggle + fields */
+.seg{display:flex; gap:2px; background:var(--card2); border-radius:16px; padding:3px}
+.seg button{flex:1; min-height:46px; border-radius:12px; font-family:'OP'; font-weight:700; font-size:13.5px; color:var(--ink2)}
+.seg button.on{background:var(--card); color:var(--ink); font-weight:800; box-shadow:0 1px 4px rgba(20,19,15,.08)}
+.toggle{width:52px; height:34px; border-radius:17px; background:var(--card2); border:1.5px solid var(--line2); position:relative; transition:background .18s, border-color .18s; flex:none}
+.toggle.on{background:var(--pri); border-color:var(--pri)}
+.toggle .k{position:absolute; top:2.5px; left:3px; width:25px; height:25px; border-radius:14px; background:var(--ink3); transition:transform .2s var(--ease), background .18s}
+.toggle.on .k{transform:translateX(18px); background:var(--priInk)}
+.field{display:flex; align-items:center; gap:10px; background:var(--card); border:1.5px solid var(--line2); border-radius:16px; min-height:52px; padding:0 14px}
+.field input{border:0; background:none; outline:none; flex:1; min-width:0}
+.field:focus-within{border-color:var(--pri)}
+.flabel{font-family:'OP'; font-weight:800; font-size:12px; letter-spacing:1.3px; text-transform:uppercase; color:var(--ink3); margin-bottom:8px; display:block}
+
+/* otp boxes */
+.otp{display:flex; gap:8px; justify-content:center}
+.otp b{width:46px; height:56px; border-radius:16px; border:3px solid var(--line2); background:var(--card);
+  display:flex; align-items:center; justify-content:center; font-family:'OPM','OP',monospace; font-size:20px; color:var(--ink)}
+.otp b.f{border-color:var(--pri)} .otp b.err{border-color:var(--bad); color:var(--bad)}
+.otp.err b{border-color:var(--bad)}
+.keypad{display:grid; grid-template-columns:repeat(3,1fr); gap:8px}
+.keypad button{min-height:52px; border-radius:16px; background:var(--card); border:1.5px solid var(--line);
+  font-family:'OPM','OP',monospace; font-size:19px; color:var(--ink); transition:transform var(--press) var(--ease)}
+.keypad button:active{transform:scale(.95)}
+
+/* ===== screens + transitions ===== */
+#screenarea{flex:1; position:relative; overflow:hidden; display:flex; flex-direction:column}
+.screen{position:absolute; inset:0; display:flex; flex-direction:column; background:var(--bg);
+  animation:enter var(--enter) var(--ease) both}
+.screen.no-anim{animation:none}
+@keyframes enter{from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:none}}
+.stagger>*{animation:enter var(--enter) var(--ease) both}
+.stagger>*:nth-child(2){animation-delay:45ms} .stagger>*:nth-child(3){animation-delay:90ms}
+.stagger>*:nth-child(4){animation-delay:135ms} .stagger>*:nth-child(5){animation-delay:180ms} .stagger>*:nth-child(n+6){animation-delay:225ms}
+
+/* app header */
+.hdr{padding:10px 16px 8px; display:flex; align-items:center; gap:10px; min-height:56px}
+.hdr .tt{font-family:'OP'; font-weight:800; font-size:20px; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.hdr small{display:block; font-weight:400; font-size:12px; color:var(--ink3); font-family:'OP'; font-weight:400}
+.brand{display:flex; align-items:center; gap:8px}
+.brand .mark{width:30px; height:30px; border-radius:9px; background:var(--pri); display:flex; align-items:center; justify-content:center; color:#14140F; font-family:'OP'; font-weight:900; font-size:17px}
+.demo-chip{font-family:'OP'; font-weight:800; font-size:10px; letter-spacing:1px; color:var(--ink3); border:1.5px solid var(--line2); border-radius:99px; padding:3px 8px; text-transform:uppercase}
+
+/* floating dock (glass chrome) */
+.dock{position:absolute; left:50%; transform:translateX(-50%); bottom:calc(10px + env(safe-area-inset-bottom, 0px));
+  width:min(92%, 392px); z-index:40}
+.dock-inner{display:flex; gap:2px; padding:5px; border-radius:99px}
+.dock button{flex:1; min-height:46px; border-radius:99px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; color:var(--ink3); font-family:'OP'; font-weight:800; font-size:10px; letter-spacing:.8px; text-transform:uppercase; position:relative; transition:color .18s}
+.dock button.on{color:var(--priInk)}
+.dock button.on .well{opacity:1; transform:scale(1)}
+.dock .well{position:absolute; inset:3px; border-radius:99px; background:var(--pri); opacity:0; transform:scale(.85); transition:all .25s cubic-bezier(.2,0,0,1)}
+
+/* sheets (transaction layer) */
+.backdrop{position:absolute; inset:0; background:var(--scrim); opacity:0; transition:opacity .2s var(--ease); z-index:60}
+.backdrop.on{opacity:1}
+.sheet{position:absolute; left:0; right:0; bottom:0; z-index:61; background:var(--card); border-radius:28px 28px 0 0;
+  padding:8px 16px calc(14px + env(safe-area-inset-bottom,0px)); max-height:82%;
+  transform:translateY(110%); transition:transform .32s cubic-bezier(.2,0,0,1)}
+.sheet.glassy{background:var(--glass); backdrop-filter:blur(18px) saturate(1.4); -webkit-backdrop-filter:blur(18px) saturate(1.4); border:1px solid var(--glassBd); border-bottom:0}
+.sheet.on{transform:translateY(0)}
+.sheet .grab{width:40px; height:4px; border-radius:2px; background:var(--line2); margin:2px auto 10px}
+.sheet .sh{display:flex; align-items:center; gap:8px; margin-bottom:10px}
+.sheet .sh .t{flex:1; min-width:0}
+.sheet-body{max-height:56vh; overflow-y:auto; overscroll-behavior:contain}
+.shclose{width:40px; height:40px; min-width:40px; border-radius:20px; background:var(--card2); display:flex; align-items:center; justify-content:center}
+.solidbody{background:var(--card); border-radius:16px; padding:12px}
+
+/* toast */
+#toast{position:absolute; left:16px; right:16px; bottom:calc(84px + env(safe-area-inset-bottom,0px)); z-index:80;
+  display:flex; flex-direction:column; gap:8px; pointer-events:none}
+.toast{background:var(--ink); color:var(--bg); border-radius:14px; padding:12px 14px; font-size:13.5px; font-weight:500;
+  display:flex; gap:8px; align-items:center; animation:enter .25s var(--ease) both; max-width:100%}
+.toast.err{background:#B42318; color:#fff}
+
+/* empty / loading states */
+.dots{display:flex; gap:9px; height:14px; align-items:center; justify-content:center}
+.dots i{width:10px; height:10px; border-radius:5px; background:var(--pri); animation:dot 1s infinite var(--ease)}
+.dots i:nth-child(2){animation-delay:.13s} .dots i:nth-child(3){animation-delay:.26s}
+@keyframes dot{0%,100%{transform:scale(.75); opacity:.4} 50%{transform:scale(1.25); opacity:1}}
+
+/* ===== map (SVG sketch — never blank, no tokens needed) ===== */
+.mapwrap{position:relative; flex:1; min-height:0; background:var(--mapbg); overflow:hidden}
+.mapwrap svg.map{position:absolute; inset:0; width:100%; height:100%; display:block}
+.mpin{position:absolute; transform:translate(-50%,-100%); display:flex; flex-direction:column; align-items:center; gap:2px; z-index:5}
+.mpin .ic{width:34px; height:34px; border-radius:17px 17px 17px 4px; background:var(--pri); color:#14140F; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 12px rgba(20,19,15,.3); transform:rotate(0deg); border:2.5px solid #fff3}
+.mpin.stop .ic{background:var(--card2); color:var(--ink); border-color:var(--ink3)}
+.mpin.dest .ic{background:var(--ink); color:var(--bg)}
+.mpin .cap{background:var(--card); border:1px solid var(--line); border-radius:8px; padding:2px 7px; font-size:11px; font-weight:700; white-space:nowrap; box-shadow:0 2px 6px rgba(20,19,15,.12)}
+.moving{position:absolute; transform:translate(-50%,-50%); z-index:6; width:38px; height:38px}
+.moving .ring{position:absolute; inset:-8px; border-radius:50%; background:rgba(255,77,0,.25); animation:pulse 1.4s infinite}
+html[data-theme="dark"] .moving .ring{background:rgba(255,106,26,.3)}
+.moving .dot{position:absolute; inset:5px; border-radius:50%; background:var(--pri); border:2.5px solid #fff; box-shadow:0 3px 10px rgba(20,19,15,.35)}
+@keyframes pulse{0%{transform:scale(.6); opacity:.9} 100%{transform:scale(1.5); opacity:0}}
+.mapctrl{position:absolute; right:12px; top:12px; z-index:7; display:flex; flex-direction:column; gap:8px}
+.mapctrl .iconbtn{background:none; border:0}
+.sos-fab-wrap{position:absolute; left:0; right:0; bottom:calc(78px + env(safe-area-inset-bottom,0px)); z-index:41; display:flex; justify-content:center; pointer-events:none}
+.sos-fab-wrap>*{pointer-events:auto}
+
+/* hazard diamonds on map */
+.hz{position:absolute; transform:translate(-50%,-50%); z-index:4; width:26px; height:26px; display:flex; align-items:center; justify-content:center}
+.hz i{width:18px; height:18px; background:var(--hc,#B25E00); transform:rotate(45deg); border-radius:4px; display:block; box-shadow:0 2px 6px rgba(20,19,15,.3); border:2px solid #fff8}
+.hz .n{position:absolute; top:-16px; font-size:10px; font-weight:800; color:var(--hc,#B25E00); white-space:nowrap; background:var(--card); border-radius:6px; padding:1px 5px; border:1px solid var(--line)}
+
+/* route line draw-in */
+.drawin{stroke-dasharray:1200; stroke-dashoffset:1200; animation:draw 1.1s var(--ease) .2s forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+
+/* ===== onboarding ===== */
+.splash{position:absolute; inset:0; background:var(--bg); z-index:100; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px}
+.splash .mark{width:84px; height:84px; border-radius:26px; background:var(--pri); display:flex; align-items:center; justify-content:center;
+  color:#14140F; font-family:'OP'; font-weight:900; font-size:44px; animation:markin .7s cubic-bezier(.2,0,0,1) both}
+.splash .wm{opacity:0; animation:wm .5s .45s var(--ease) forwards; text-align:center}
+@keyframes markin{from{transform:scale(.5) rotate(-8deg); opacity:0} to{transform:none; opacity:1}}
+@keyframes wm{from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:none}}
+.carousel-pages{flex-direction:row; transition:transform .35s var(--ease)}
+.carousel-pages>div{min-width:100%; padding:8px 22px; display:flex; flex-direction:column; gap:14px}
+.dotrow{display:flex; gap:6px; justify-content:center}
+.dotrow i{width:8px; height:8px; border-radius:4px; background:var(--line2); transition:all .25s var(--ease)}
+.dotrow i.on{width:22px; background:var(--pri)}
+
+/* SOS button + countdown */
+.sos-live{width:88px; height:88px; border-radius:50%; background:#D92B24; color:#fff; font-family:'OP'; font-weight:900; font-size:21px;
+  box-shadow:0 6px 22px rgba(217,43,36,.45); display:flex; align-items:center; justify-content:center; position:relative; transition:transform var(--press) var(--ease)}
+.sos-live:active{transform:scale(.94)}
+.sos-live .ring{position:absolute; inset:-9px; border-radius:50%; border:3px solid rgba(217,43,36,.35); border-top-color:#D92B24; animation:spin 1s linear infinite; opacity:0}
+.sos-live.arming .ring{opacity:1}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sos-hold{width:150px; height:150px; border-radius:50%; background:#D92B24; color:#fff; font-family:'OP'; font-weight:900; font-size:30px;
+  display:flex; align-items:center; justify-content:center; position:relative; box-shadow:0 8px 30px rgba(217,43,36,.5); transition:transform .12s; user-select:none}
+.sos-hold:active{transform:scale(.96)}
+.sos-hold .fill{position:absolute; inset:6px; border-radius:50%; background:rgba(0,0,0,.28); transform:scale(0); transform-origin:50% 50%; transition:transform 1.4s linear}
+.sos-hold.holding .fill{transform:scale(1)}
+.sos-count{font-family:'OPM','OP',monospace; font-size:96px; font-weight:700; color:var(--bad); line-height:1}
+.cancelslide{position:relative; height:58px; border-radius:29px; background:var(--card2); border:1.5px solid var(--line2); overflow:hidden; width:100%}
+.cancelslide .lbl{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--ink2); font-family:'OP'; font-weight:800; font-size:14px; letter-spacing:.5px}
+.cancelslide .knob{position:absolute; top:3px; bottom:3px; left:3px; width:88px; border-radius:26px; background:var(--bad); color:#fff;
+  display:flex; align-items:center; justify-content:center; font-family:'OP'; font-weight:800; font-size:22px; touch-action:none; cursor:grab; z-index:2}
+
+/* VOX orb */
+.vxorb{width:140px; height:140px; border-radius:50%; margin:0 auto; position:relative; display:flex; align-items:center; justify-content:center;
+  background:var(--card); border:1.5px solid var(--line); transition:background .25s,border-color .25s; box-shadow:var(--shadow)}
+.vxorb .core{width:74px; height:74px; border-radius:50%; background:var(--card2); display:flex; align-items:center; justify-content:center; transition:all .25s var(--ease)}
+.vxorb.live{border-color:var(--pri)}
+.vxorb.live .core{background:var(--pri); transform:scale(1.12); animation:orb 1.3s infinite}
+.vxorb.send .core{background:var(--ok); transform:scale(1.05)}
+.vxorb.err .core{background:var(--bad)}
+@keyframes orb{0%,100%{transform:scale(1.08)} 50%{transform:scale(1.22)}}
+.wave{display:flex; gap:4px; align-items:center; height:26px; justify-content:center}
+.wave i{width:4px; height:8px; border-radius:2px; background:var(--pri); transform:scaleY(.4)}
+.wave.live i{animation:wv 1s infinite}
+.wave.live i:nth-child(2){animation-delay:.12s}.wave.live i:nth-child(3){animation-delay:.24s}
+.wave.live i:nth-child(4){animation-delay:.36s}.wave.live i:nth-child(5){animation-delay:.48s}
+@keyframes wv{0%,100%{transform:scaleY(.35)} 50%{transform:scaleY(1.6)}}
+
+/* misc */
+.hr{height:1.5px; background:var(--line); border-radius:1px; margin:6px 0}
+.warnbox{border-radius:16px; background:rgba(217,43,36,.10); border:1.5px solid rgba(217,43,36,.45); padding:12px; color:var(--bad); display:flex; gap:10px; align-items:flex-start}
+.warnbox.b{background:rgba(27,85,201,.10); border-color:rgba(27,85,201,.4); color:var(--info)}
+.avatarstack{display:flex}
+.avatarstack b{width:30px; height:30px; border-radius:16px; border:2px solid var(--card); background:var(--card2); color:var(--ink2);
+  font-family:'OP'; font-weight:800; font-size:10px; display:flex; align-items:center; justify-content:center; margin-left:-9px}
+.avatarstack b:first-child{margin-left:0; background:var(--pri); color:#14140F}
+.timeline{display:flex; flex-direction:column}
+.tl-row{display:flex; gap:12px}
+.tl-row .dotcol{display:flex; flex-direction:column; align-items:center}
+.tl-row .dot{width:12px; height:12px; border-radius:6px; background:var(--ink3); margin-top:4px}
+.tl-row.hot .dot{background:var(--bad)}
+.tl-row .stem{width:1.5px; flex:1; background:var(--line); margin:2px 0}
+.tl-row .tx{flex:1; padding-bottom:16px}
+.stars{display:flex; gap:6px; justify-content:center}
+.stars button{width:48px; height:48px; border-radius:12px; display:flex; align-items:center; justify-content:center; color:var(--line2)}
+.stars button.on{color:var(--pri)}
+.stars button:active{transform:scale(.9)}
+.list-item-note{font-size:12px; color:var(--ink3)}
+@media (prefers-reduced-motion:reduce){ *{animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important} }
+</style>
+<style>
+/* fonts: bundled Overpass (SIL OFL) — same face files the approved demo.html embeds */
+@font-face{font-family:'OP';src:url(data:font/woff2;base64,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) format('woff2');font-weight:400 900;font-display:block}
+@font-face{font-family:'OPM';src:url(data:font/woff2;base64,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) format('woff2');font-weight:400 700;font-display:block}
+
+</style>
+</head>
+
+<body>
+<div id="frame">
+  <div id="screenarea"></div>
+  <div id="toast"></div>
+</div>
+<script>
+/* ================================================================
+   WeRide app.html — state, data, router, map sketch, framework.
+   Vanilla JS, zero dependencies, zero network. All data simulated.
+   ================================================================ */
+'use strict';
+
+/* ---------- tiny utils ---------- */
+const $ = (s, el) => (el || document).querySelector(s);
+const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pad2 = (n) => String(n).padStart(2, '0');
+const nowHM = () => { const d = new Date(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+const plusHM = (mins) => { const d = new Date(new Date().getTime() + mins * 60000); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+
+/* ---------- icons (24-grid, 2.25 stroke, round caps — house icon language) ---------- */
+const P = {
+  route:'M6 21c0-7 12-13 12-17 M4 21a2.2 2.2 0 104.4 0 2.2 2.2 0 10-4.4 0 M15.8 4a2.2 2.2 0 104.4 0 2.2 2.2 0 10-4.4 0',
+  crews:'M9.5 11a3 3 0 100-6 3 3 0 000 6z M4 20c0-4.2 11-4.2 11 0 M16.5 12a2.3 2.3 0 100-4.6 2.3 2.3 0 000 4.6z M15 20c0-3.2 5.5-3.2 5.5 0',
+  log:'M6.7 3.5h10.6a2.2 2.2 0 012.2 2.2v12.6a2.2 2.2 0 01-2.2 2.2H6.7a2.2 2.2 0 01-2.2-2.2V5.7a2.2 2.2 0 012.2-2.2z M8.5 9h7 M8.5 13h7 M8.5 17h4',
+  me:'M12 11.2a3.4 3.4 0 100-6.8 3.4 3.4 0 000 6.8z M5 20.5c0-5 14-5 14 0',
+  sos:'M12 20.5A8.5 8.5 0 1012 3.5a8.5 8.5 0 000 17z M12 15.5a3.6 3.6 0 100-7.2 3.6 3.6 0 000 7.2z M12 3.5V8.3 M12 15.7V20.5 M3.5 12h4.8 M15.7 12h4.8',
+  hazard:'M12 3.6 21 20H3z M12 10v4.2 M12 16.9v.01',
+  mic:'M9.3 10V5.7A2.7 2.7 0 0112 3a2.7 2.7 0 012.7 2.7V10a2.7 2.7 0 01-2.7 2.7A2.7 2.7 0 019.3 10z M5.8 11a6.2 6.2 0 0012.4 0 M12 17.4V21',
+  bell:'M6.2 16v-5.4a5.8 5.8 0 0111.6 0V16l1.7 2.8H4.5zM9.7 21.4a2.4 2.4 0 004.6 0',
+  search:'M16.7 10.5a6.2 6.2 0 11-12.4 0 6.2 6.2 0 0112.4 0z M20.4 20.4l-4.9-4.9',
+  close:'M6.2 6.2 17.8 17.8 M17.8 6.2 6.2 17.8',
+  back:'M14.5 5.5 8 12l6.5 6.5', next:'M9.5 5.5 16 12l-6.5 6.5',
+  plus:'M12 5.2v13.6 M5.2 12h13.6',
+  check:'M5 12.6l4.6 4.6L19 7.6',
+  pin:'M12 20.5c4.2-4.6 6.6-8 6.6-11a6.6 6.6 0 10-13.2 0c0 3 2.4 6.4 6.6 11z M12 11.8a2.4 2.4 0 100-4.8 2.4 2.4 0 000 4.8z',
+  flag:'M6.5 21V4.2 M6.5 4.5c5-2.4 7.2 2 11.5.2V13c-4.3 1.8-6.5-2.6-11.5-.2z',
+  clock:'M20.6 12a8.6 8.6 0 11-17.2 0 8.6 8.6 0 0117.2 0z M12 7.2v5l3.4 2',
+  phone:'M5.2 7.4v9.2a2.4 2.4 0 002.4 2.4h8.8a2.4 2.4 0 002.4-2.4V7.4a2.4 2.4 0 00-2.4-2.4H7.6a2.4 2.4 0 00-2.4 2.4z M10.8 16.4h2.4',
+  star:'M12 3.8l2.5 5 5.5.9-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.5-.9z',
+  settings:'M12 15.2a3.2 3.2 0 100-6.4 3.2 3.2 0 000 6.4z M12 3.2v2.6 M12 18.2v2.6 M5.9 5.9l1.8 1.8 M16.3 16.3l1.8 1.8 M3.2 12h2.6 M18.2 12h2.6 M5.9 18.1l1.8-1.8 M16.3 7.7l1.8-1.8',
+  info:'M20.6 12a8.6 8.6 0 11-17.2 0 8.6 8.6 0 0117.2 0z M12 11v5.4 M12 8v.01',
+  camera:'M5.4 6.8h13.2a2.6 2.6 0 012.6 2.6v8a2.6 2.6 0 01-2.6 2.6H5.4A2.6 2.6 0 012.8 17.4v-8a2.6 2.6 0 012.6-2.6z M10.5 6.8 12.2 4.2h2.6l1.7 2.6 M15.3 13.9a3.3 3.3 0 11-6.6 0 3.3 3.3 0 016.6 0z',
+  share:'M3.7 12a2.3 2.3 0 104.6 0 2.3 2.3 0 10-4.6 0z M15.7 5.8a2.3 2.3 0 104.6 0 2.3 2.3 0 10-4.6 0z M15.7 18.2a2.3 2.3 0 104.6 0 2.3 2.3 0 10-4.6 0z M8.1 11.4l7.7-4.2 M8.1 12.6l7.7 4.2',
+  refresh:'M4.6 5.4v5h5 M19.4 18.6v-5h-5 M19.2 10.6a7.8 7.8 0 00-13-2.8 M4.8 13.4a7.8 7.8 0 0013 2.8',
+  user:'M12 11.2a3.4 3.4 0 100-6.8 3.4 3.4 0 000 6.8z M5.2 21c0-5 13.6-5 13.6 0',
+  shield:'M12 3l7.2 2.6v6c0 4.8-2.9 7.7-7.2 9-4.3-1.3-7.2-4.2-7.2-9v-6z M9 12.2l2.1 2.1 4.1-4.2',
+  trash:'M4.5 6.5h15 M8 6.5V4.9A1.4 1.4 0 019.4 3.5h5.2A1.4 1.4 0 0116 4.9v1.6 M6.2 6.5l.8 12.1A1.5 1.5 0 008.5 20h7a1.5 1.5 0 001.5-1.4l.8-12.1',
+  map:'M9 4.4 3.5 6.4v13.4L9 17.8 M15 6.2l5.5-2v13.4L15 19.7 M9 4.4v13.4 M15 6.2v13.5 M9 17.8l6 1.9',
+  navi:'M20.4 3.6 3.8 10.7l7.7 2.3 2.3 7.7z',
+  power:'M12 3.6v7.2 M6.8 6.6a7.9 7.9 0 0110.4 0 M7.2 10.7a6 6 0 109.6 0z',
+  dot:'M12 13a1 1 0 100-2 1 1 0 000 2z',
+};
+function ic(n, s = 24, cls = '', col = 'currentColor', w = 2.25) {
+  s = s || 24;
+  return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" class="${cls}"><path d="${P[n]}"/></svg>`;
+}
+
+/* ---------- simulated data (all local, all fake, India/Bengaluru) ---------- */
+const DATA = {
+  crew: { name: 'Deccan Riders', ride: 'Sunday dawn ride — Nandi Hills', code: 'WR-4821', lead: 'Priya' },
+  riders: [
+    { name: 'Priya', bike: 'Royal Enfield Himalayan', mask: '+91 98••• •2044', lead: true },
+    { name: 'Arjun', bike: 'KTM Duke 390', mask: '+91 97••• •8821' },
+    { name: 'Meera', bike: 'TVS Ronin', mask: '+91 96••• •7730' },
+    { name: 'Ishaan', bike: 'Bajaj Pulsar NS200', mask: '+91 99••• •1056' },
+  ],
+  saved: [
+    { label: 'Home', sub: 'HSR Layout, Sector 2', icon: 'me' },
+    { label: 'Work', sub: 'Embassy Tech Village, ORR', icon: 'user' },
+  ],
+  recents: [
+    'Nandi Hills Base Cafe', 'Cubbon Park Gate 3', 'Phoenix Mall of Asia', 'Lalbagh West Gate',
+  ],
+  suggest: [
+    'Nandi Hills Base Cafe', 'Nandi Hills viewpoint', 'Cubbon Park Gate 3', 'Lalbagh West Gate',
+    'Phoenix Mall of Asia', 'Embassy Tech Village, ORR', 'HSR Layout, Sector 2', 'Domlur flyover base',
+    'Kadugodi tree park', 'Channasandra junction',
+  ],
+  routes: [
+    { id: 'fast', name: 'Fastest', via: 'via Old Airport Rd & Hennur', km: 38.2, min: 65, tone: 'pri', eta: '6:40' },
+    { id: 'safe', name: 'Safest', via: 'via KR Puram hangover bridge', km: 41.5, min: 74, tone: 'ok', eta: '6:49' },
+  ],
+  hazards: [
+    { id: 'h1', type: 'pothole', where: 'Old Airport Rd, near Helicopter Museum', by: 'Arjun', ago: '12 min ago', conf: 4 },
+    { id: 'h2', type: 'oil', where: 'Domlur flyover, downhill ramp', by: 'Meera', ago: '25 min ago', conf: 3 },
+    { id: 'h3', type: 'debris', where: 'Kadugodi tree park service lane', by: 'Ishaan', ago: '40 min ago', conf: 5 },
+    { id: 'h4', type: 'animal', where: 'SG Hwy 44 wide curve', by: 'Priya', ago: '1 h ago', conf: 2 },
+    { id: 'h5', type: 'crash', where: 'Channasandra junction', by: 'Crew rider', ago: '2 h ago', conf: 6 },
+  ],
+  cats: [
+    { cat: 'pothole', label: 'Pothole / broken road', emoji: '⚠️' },
+    { cat: 'oil', label: 'Oil / fuel spill', emoji: '🛢' },
+    { cat: 'crash', label: 'Crash / accident', emoji: '💥' },
+    { cat: 'debris', label: 'Debris on lane', emoji: '🪨' },
+    { cat: 'animal', label: 'Animals / strays', emoji: '🐕' },
+    { cat: 'lane', label: 'Blocked / narrow lane', emoji: '🚧' },
+    { cat: 'weather', label: 'Bad weather', emoji: '🌧' },
+  ],
+  contacts: [
+    { name: 'Amma', mask: '+91 98••• •2104' },
+    { name: 'Dev (roomie)', mask: '+91 90••• •4481' },
+    { name: 'Coach Vijay', mask: '+91 95••• •6670' },
+  ],
+};
+
+/* ---------- state ---------- */
+const S = {
+  theme: 'system',            // 'system' | 'light' | 'dark'
+  logged: false,
+  user: { name: 'Rider', bike: '', phone: '' },
+  notifs: [
+    { id: 1, icon: 'shield', title: 'SOS resolved', sub: 'Practice SOS ended safely', time: '09:12', read: false },
+    { id: 2, icon: 'hazard', title: 'Hazard confirmed', sub: 'Your pothole report — 3 confirmations', time: '08:47', read: false },
+    { id: 3, icon: 'crews', title: 'Priya invited you', sub: 'Deccan Riders — Sunday dawn ride', time: 'Yesterday', read: true },
+    { id: 4, icon: 'bell', title: 'Route change', sub: 'Faster route found for Nandi ride', time: 'Yesterday', read: true },
+  ],
+  plan: null,                 // {dest, routeIdx, when}
+  meeting: null,              // {leadEta, joined:[names]}
+  trip: { phase: 'idle', speed: 0, heading: 0, km: 0, eta: 65, acc: 4, sensor: 'ok', spoof: false, routeBad: false },
+  sos: { phase: 'none', left: 10, practice: true, timeline: [] },
+  vox: { mode: 'idle', log: [] },
+  hazardsLive: [],            // reports added this session (appear on maps)
+  trips: [],
+  recents: [],
+  rated: null,
+};
+const sounds = { tick: null };
+function speak(txt) { S.vox.log.push({ who: 'vox', txt, at: nowHM() }); }
+
+/* ---------- theme + dock + toast ---------- */
+function applyTheme() {
+  const sys = matchMedia('(prefers-color-scheme: dark)').matches;
+  document.documentElement.dataset.theme = S.theme === 'system' ? (sys ? 'dark' : 'light') : S.theme;
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
+
+let toastTimer = null;
+function toast(msg, kind = '') {
+  const t = document.createElement('div');
+  t.className = 'toast ' + kind;
+  t.innerHTML = ic(kind === 'err' ? 'hazard' : 'check', 18) + esc(msg);
+  $('#toast').appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; }, 2200);
+  setTimeout(() => t.remove(), 2600);
+}
+
+/* ---------- map sketch ---------- */
+/* Deterministic pseudo-city: street grid + park + flyover curve. The same seed
+   always draws the same city so screens feel consistent between taps. */
+function mapSvg(opts = {}) {
+  const w = 430, h = Math.round(opts.h || 360);
+  const dark = document.documentElement.dataset.theme === 'dark';
+  const paper = dark ? '#181712' : '#F3EFE6', block = dark ? '#201F19' : '#EAE5D9',
+    road = dark ? '#2C2A22' : '#FFFFFF', caseC = dark ? '#23221B' : '#DDDACB', lab = dark ? '#6E6A5E' : '#8B8578';
+  const rc = opts.route === false ? null : (opts.routeColor || (dark ? '#FF6A1A' : '#FF4D00'));
+  const dim = opts.dim ? 0.35 : 1;
+  let roads = '';
+  for (let x = 40; x < w; x += 84) roads += `<rect x="${x}" y="0" width="14" height="${h}" fill="${road}" stroke="${caseC}" stroke-width="1"/>`;
+  for (let y = 34; y < h; y += 76) roads += `<rect x="0" y="${y}" width="${w}" height="11" fill="${road}" stroke="${caseC}" stroke-width="1"/>`;
+  roads += `<rect x="0" y="238" width="${w}" height="18" fill="${road}" stroke="${caseC}"/>`; // “flyover”
+  return `<svg class="map" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice">
+    <rect width="${w}" height="${h}" fill="${paper}"/>
+    <rect x="300" y="90" width="112" height="100" rx="14" fill="${block}"/>
+    <rect x="36" y="300" width="150" height="64" rx="14" fill="${block}"/>
+    <rect x="180" y="44" width="70" height="60" rx="10" fill="${block}"/>
+    ${roads}
+    <g opacity="${dim}">
+      ${rc ? `<path d="${opts.path || ROUTE_D}" fill="none" stroke="${rc}" stroke-opacity=".25" stroke-width="9" stroke-linecap="round"/>
+      <path d="${opts.path || ROUTE_D}" fill="none" stroke="${rc}" stroke-width="5.5" stroke-linecap="round" class="${opts.draw ? 'drawin' : ''}" id="routeline"/>` : ''}
+    </g>
+    <text x="52" y="${h - 10}" font-family="OP" font-size="10" fill="${lab}" letter-spacing="1">OLD AIRPORT RD</text>
+    <text x="236" y="230" font-family="OP" font-size="10" fill="${lab}" letter-spacing="1">KR PURAM FLYOVER</text>
+  </svg>`;
+}
+const ROUTE_D = 'M52 322 C 120 300, 128 260, 152 236 S 232 210, 246 176 S 320 120, 358 66';
+
+function pin(xPct, yPct, cls, cap) {
+  return `<div class="mpin ${cls}" style="left:${xPct}%;top:${yPct}%"><span class="ic">${cls === 'dest' ? ic('flag', 16) : ic('pin', 16)}</span>${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</div>`;
+}
+function hzPin(h, x, y) {
+  const color = { pothole: 'var(--pothole)', oil: 'var(--oil)', crash: 'var(--crash)', debris: 'var(--debris)', animal: 'var(--animal)', lane: 'var(--info)', weather: 'var(--info)' }[h.type] || 'var(--warn)';
+  return `<button class="hz" data-hz="${h.id}" style="left:${x}%;top:${y}%;--hc:${color}" aria-label="${esc(h.type)} hazard"><i></i></button>`;
+}
+/* progress point along the ROUTE_D path for the live pin (percent coords) */
+function pointOnRoute(p) {
+  const el = $('#routeline');
+  if (el && el.getTotalLength) {
+    const len = el.getTotalLength();
+    const pt = el.getPointAtLength(len * clamp(p, 0, 1));
+    const vb = el.ownerSVGElement.viewBox.baseVal;
+    return { x: (pt.x / vb.width) * 100, y: (pt.y / vb.height) * 100 };
+  }
+  return { x: 12 + 76 * p, y: 75 - 63 * p };
+}
+
+/* ---------- router ---------- */
+const R = { stack: [], fn: {} };
+function go(name, arg, opts = {}) {
+  R.stack.push({ name, arg });
+  paint(opts);
+}
+function back() { if (R.stack.length > 1) { R.stack.pop(); paint({ pop: true }); } }
+function resetRoute(name, arg) { R.stack = [{ name, arg }]; paint(); }
+function paint(opts = {}) {
+  closeSheet(true);
+  const cur = R.stack[R.stack.length - 1];
+  const area = $('#screenarea');
+  const def = R.fn[cur.name];
+  if (!def) { area.innerHTML = '<div class="pad">Screen missing</div>'; return; }
+  const old = area.firstElementChild;
+  const el = document.createElement('div');
+  el.className = 'screen' + (opts.pop || opts.noAnim ? ' no-anim' : '');
+  el.innerHTML = def.html(cur.arg);
+  area.appendChild(el);
+  if (old) old.remove();
+  def.mount && def.mount(el, cur.arg, opts);
+}
+
+/* ---------- bottom sheet ---------- */
+let sheetEl = null, sheetCb = null;
+function openSheet(inner, opts = {}) {
+  closeSheet(true);
+  const bd = document.createElement('div'); bd.className = 'backdrop';
+  sheetCb = opts.onClose || (() => closeSheet());
+  bd.addEventListener('click', () => sheetCb());
+  const sh = document.createElement('div'); sh.className = 'sheet' + (opts.glassy ? ' glassy' : '');
+  sh.innerHTML = `<div class="grab"></div>` + inner;
+  $('#frame').appendChild(bd); $('#frame').appendChild(sh);
+  requestAnimationFrame(() => { bd.classList.add('on'); sh.classList.add('on'); });
+  sheetEl = { bd, sh };
+  opts.mount && opts.mount(sh);
+  return sh;
+}
+function closeSheet(instant) {
+  if (!sheetEl) return;
+  if (instant) { sheetEl.bd.remove(); sheetEl.sh.remove(); sheetEl = null; return; }
+  sheetEl.bd.classList.remove('on'); sheetEl.sh.classList.remove('on');
+  const els = sheetEl; sheetEl = null;
+  setTimeout(() => { els.bd.remove(); els.sh.remove(); }, 340);
+}
+</script>
+
+<script>
+/* ================================================================ ONBOARDING ===== */
+R.fn.splash = {
+  html: () => `<div class="splash">
+    <div class="mark">W</div>
+    <div class="wm"><div class="t-title" style="text-align:center">WeRide</div>
+    <div class="t-sm" style="text-align:center">Design mockup — every action is simulated</div></div>
+  </div>`,
+  mount: () => {
+    setTimeout(() => go('carousel'), 1500);
+  },
+};
+
+R.fn.carousel = {
+  html: () => `
+  <div class="hdr"><div class="brand grow"><span class="mark">W</span><span class="tt">WeRide</span></div>
+    <button class="textbtn" id="skip">Skip</button></div>
+  <div style="flex:1; display:flex; flex-direction:column; min-height:0">
+    <div style="flex:1; overflow:hidden"><div class="carousel-pages" id="pages" style="height:100%; display:flex">` +
+      [['route', 'Ride together, tracked', 'Plan a group ride, meet up and follow everyone live — with GPS+IMU fusion that resists spoofed locations.'],
+       ['sos', 'Safety that answers fast', 'Two-phase SOS with a countdown you can cancel, crowdsourced hazard pins and location sharing you control.'],
+       ['mic', 'Hands-up? Say it', 'VOX keeps your crew talking on the road, and privacy-first FL means model updates never leave your phone untrained.']]
+      .map(([icn, t, s]) => `<div>
+        <div style="display:flex; justify-content:center; padding:26px 0 10px"><div class="glass" style="width:190px;height:190px;border-radius:48px;display:flex;align-items:center;justify-content:center">${ic(icn, 86, '', 'var(--pri)', 1.6)}</div></div>
+        <div class="t-h2" style="text-align:center">${t}</div>
+        <div class="t-body" style="text-align:center">${s}</div>
+      </div>`).join('') +
+    `</div></div>
+    <div class="pad" style="padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))">
+      <div class="dotrow" id="dots"><i class="on"></i><i></i><i></i></div>
+      <div class="row stack-0" style="gap:10px; margin-top:16px">
+        <button class="btn tonal" id="prev" style="flex:0 0 33%">Back</button>
+        <button class="btn primary" id="next" style="flex:1">Next</button>
+      </div>
+    </div>
+  </div>`,
+  mount(el) {
+    let i = 0;
+    const pages = $('#pages', el), dots = $$('#dots i', el), next = $('#next', el), prev = $('#prev', el);
+    const set = () => {
+      pages.style.transform = `translateX(-${i * 100}%)`;
+      dots.forEach((d, j) => d.classList.toggle('on', j === i));
+      next.textContent = i === 2 ? "Let's go" : 'Next';
+      prev.style.visibility = i ? 'visible' : 'hidden';
+    };
+    next.onclick = () => { if (i < 2) { i++; set(); } else go('phone'); };
+    prev.onclick = () => { if (i > 0) { i--; set(); } };
+    $('#skip', el).onclick = () => go('phone');
+    set();
+  },
+};
+
+R.fn.phone = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">Sign in</div><span class="demo-chip">Simulated</span></div>
+  <div class="scroll col grow" style="padding:8px 16px 20px; gap:16px">
+    <div class="t-h2">What's your number?</div>
+    <div class="t-sm">We use it only for crew coordination in this mockup. <b>Nothing is sent.</b></div>
+    <div>
+      <span class="flabel">Mobile number</span>
+      <div class="field"><span class="t-num" style="color:var(--ink3)">+91</span><input id="phone" inputmode="tel" maxlength="10" placeholder="98765 43210" style="font-family:'OPM',monospace">
+      </div>
+    </div>
+    <button class="btn primary" id="send">Send verification code</button>
+    <div class="t-xs" style="text-align:center">Demo OTP is <b>anything you type</b> — any 6 digits works.</div>
+  </div>`,
+  mount(el) {
+    const inp = $('#phone', el), send = $('#send', el);
+    inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 10); send.disabled = inp.value.length < 10; });
+    send.onclick = () => {
+      S.user.phone = '+91 ' + inp.value.slice(0, 5) + '•••• ' + inp.value.slice(-2) + '11';
+      go('otp');
+    };
+    send.disabled = true;
+    $('[data-back]', el).onclick = back;
+  },
+};
+
+R.fn.otp = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">Verify code</div><span class="demo-chip">Simulated</span></div>
+  <div class="col grow" style="padding:10px 16px 20px; gap:18px">
+    <div class="t-h2">Enter the 6-digit code</div>
+    <div class="t-sm">Sent to <b>${esc(S.user.phone)}</b> (mock).</div>
+    <div class="otp" id="otp"><b></b><b></b><b></b><b></b><b></b><b></b></div>
+    <div class="t-sm" id="msg" style="text-align:center; min-height:18px"></div>
+    <div class="keypad" id="kp" style="padding:0 6px"></div>
+    <button class="btn tonal small" id="resend">Resend code <b class="mono" id="rs"></b></button>
+  </div>`,
+  mount(el) {
+    let val = '', tries = 0, cd = 30;
+    const cells = $$('#otp b', el), kp = $('#kp', el), msg = $('#msg', el);
+    const draw = () => {
+      cells.forEach((c, i) => { c.textContent = val[i] ? '•' : ''; c.className = val[i] ? 'f' : ''; });
+      $('#otp', el).className = 'otp' + (msg.dataset.err ? ' err' : '');
+      $('#rs', el).textContent = cd ? `${cd}s` : '· ready';
+      $('#resend', el).disabled = cd > 0;
+    };
+    const tick = setInterval(() => { if (cd > 0) cd--; draw(); }, 1000);
+    for (const k of ['1','2','3','4','5','6','7','8','9','⌫','0','✓']) {
+      const b = document.createElement('button');
+      b.textContent = k; b.setAttribute('aria-label', k === '⌫' ? 'delete' : k === '✓' ? 'verify' : k);
+      b.onclick = () => {
+        msg.dataset.err = ''; msg.textContent = '';
+        if (k === '⌫') val = val.slice(0, -1);
+        else if (k === '✓') return check();
+        else if (val.length < 6) val += k;
+        draw();
+        if (val.length === 6) setTimeout(check, 260);
+      };
+      kp.appendChild(b);
+    }
+    function check() {
+      if (val.length !== 6) return;
+      tries++;
+      if (tries >= 3 && Math.random() < 1) { /* demo always succeeds; failure path via 'fail' demo below */ }
+      if (val === '000000' && !msg.dataset.shown) {
+        // honest failure state demo: type 000000 to see the error branch
+        msg.dataset.err = '1'; msg.textContent = 'That code didn’t match. Try again.';
+        msg.dataset.shown = '1'; val = ''; draw(); return;
+      }
+      clearInterval(tick);
+      S.logged = true;
+      toast('Signed in (simulated)');
+      go('perms');
+    }
+    $('#resend', el).onclick = () => { cd = 30; toast('Mock code re-sent'); draw(); };
+    $('[data-back]', el).onclick = () => { clearInterval(tick); back(); };
+    draw();
+  },
+};
+
+R.fn.perms = {
+  html: () => `
+  <div class="hdr"><div class="tt">Setup</div><span class="demo-chip">Simulated</span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div class="t-h2">What WeRide is allowed to do</div>
+    <div class="t-sm">Explained before it's asked — nothing is requested here, this is a mockup.</div>
+    ${[['pin', 'Location', 'Always-on while riding so crews and SOS can see where you are.'],
+       ['bell', 'Notifications', 'SOS alerts, hazard confirmations and ride invites.'],
+       ['mic', 'Microphone', 'VOX push-to-talk and optional voice commands.']]
+      .map(([i, t, s]) => `<div class="lr" style="cursor:default">
+        <span class="ii">${ic(i, 20)}</span>
+        <span class="grow"><span class="t-h3" style="display:block">${t}</span><span class="t-sm">${s}</span></span>
+        <button class="plate" data-allow="${t}">Allow</button></div>`).join('')}
+    <button class="btn primary" id="done">All set — continue</button>
+  </div>`,
+  mount(el) {
+    $$('#screenarea [data-allow]', el).forEach((b) => b.onclick = () => {
+      b.outerHTML = `<span class="plate"><span style="margin-right:2px">${ic('check', 12)}</span>Granted</span>`;
+      toast(`${b.dataset.allow} would be requested here (mock)`);
+    });
+    $('#done', el).onclick = () => go('profile');
+  },
+};
+
+R.fn.profile = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">Your rider card</div><span class="demo-chip">Simulated</span></div>
+  <div class="col grow stack" style="padding:6px 16px 20px">
+    <div class="t-h2">Introduce yourself to the crew</div>
+    <div>
+      <span class="flabel">Name</span>
+      <div class="field"><input id="nm" value="Rider" placeholder="Your name"></div>
+    </div>
+    <div>
+      <span class="flabel">Bike / vehicle</span>
+      <div class="field"><input id="bk" placeholder="e.g. KTM Duke 390" value=""></div>
+    </div>
+    <div class="card row"><span>${ic('shield', 22, '', 'var(--ok)')}</span>
+      <span class="t-sm grow">Emergency contacts you add are used only in a real SOS — in this mockup they stay on this page.</span></div>
+    <div class="grow"></div>
+    <button class="btn primary" id="go">Enter WeRide</button>
+  </div>`,
+  mount(el) {
+    $('#go', el).onclick = () => {
+      S.user.name = $('#nm', el).value.trim() || 'Rider';
+      S.user.bike = $('#bk', el).value.trim() || 'Two-wheeler';
+      go('main');
+    };
+    $('[data-back]', el).onclick = back;
+  },
+};
+
+/* ================================================================ MAIN TABS ===== */
+const M = { tab: 'ride' };
+const TABS = [
+  { key: 'ride', label: 'Ride', icon: 'route' },
+  { key: 'crews', label: 'Crews', icon: 'crews' },
+  { key: 'trips', label: 'Trips', icon: 'log' },
+  { key: 'me', label: 'Me', icon: 'me' },
+];
+
+R.fn.main = {
+  html: () => `<div id="tabmount" style="flex:1; display:flex; flex-direction:column; min-height:0; position:relative">${{
+    ride: tabRide, crews: tabCrews, trips: tabTrips, me: tabMe,
+  }[M.tab]()}</div>
+  <div class="dock"><div class="glass glass-big"><div class="dock-inner">${TABS.map((t) => `
+    <button class="${t.key === M.tab ? 'on' : ''}" data-tab="${t.key}" aria-selected="${t.key === M.tab}"><span class="well"></span>
+    ${ic(t.icon, 21, '', t.key === M.tab ? 'var(--priInk)' : 'currentColor')}<span>${t.label}</span></button>`).join('')}</div></div></div>`,
+  mount(el) {
+    $$('[data-tab]', el).forEach((b) => b.onclick = () => {
+      M.tab = b.dataset.tab;
+      b.closest('.dock').querySelectorAll('button').forEach((x) => {
+        const on = x.dataset.tab === M.tab;
+        x.classList.toggle('on', on); x.setAttribute('aria-selected', on);
+        x.querySelector('.well').style.opacity = on ? 1 : 0;
+        x.querySelector('.well').style.transform = on ? 'scale(1)' : 'scale(.85)';
+        x.querySelector('svg').setAttribute('stroke', on ? 'var(--priInk)' : 'currentColor');
+      });
+      $('#tabmount', el).innerHTML = { ride: tabRide, crews: tabCrews, trips: tabTrips, me: tabMe }[M.tab]();
+      bindTab(el, M.tab);
+    });
+    bindTab(el, M.tab);
+  },
+};
+
+/* --- Ride tab: map-first home, SOS pinned (Life360 pattern) --- */
+function tabRide() {
+  const live = S.trip.phase === 'live';
+  const next = S.plan;
+  return `
+  <div class="mapwrap">
+    ${mapSvg({ draw: !live })}
+    <div class="mpin" style="left:12%;top:88%"><span class="ic">${ic('me', 16)}</span><span class="cap">You</span></div>
+    ${next ? pin(83, 18, 'dest', esc(next.dest)) : ''}
+    ${hzPin(DATA.hazards[0], 30, 55)} ${hzPin(DATA.hazards[1], 55, 34)}
+    ${S.hazardsLive.map((h, i) => hzPin(h, 78 - i * 6, 44 + i * 8)).join('')}
+    ${live ? `<div class="moving" id="livepin" style="left:12%;top:76%"><span class="ring"></span><span class="dot"></span></div>` : ''}
+    <div style="position:absolute; left:12px; right:12px; top:12px; z-index:8">
+      <div class="glass" style="border-radius:20px; padding:10px 12px">
+        <div class="row">
+          <div class="grow"><div class="t-label">Good to see you</div><div class="t-h2" style="margin-top:2px">Hey ${esc(S.user.name.split(' ')[0])} 👋</div></div>
+          <span class="plate ember">DEMO</span>
+          <button class="iconbtn" data-go-me-notifs aria-label="notifications">${ic('bell', 22)}${S.notifs.some((n) => !n.read) ? `<span style="position:absolute;top:9px;right:9px;width:9px;height:9px;border-radius:5px;background:var(--pri)"></span>` : ''}</button>
+        </div>
+        <div class="row" style="margin-top:8px; gap:8px">
+          <button class="chip" id="voxchip" style="flex:1">${ic('mic', 16)} VOX</button>
+          <button class="chip" id="hzchip" style="flex:1">${ic('hazard', 16)} Hazard</button>
+          <button class="chip" id="safechip" style="flex:1">${ic('shield', 16)} Safety</button>
+        </div>
+      </div>
+    </div>
+    <div class="mapctrl">
+      <button class="iconbtn" id="mtheme" aria-label="toggle dark mode">${ic('settings', 22)}</button>
+      <button class="iconbtn" id="mcenter" aria-label="recenter">${ic('navi', 22)}</button>
+    </div>
+    <div class="sos-fab-wrap">
+      <button class="sos-live" id="sosfab" aria-label="SOS — tap for instant SOS, hold to arm with countdown">SOS</button>
+    </div>
+  </div>
+  <div style="padding:12px 16px calc(84px + env(safe-area-inset-bottom,0px)); background:var(--bg)">
+    ${live ? liveSummary() : next ? planSummary() : idleSummary()}
+  </div>`;
+}
+function idleSummary() {
+  return `<div class="card card-raised stagger" style="display:flex; flex-direction:column; gap:10px">
+    <div class="row"><div class="grow"><div class="t-h3">${esc(DATA.crew.ride)}</div><div class="t-sm">with ${esc(DATA.crew.name)} · 4 riders</div></div>
+    <span class="avatarstack"><b>P</b><b>A</b><b>M</b><b>I</b></span></div>
+    <div class="row" style="gap:8px">
+      <button class="btn primary" style="flex:2" id="planbtn">${ic('pin', 18)} Plan a ride</button>
+      <button class="btn ghost" style="flex:1" id="gocrews">Crew page</button>
+    </div>
+  </div>`;
+}
+function planSummary() {
+  const r = DATA.routes[S.plan.routeIdx || 0];
+  return `<div class="card card-raised" style="display:flex; flex-direction:column; gap:10px">
+    <div class="row"><span class="plate">Planned</span><div class="grow t-h3">${esc(S.plan.dest)}</div></div>
+    <div class="row" style="gap:8px">
+      <div class="tile"><div class="v num">${r.km} km</div><div class="label t-xs">DISTANCE</div></div>
+      <div class="tile"><div class="v num">${r.min} min</div><div class="label t-xs">ETA · ${r.eta}</div></div>
+      <button class="btn primary small" id="contplan" style="flex:0 0 128px">${S.plan.when ? 'Itinerary' : 'Continue'}</button>
+    </div>
+    ${S.plan.when ? `<div class="t-xs">${ic('clock', 13)} ${esc(S.plan.when)} · invite code <b>${esc(DATA.crew.code)}</b></div>` : ''}
+  </div>`;
+}
+function liveSummary() {
+  return `<div class="card card-raised" style="display:flex; flex-direction:column; gap:10px">
+    <div class="row"><span class="plate red">Riding</span><div class="grow t-h3">Nandi Hills run</div>
+    <button class="btn primary small" id="openlive" style="flex:0 0 118px">Open live</button></div>
+    <div class="row" style="gap:8px">
+      <div class="tile"><div class="v num" id="hspeed">${S.trip.speed} km/h</div><div class="label t-xs">SPEED</div></div>
+      <div class="tile"><div class="v num" id="hkm">${S.trip.km.toFixed(1)} km</div><div class="label t-xs">DONE</div></div>
+      <div class="tile"><div class="v num" id="heta">${S.trip.eta} min</div><div class="label t-xs">ETA</div></div>
+    </div>
+  </div>`;
+}
+function bindTab(el, tab) {
+  if (tab === 'ride') {
+    $('#planbtn', el) && ($('#planbtn', el).onclick = () => go('where'));
+    $('#gocrews', el) && ($('#gocrews', el).onclick = () => { M.tab = 'crews'; go('crew'); });
+    $('#contplan', el) && ($('#contplan', el).onclick = () => go(S.plan.when ? 'plandone' : 'route'));
+    $('#openlive', el) && ($('#openlive', el).onclick = () => go('live'));
+    $('#sosfab', el).onclick = () => { toast(S.sos.practice ? 'SOS is in practice mode (mock)' : 'SOP simulated — nothing real is sent'); go('sos'); };
+    $('#voxchip', el).onclick = () => go('vox');
+    $('#hzchip', el).onclick = () => go('hzrep');
+    $('#safechip', el).onclick = () => go('safe');
+    $('#mtheme', el).onclick = () => prefsThemeSheet();
+    $('#mcenter', el).onclick = () => toast('Re-centered on you (mock)');
+    $('[data-go-me-notifs]', el) && ($('[data-go-me-notifs]', el).onclick = () => go('notifs'));
+    $$('#tabmount [data-hz]', el).forEach((b) => b.onclick = () => hzDetail(b.dataset.hz));
+  }
+  if (tab === 'crews') {
+    $('#gocrew', el) && ($('#gocrew', el).onclick = () => go('crew'));
+    $('#gojoin', el) && ($('#gojoin', el).onclick = () => go('join'));
+  }
+  if (tab === 'trips') {
+    $('#gotrip', el) && ($('#gotrip', el).onclick = () => go('tripd'));
+    $('#gonotifs', el) && ($('#gonotifs', el).onclick = () => go('notifs'));
+  }
+  if (tab === 'me') {
+    $$('#tabmount [data-me]', el).forEach((b) => b.onclick = () => go(b.dataset.me));
+    $('[data-mos-reset]', el) && ($('[data-mos-reset]', el).onclick = () => fullReset());
+  }
+}
+// helper used by RIDES list arrow
+// (kept minimal on purpose)
+</script>
+
+<script>
+/* ================= TAB CONTENTS: Crews / Trips / Me ================= */
+function tabCrews() {
+  return `
+  <div class="hdr"><div class="brand grow"><span class="mark">W</span><span class="tt">Crews</span></div>
+    <button class="iconbtn filled" id="gojoin" aria-label="join with code">${ic('plus', 22)}</button></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 96px">
+    <div class="lr" id="gocrew" role="button">
+      <span class="ii">${ic('crews', 20, '', 'var(--pri)')}</span>
+      <span class="grow"><span class="t-h3" style="display:block">${esc(DATA.crew.name)}</span>
+      <span class="t-sm">${esc(DATA.crew.ride)} · 4 riders</span></span>
+      ${ic('next', 20, '', 'var(--ink3)')}
+    </div>
+    <div class="card row" style="cursor:default">
+      <span class="ii" style="width:38px;height:38px;border-radius:12px;background:var(--card2);display:flex;align-items:center;justify-content:center">${ic('pin', 18)}</span>
+      <div class="grow"><div class="t-label">INVITE CODE</div><div class="t-num" style="font-size:19px; margin-top:2px">${esc(DATA.crew.code)}</div></div>
+      <button class="btn sm-btn tonal" id="cpcode">Copy</button>
+    </div>
+    <div class="stagger">
+      <div class="t-label" style="margin-top:2px">WHY CREWS (SIMULATED)</div>
+      <div class="card t-sm" style="cursor:default">Crew riders share verified locations on your planned route. Everyone's telephony, photos and personal data stay local in this mockup.</div>
+    </div>
+  </div>`;
+}
+
+function tabTrips() {
+  const list = S.trips.length ? S.trips.map((t, i) => `
+    <button class="lr" id="gotrip" role="button">
+      <span class="ii">${ic('route', 18, '', 'var(--ok)')}</span>
+      <span class="grow" style="text-align:left"><span class="t-h3" style="display:block">${esc(t.dest)}</span>
+      <span class="t-sm">${esc(t.date)} · ${t.km} km · ${t.dur} · ${t.medal}</span></span>
+      ${ic('next', 20, '', 'var(--ink3)')}
+    </button>`).join('') : `
+    <div class="card" style="padding:22px; text-align:center; cursor:default">
+      ${ic('log', 34, '', 'var(--ink3)', 1.8)}
+      <div class="t-h3" style="margin-top:10px">No rides yet</div>
+      <div class="t-sm">Plan a ride — finished rides with recap and rating land here.</div>
+    </div>`;
+  const notifs = S.notifs;
+  return `
+  <div class="hdr"><div class="tt">Trips</div><span class="demo-chip">No fares — group rides</span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 96px">
+    ${list}
+    <button class="lr" id="gonotifs" role="button">
+      <span class="ii">${ic(notifs.some((n) => !n.read) ? 'bell' : 'info', 20, '', notifs.some((n) => !n.read) ? 'var(--pri)' : 'var(--ink2)')}</span>
+      <span class="grow" style="text-align:left"><span class="t-h3" style="display:block">Notifications</span><span class="t-sm">${notifs.filter((n) => !n.read).length} unread</span></span>
+      ${ic('next', 20, '', 'var(--ink3)')}
+    </button>
+  </div>`;
+}
+
+/* ================= PLAN FLOW ================= */
+R.fn.where = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">Where to?</div><span class="demo-chip">Simulated</span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div class="field"><span>${ic('search', 20, '', 'var(--ink3)')}</span><input id="q" placeholder="Search destination" autocomplete="off"></div>
+    <div id="results" class="stack sp-8" style="margin-top:-6px"></div>
+    <div id="rest0">
+      <div class="t-label">SAVED</div>
+      ${DATA.saved.map((s) => `<button class="saved" data-pick="${esc(s.label)}"><span class="ii">${ic(s.icon, 18)}</span><span class="grow"><span class="t-h3" style="display:block">${esc(s.label)}</span><span class="t-sm">${esc(s.sub)}</span></span>${ic('next', 18, '', 'var(--ink3)')}</button>`).join('')}
+      <div class="t-label" style="margin:6px 0 -8px">RECENT</div>
+      ${S.recents.map((r) => `<button class="saved" data-pick="${esc(r)}"><span class="ii">${ic('clock', 18)}</span><span class="grow t-body" style="text-align:left">${esc(r)}</span>${ic('next', 18, '', 'var(--ink3)')}</button>`).join('')}
+    </div>
+  </div>`,
+  mount(el) {
+    const q = $('#q', el), res = $('#results', el), rest0 = $('#rest0', el);
+    const drawRes = () => {
+      const v = q.value.trim().toLowerCase();
+      if (!v) { res.innerHTML = ''; rest0.classList.remove('hide'); return; }
+      rest0.classList.add('hide');
+      const hits = DATA.suggest.filter((s) => s.toLowerCase().includes(v)).slice(0, 5);
+      res.innerHTML = hits.length ? hits.map((h) => `<button class="saved" data-pick="${esc(h)}"><span class="ii">${ic('pin', 18, '', 'var(--pri)')}</span><span class="grow t-body" style="text-align:left">${esc(h)}</span>${ic('next', 18, '', 'var(--ink3)')}</button>`).join('')
+        : `<div class="card" style="text-align:center; cursor:default">${ic('search', 30, '', 'var(--ink3)', 1.8)}<div class="t-h3" style="margin-top:8px">No matches</div><div class="t-sm">Try “Nandi”, “Cubbon”, “Mall”, “HSR”, “Kadugodi”…</div></div>`;
+      $$('[data-pick]', res).forEach((b) => b.onclick = () => pick(b.dataset.pick));
+    };
+    const pick = (d) => {
+      S.plan = { dest: d, routeIdx: 0, when: null };
+      S.recents = [d, ...S.recents.filter((r) => r !== d)].slice(0, 4);
+      toast('Destination set (mock)');
+      back(); go('route');
+    };
+    $$('[data-pick]', el).forEach((b) => b.onclick = () => pick(b.dataset.pick));
+    q.oninput = drawRes;
+    $('[data-back]', el).onclick = back;
+  },
+};
+
+R.fn.route = {
+  html: () => {
+    const r = DATA.routes[S.plan.routeIdx];
+    return `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button>
+    <div class="tt grow">${esc(S.plan.dest)}<small>from ${esc(S.user.name.split(' ')[0])}'s location · starting ${esc(S.user.bike || '')}</small></div><span class="demo-chip">ETA mock</span></div>
+  <div class="mapwrap" style="flex:1.35">
+    ${mapSvg({ draw: true })}
+    <div class="mpin" style="left:12%;top:88%"><span class="ic">${ic('me', 16)}</span><span class="cap">You · ${esc(DATA.crew.name)} start</span></div>
+    ${pin(83, 16, 'dest', esc(S.plan.dest))}
+    ${hzPin(DATA.hazards[1], 52, 40)}
+  </div>
+  <div style="padding:12px 16px 16px; background:var(--bg)">
+    <div class="stack sp-8">
+      <div class="row" style="gap:8px">
+        <span class="plate">Route options</span><span class="grow"></span>
+        <button class="textbtn" id="reroute" style="padding-right:2px">${ic('refresh', 16)} Reroute</button>
+      </div>
+      ${DATA.routes.map((rt, i) => `
+        <button class="lr ${rt.id === r.id ? '' : ''}" style="align-items:center; ${rt.id === r.id ? 'border-color:var(--pri); border-width:2px' : ''}" data-route="${i}">
+          <span class="ii">${ic(rt.tone === 'pri' ? 'navi' : 'shield', 20, '', rt.tone === 'pri' ? 'var(--pri)' : 'var(--ok)')}</span>
+          <span class="grow" style="text-align:left"><span class="t-h3" style="display:block">${rt.name}</span>
+          <span class="t-sm">${esc(rt.via)}</span></span>
+          <span style="text-align:right"><span class="t-num num" style="display:block">${rt.min} min</span><span class="t-xs">${rt.km} km · ${rt.eta}</span></span>
+        </button>`).join('')}
+      <div class="row" style="gap:8px; margin-top:2px">
+        <button class="btn primary" id="toroute">${ic('clock', 18)} Choose when</button>
+      </div>
+    </div>
+  </div>`;
+  },
+  mount(el) {
+    $$('[data-route]', el).forEach((b) => b.onclick = () => {
+      S.plan.routeIdx = +b.dataset.route; back(); go('route', null, { noAnim: true });
+    });
+    $('#reroute', el).onclick = () => {
+      openSheet(`<div class="solidbody" style="text-align:center">
+        <div class="t-h3">Rerouting…</div><div style="margin:10px 0"><span class="dots"><i></i><i></i><i></i></span></div>
+        <div class="t-sm">“Route updated — 4 min saved via service lane.” (Mock routing: fixtures only, no real traffic data.)</div></div>`, { glassy: true });
+      setTimeout(() => { closeSheet(); S.plan.routeIdx = (S.plan.routeIdx + 1) % 2; back(); go('route', null, { noAnim: true }); toast('Reroute applied (mock)'); }, 1200);
+    };
+    $('#toroute', el).onclick = () => go('when');
+    $('[data-back]', el).onclick = back;
+  },
+};
+
+R.fn.when = {
+  html: () => {
+    const day = new Date();
+    const days = ['Today', 'Tomorrow', new Date(day.getTime() + 864e5 * 2).toLocaleDateString('en-IN', { weekday: 'short' })];
+    return `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">When?</div><span class="demo-chip">Simulated</span></div>
+  <div class="col grow stack" style="padding:4px 16px 20px">
+    <div class="chips" id="days">${days.map((d, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-day="${i}">${d}</button>`).join('')}</div>
+    <div class="chips" id="times">${['6:30 AM', '7:00 AM', '7:30 AM'].map((t) => `<button class="chip" data-time="${t}">${t}</button>`).join('')}</div>
+    <div class="card row" style="cursor:default">${ic('info', 20, '', 'var(--info)')}<div class="t-sm grow">Group time — emergency contacts and sharing choices stay as set in Safety.</div></div>
+    <button class="btn primary" id="confirm" disabled>Confirm plan</button>
+    <button class="btn ghost" id="editroute">Change route</button>
+  </div>`;
+  },
+  mount(el) {
+    let day = 'Today', time = null;
+    $$('#days .chip', el).forEach((b) => b.onclick = () => { $$('#days .chip', el).forEach((x) => x.classList.remove('on')); b.classList.add('on'); day = b.textContent; });
+    $$('#times .chip', el).forEach((b) => b.onclick = () => { $$('#times .chip', el).forEach((x) => x.classList.remove('on')); b.classList.add('on'); time = b.textContent; $('#confirm', el).disabled = false; });
+    $('#confirm', el).onclick = () => {
+      S.plan.when = `${day} · ${time}`;
+      toast(`Plan confirmed — code ${DATA.crew.code} (mock)`);
+      go('plandone');
+    };
+    $('#editroute', el).onclick = back;
+  },
+};
+
+R.fn.plandone = {
+  html: () => {
+    const r = DATA.routes[S.plan.routeIdx];
+    return `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">Plan set</div><span class="demo-chip">Simulated</span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div style="text-align:center; padding:6px 0"><span class="plate ok" style="font-size:12px">${ic('check', 14)} Sent to 3 crew members</span></div>
+    <div class="card">
+      <div class="t-h3">${esc(S.plan.dest)}</div>
+      <div class="t-sm" style="margin:3px 0 10px">${esc(S.plan.when)} · ${r.via}</div>
+      <div class="row" style="gap:8px">
+        <div class="tile"><div class="v num">${r.km} km</div><div class="label t-xs">DISTANCE</div></div>
+        <div class="tile"><div class="v num">${r.min} min</div><div class="label t-xs">ETA ${r.eta}</div></div>
+        <div class="tile"><div class="v num">—</div><div class="label t-xs">No fare</div></div>
+      </div>
+    </div>
+    <div class="t-label">CREW · SHARE CODE</div>
+    <div class="card row" style="cursor:default">
+      <div class="grow"><div class="t-num" style="font-size:22px; letter-spacing:2px">${esc(DATA.crew.code)}</div><div class="t-xs">Anyone with this can join (mock)</div></div>
+      <button class="btn sm-btn tonal" id="cp2">Copy</button>
+      <button class="iconbtn filled" aria-label="share">${ic('share', 20)}</button>
+    </div>
+    <div class="grow"></div>
+    <button class="btn primary" id="tomeet">${ic('navi', 18)} Go to meetup</button>
+  </div>`;
+  },
+  mount(el) {
+    $('#tomeet', el).onclick = () => go('meetup');
+    const copy = () => { toast('Code copied (mock)'); };
+    $('#cp2', el) && ($('#cp2', el).onclick = copy);
+    $('#cpcode', el) && ($('#cpcode', el).onclick = copy);
+    $('[data-back]', el).onclick = () => { back(); back(); };
+  },
+};
+
+R.fn.meetup = {
+  html: () => `
+  <div class="hdr"><div class="tt">Meetup</div><span class="demo-chip">Simulated</span></div>
+  <div class="mapwrap" style="flex:0.7">${mapSvg({ dim: true })}</div>
+  <div class="col grow stack" style="padding:10px 16px 20px; overflow-y:auto">
+    <div class="t-label">STAGE 1 · LEAD IS COMING</div>
+    <div class="card row" style="cursor:default">
+      <span class="avatarstack"><b>P</b></span>
+      <span class="grow"><span class="t-h3" style="display:block">Priya (ride lead)</span><span class="t-sm">Himalayan · 3 km away</span></span>
+      <span class="plate ember" id="leadeta">6 min</span>
+    </div>
+    <div class="t-label">STAGE 2 · FOLKS JOINING</div>
+    <div id="join" style="display:flex; flex-direction:column; gap:8px">
+      ${DATA.riders.filter((r) => !r.lead).map((r) => `<div class="lr" data-j="${r.name}" style="opacity:.55; cursor:default">
+        <span class="ii">${ic('user', 18)}</span><span class="grow"><span class="t-h3" style="display:block">${r.name}</span><span class="t-sm">${esc(r.bike)}</span></span>
+        <span class="plate ghost">40 km away</span></div>`).join('')}
+    </div>
+    <div class="t-sm" id="mst">Wait for the crew, then start together.</div>
+    <div class="grow"></div>
+    <button class="btn primary hide" id="gostart2">${ic('navi', 18)} Start ride together</button>
+    <div class="row" style="gap:8px">
+      <button class="btn ghost" id="pings" style="flex:1">${ic('bell', 18)} Ping crew</button>
+      <div class="grow"></div>
+    </div>
+  </div>`,
+  mount(el) {
+    // make members walk in with a pulse, one by one (simulated)
+    let joined = 0, mins = 6;
+    const lel = $('#leadeta', el);
+    const iv = setInterval(() => {
+      mins--;
+      lel.textContent = mins > 0 ? `${mins} min` : 'Arriving';
+      if (mins <= 0) clearInterval(iv);
+    }, 1400);
+    DATA.riders.filter((r) => !r.lead).forEach((r, i) => {
+      setTimeout(() => {
+        const row = $(`[data-j="${r.name}"]`, el);
+        if (!row) return;
+        row.style.opacity = '1'; row.style.transition = 'opacity .4s';
+        row.querySelector('.plate').outerHTML = `<span class="plate">${ic('check', 12)} At KP gate</span>`;
+        joined++;
+        toast(`${r.name} joined (simulated)`);
+        if (joined === 3) {
+          $('#mst', el).innerHTML = `<b>All 4 here.</b> Start when ready.`;
+          const sb = $('#gostart2', el);
+          sb.classList.remove('hide');
+          sb.onclick = () => {
+            S.trip.phase = 'live'; S.trip.km = 0;
+            S.trip.eta = DATA.routes[S.plan ? S.plan.routeIdx || 0 : 0].min;
+            go('live');
+          };
+          toast('Crew complete — start when ready');
+        }
+      }, 2200 + i * 1800);
+    });
+    $('#pings', el).onclick = () => toast('Pinged crew — 2 acknowledged (mock)');
+  },
+};
+</script>
+
+<script>
+/* ================= CREW DETAIL ================= */
+R.fn.crew = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt grow">${esc(DATA.crew.name)}<small>${esc(DATA.crew.ride)}</small></div>
+    <span class="avatarstack"><b>P</b><b>A</b><b>M</b><b>I</b></span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div class="t-label">RIDE (SIMULATED)</div>
+    ${S.plan ? `<div class="card row" style="cursor:default"><span class="ii">${ic('route', 18, '', 'var(--pri)')}</span>
+      <span class="grow"><span class="t-h3" style="display:block">${esc(S.plan.dest)}</span><span class="t-sm">${esc(S.plan.when || 'time not set')}</span></span>
+      <span class="plate">${DATA.routes[S.plan.routeIdx || 0].min} min</span></div>`
+      : `<div class="card t-sm" style="cursor:default">No plan yet — plan from the Ride tab.</div>`}
+    <div class="t-label">MEMBERS · 4</div>
+    ${DATA.riders.map((r) => `
+      <div class="lr" style="cursor:default">
+        <span class="ii" style="background:${r.lead ? 'var(--pri)' : 'var(--card2)'}">${ic('user', 18, '', r.lead ? 'var(--priInk)' : 'currentColor')}</span>
+        <span class="grow"><span class="t-h3" style="display:block">${esc(r.name)} ${r.lead ? '<span class="plate ember" style="margin-left:6px">Lead</span>' : ''}</span>
+        <span class="t-sm">${esc(r.bike)} · <span class="mono">${esc(r.mask)}</span></span></span>
+        <span class="plate ${r.lead ? '' : 'ghost'}">${r.lead ? 'On map' : 'Invited'}</span>
+      </div>`).join('')}
+    <div class="t-label">ACTIONS</div>
+    <div class="row" style="gap:8px">
+      <button class="btn tonal small" id="voxopen" style="flex:1">${ic('mic', 16)} VOX</button>
+      <button class="btn ghost small" data-me="safe" style="flex:1">${ic('shield', 16)} Safety</button>
+    </div>
+    <div class="grow"></div>
+    <div class="row" style="gap:8px">
+      <button class="btn ghost" id="canc">Cancel ride</button>
+      <button class="btn primary" id="start1" style="flex:1">${ic('navi', 18)} Start ride</button>
+    </div>
+  </div>`,
+  mount(el) {
+    $('[data-back]', el).onclick = back;
+    $('#voxopen', el).onclick = () => go('vox');
+    $('#start1', el).onclick = () => {
+      S.meeting = { joined: DATA.riders.map((r) => r.name) };
+      S.trip.phase = 'live'; S.trip.km = 0; S.trip.eta = DATA.routes[S.plan ? S.plan.routeIdx || 0 : 0].min;
+      M.tab = 'ride';
+      go('live');
+    };
+    $('#canc', el).onclick = confirmCancel;
+  },
+};
+function confirmCancel() {
+  openSheet(`
+    <div class="solidbody stack sp-8" style="text-align:left">
+      <div class="t-h2">Cancel this ride?</div>
+      <div class="t-sm">Crew gets a mock notification. No real message is sent.</div>
+      <button class="btn sos" data-x="yes">Yes, cancel (mock)</button>
+      <button class="btn tonal" data-x="no">Keep ride</button>
+    </div>`);
+  $$('[data-x]').forEach((b) => b.onclick = () => {
+    closeSheet();
+    if (b.dataset.x === 'yes') { S.trip.phase = 'idle'; toast('Ride cancelled (mock)'); resetRoute('main'); M.tab = 'ride'; paint(); }
+  });
+}
+
+/* ================= LIVE RIDE (tracking + anti-spoof demo) ================= */
+R.fn.live = {
+  html: () => {
+    const t = S.trip;
+    return `
+  <div class="mapwrap">
+    ${mapSvg({})}
+    <div class="mpin" style="left:12%;top:88%"><span class="ic">${ic('flag', 14)}</span><span class="cap">Meetup: KP Gate 3</span></div>
+    ${pin(83, 16, 'dest', S.plan ? S.plan.dest : 'Nandi Hills')}
+    ${hzPin(DATA.hazards[2], 52, 60)}
+    <div class="moving" id="livepin" style="left:12%;top:82%"><span class="ring"></span><span class="dot"></span></div>
+    <div style="position:absolute; left:12px; right:12px; top:12px; z-index:8" class="glass">
+      <div class="row" style="padding:8px 12px">
+        <span class="grow"><span class="t-label">LIVE · ${esc(DATA.crew.name)}</span>
+        <div class="t-h3" id="lphase">${t.spoof ? 'Location anomaly' : 'Tracking everyone'}</div></span>
+        <span class="statuspill ${t.spoof ? 'pill-bad' : 'pill-ok'}" id="lflag"><i style="background:${t.spoof ? 'var(--bad)' : 'var(--ok)'};width:7px;height:7px;border-radius:4px"></i><i>${t.spoof ? 'SPOOF FLAG' : 'VERIFIED'}</i></span>
+      </div>
+    </div>
+    <div class="mapctrl">
+      <button class="iconbtn" id="ldiag" aria-label="tracking diagnostics">${ic('info', 22)}</button>
+      <button class="iconbtn" id="lvox" aria-label="VOX">${ic('mic', 22)}</button>
+      <button class="iconbtn" id="lhz" aria-label="report hazard">${ic('hazard', 22)}</button>
+      <button class="iconbtn" id="lsos2" aria-label="SOS">${ic('sos', 22)}</button>
+    </div>
+  </div>
+  <div style="padding:10px 16px calc(16px + env(safe-area-inset-bottom,0)); background:var(--bg)">
+    <div class="row" style="gap:8px; margin-bottom:8px">
+      <div class="tile"><div class="v num" id="lspeed">0 km/h</div><div class="label t-xs">SPEED</div></div>
+      <div class="tile"><div class="v num" id="lkm">0.0 km</div><div class="label t-xs">DONE</div></div>
+      <div class="tile"><div class="v num" id="leta">${t.eta} min</div><div class="label t-xs">ETA</div></div>
+      <div class="tile"><div class="v num" id="lacc">±4 m</div><div class="label t-xs">GPS ±</div></div>
+    </div>
+    ${t.routeBad ? `<div class="warnbox b"><span>${ic('info', 18)}</span><span class="grow t-sm">Route fell back to map sketch — live tile unavailable. Turn list and ETA keep working (fallback demo).</span><button class="textbtn" id="fixroute">Retest</button></div>`
+      : `<button class="btn ghost small" id="reroute2">${ic('refresh', 16)} Request faster route</button>`}
+    <div class="row" style="gap:8px; margin-top:8px">
+      <button class="btn sos small" id="lsos" style="flex:1">SOS · hold or tap</button>
+      <button class="btn ghost small" id="ldone" style="flex:0 0 118px">End ride</button>
+    </div>
+    <div class="t-xs" style="text-align:center; margin-top:6px">Demo controls — popups here only simulate sensor states.</div>
+  </div>`;
+  },
+  mount(el) {
+    /* --- moving marker along the route (simulated, no real GPS) --- */
+    let p = 0, speed = 52, timer;
+    const pinEl = $('#livepin', el);
+    const path = $('#routeline', el);
+    const tickLive = () => {
+      if (!pinEl.isConnected) return;
+      if (!S.trip.routeBad) p = Math.min(1, p + (speed / 100) * 0.004);
+      const pt = pointOnRoute(p);
+      pinEl.style.left = pt.x + '%';
+      pinEl.style.top = pt.y + '%';
+      S.trip.km = 42 * p; S.trip.speed = speed; S.trip.heading = Math.round(30 + p * 120);
+      const sp = $('#lspeed', el); if (sp) sp.textContent = Math.round(speed) + ' km/h';
+      const km = $('#lkm', el); if (km) km.textContent = S.trip.km.toFixed(1) + ' km';
+      timer = requestAnimationFrame(tickLive);
+    };
+    tickLive();
+    const etat = setInterval(() => {
+      S.trip.eta = Math.max(4, S.trip.eta - 1);
+      const e = $('#leta', el); if (e) e.textContent = S.trip.eta + ' min';
+      if (S.trip.eta <= 4) clearInterval(etat);
+    }, 4000);
+    const acc = setInterval(() => {
+      S.trip.acc = +rnd(3, 7.5).toFixed(1);
+      const a = $('#lacc', el); if (a) a.textContent = '±' + S.trip.acc + ' m';
+    }, 5000);
+    /* cleanup on navigation away */
+    const stop = () => { cancelAnimationFrame(timer); clearInterval(etat); clearInterval(acc); };
+    // observe removal
+    new MutationObserver((muts, obs) => { if (!pinEl.isConnected) { stop(); obs.disconnect(); } }).observe(el, { childList: true, subtree: true });
+
+    $('#ldiag', el).onclick = diagnostics;
+    $('#lvox', el).onclick = () => go('vox');
+    $('#lhz', el).onclick = () => go('hzrep');
+    const onSosBtn = $('#lsos', el), onFab2 = $('#lsos2', el);
+    onSosBtn.onclick = () => go('sos');
+    onFab2.onclick = () => go('sos');
+    $('#ldone', el).onclick = () => {
+      stop(); S.trip.phase = 'arrived';
+      S.trips = [{ dest: S.plan ? S.plan.dest : 'Nandi Hills Base Cafe', date: 'Today ' + nowHM(), km: 42, dur: '1 h', medal: '—', kmNum: 42 }, ...S.trips];
+      go('arrive');
+    };
+    $('#reroute2', el)?.addEventListener('click', () => { S.trip.routeBad = false; back(); go('live', null, { noAnim: true }); toast('Fallback cleared (mock)'); });
+    const fr = $('#fixroute', el); fr && (fr.onclick = () => { S.trip.routeBad = false; back(); go('live', null, { noAnim: true }); });
+  },
+};
+
+/* GPS + IMU fusion diagnostics sheet (education, based on repo docs — no real claims) */
+function diagnostics() {
+  const t = S.trip;
+  openSheet(`
+    <div class="solidbody stack sp-8">
+      <div class="row"><div class="t-h2 grow">Tracking diagnostics</div><button class="shclose" data-close>${ic('close', 20)}</button></div>
+      <div class="row" style="gap:8px">
+        <div class="tile"><div class="v num">${t.spoof ? 'FLAG' : 'OK'}</div><div class="label t-xs">EKF STATE (demo)</div></div>
+        <div class="tile"><div class="v num">±${t.acc} m</div><div class="label t-xs">GPS TRUST</div></div>
+        <div class="tile"><div class="v num">${t.sensor === 'ok' ? 'Healthy' : 'Degraded'}</div><div class="label t-xs">IMU (demo)</div></div>
+      </div>
+      <div class="t-sm"><b>How it should read (per project spec):</b> an on-device Kalman filter fuses GPS with accelerometer/gyroscope, so a faked GPS jump either disagrees with the IMU or moves impossibly fast — the demo's “spoof flag” stands for that disagreement check.</div>
+      <div class="t-label">TRY IT (SIMULATED)</div>
+      <div class="row" style="gap:8px; flex-wrap:wrap">
+        <button class="btn tonal small" data-d="gps">${ic('info', 16)} Simulate bad GPS jump</button>
+        <button class="btn ghost small" data-d="imu">${ic('refresh', 16)} Degrade sensors</button>
+        <button class="btn ghost small" data-d="losw">${ic('map', 16)} Lose map tiles (fallback)</button>
+      </div>
+      <div class="t-xs">Nothing is measured here; these buttons repaint the mock telemetry only.</div>
+    </div>`, { glassy: true });
+  const sh = $('.sheet');
+  $('[data-close]', sh).onclick = closeSheet;
+  $$('[data-d]', sh).forEach((b) => b.onclick = () => {
+    const k = b.dataset.d;
+    if (k === 'gps') setSpoof(true);
+    if (k === 'imu') { S.trip.sensor = 'degraded'; toast('IMU marked degraded (simulated)'); }
+    if (k === 'losw') { S.trip.routeBad = true; if (R.stack[R.stack.length - 1].name === 'live') { back(); go('live', null, { noAnim: true }); } toast('Map tile fallback engaged (simulated)'); }
+    closeSheet();
+  });
+}
+function setSpoof(on) {
+  S.trip.spoof = on;
+  const cur = R.stack[R.stack.length - 1];
+  if (cur.name === 'live') { back(); go('live', null, { noAnim: true }); }
+  if (on) {
+    toast('SUSPICIOUS LOCATION — speed unphysical for map context', 'err');
+    S.notifs.unshift({ id: Date.now(), icon: 'hazard', title: 'Spoof warning (demo)', sub: 'Location disagreed with IMU model', time: nowHM(), read: false });
+    setTimeout(() => { if (S.trip.spoof && cur.name === 'live') { S.trip.spoof = false; back(); go('live', null, { noAnim: true }); toast('Recovered — filter caught up, back to VERIFIED'); } }, 6500);
+  }
+}
+
+/* ================= ARRIVE / RECAP ================= */
+R.fn.arrive = {
+  html: () => `
+  <div class="col grow" style="padding:16px; gap:14px; overflow-y:auto">
+    <div style="text-align:center; padding:6px 0">
+      <span class="plate ok" style="font-size:12px">${ic('check', 14)} Ride complete</span>
+      <div class="t-display" style="margin-top:8px">Nice ride!</div>
+      <div class="t-sm">${esc(S.plan ? S.plan.dest : '')} · with ${esc(DATA.crew.name)}</div>
+    </div>
+    <div class="row" style="gap:8px">
+      <div class="tile"><div class="v num">42.0</div><div class="label t-xs">KM</div></div>
+      <div class="tile"><div class="v num">~1 h</div><div class="label t-xs">TIME</div></div>
+      <div class="tile"><div class="v num">46</div><div class="label t-xs">TOP KM/H (demo)</div></div>
+      <div class="tile"><div class="v num">0</div><div class="label t-xs">SPOOF EVENTS</div></div>
+    </div>
+    <div class="t-label">RATE YOUR CREW (MOCK)</div>
+    <div class="stars" id="stars">${[1,2,3,4,5].map((i) => `<button data-s="${i}" aria-label="${i} stars">${ic('star', 26)}</button>`).join('')}</div>
+    <div class="t-label">NOTES FOR HISTORY</div>
+    <div class="field" style="align-items:flex-start; min-height:70px"><textarea id="notes" placeholder="${esc('Breakfast was 10/10 ...? keep it short')}" style="border:0;background:none;outline:none;flex:1;height:52px;resize:none"></textarea></div>
+    <div class="grow"></div>
+    <button class="btn primary" id="savetrip">Save to trips</button>
+    <button class="btn ghost" id="skiprate">Skip</button>
+  </div>`,
+  mount(el) {
+    let stars = 0;
+    $$('#stars button', el).forEach((b) => b.onclick = () => {
+      stars = +b.dataset.s;
+      $$('#stars button', el).forEach((x, i) => { x.classList.toggle('on', i < stars); x.querySelector('svg').setAttribute('fill', i < stars ? 'var(--pri)' : 'none'); });
+    });
+    const save = () => {
+      S.trips[0] && (S.trips[0].medal = stars ? '★'.repeat(stars) : '·', S.trips[0].notes = $('#notes', el).value);
+      resetRoute('main'); M.tab = 'trips'; paint();
+      toast('Trip saved to history (mock)');
+    };
+    $('#savetrip', el).onclick = save;
+    $('#skiprate', el).onclick = save;
+  },
+};
+</script>
+
+<script>
+/* ================= SAFETY HUB + HAZARD REPORT + SOS (all simulated) ================= */
+R.fn.safe = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt grow">Safety<small>everything here is simulated</small></div><span class="demo-chip">Mock</span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div class="warnbox"><span>${ic('sos', 20)}</span><span class="grow t-sm"><b>SOS is simulated.</b> No call, SMS or emergency notification is ever dispatched by this mockup.</span></div>
+    <div class="row" style="gap:8px">
+      <button class="btn sos" id="sossheet" style="flex:1.4">${ic('sos', 20)} SOS flow</button>
+      <button class="btn tonal" id="hzgo" style="flex:1">${ic('hazard', 20)} Report hazard</button>
+    </div>
+    <div class="t-label">NEARBY HAZARDS · CREW + PUBLIC (MOCK)</div>
+    ${DATA.hazards.concat(S.hazardsLive).map((h) => `
+      <button class="lr" data-hzd="${h.id}"><span class="ii">${ic('hazard', 18, '', 'var(--warn)')}</span>
+        <span class="grow" style="text-align:left"><span class="t-h3" style="display:block">${esc(h.type[0].toUpperCase() + h.type.slice(1))}</span>
+        <span class="t-sm">${esc(h.where)} · ${esc(h.by)} · ${esc(h.ago)}</span></span>
+        <span class="plate ghost">×${h.conf}</span></button>`).join('')}
+    <div class="t-label">SHARING (MOCK STATUS)</div>
+    <div class="card row" style="cursor:default">
+      <span class="ii">${ic('share', 18, '', 'var(--ok)')}</span>
+      <span class="grow"><span class="t-h3" style="display:block">Live location — crew</span><span class="t-sm">Visible to 4 riders while riding (demo switches below)</span></span>
+    </div>
+    <div class="row" style="gap:8px">
+      <button class="btn tonal small grow" data-share="on">${ic('check', 16)} Sharing ON</button>
+      <button class="btn ghost small grow" data-share="off">${ic('close', 16)} Pause</button>
+    </div>
+  </div>`,
+  mount(el) {
+    $('[data-back]', el).onclick = back;
+    $('#sossheet', el).onclick = () => go('sos');
+    $('#hzgo', el).onclick = () => go('hzrep');
+    $$('[data-hzd]', el).forEach((b) => b.onclick = () => hzDetail(b.dataset.hzd));
+    $$('[data-share]', el).forEach((b) => b.onclick = () => toast(`Location sharing ${b.dataset.share === 'on' ? 'resumed' : 'paused'} (mock)`));
+  },
+};
+
+function hzDetail(id) {
+  const h = DATA.hazards.concat(S.hazardsLive).find((x) => x.id === id);
+  if (!h) return;
+  openSheet(`
+    <div class="solidbody stack sp-8">
+      <div class="row"><div class="t-h2 grow">${esc(h.type[0].toUpperCase() + h.type.slice(1))} <span class="plate ghost">×${h.conf} confirm</span></div>
+      <button class="shclose" data-close>${ic('close', 20)}</button></div>
+      <div class="t-sm">${esc(h.where)}</div>
+      <div class="t-xs">Reported by ${esc(h.by)} · ${esc(h.ago)} · cluster “#2 nearby” (mock DBSCAN result)</div>
+      <div class="row" style="gap:8px">
+        <button class="btn tonal small grow" data-conf>${ic('check', 16)} I see it too</button>
+        <button class="btn ghost small grow" data-cred>${ic('refresh', 16)} Mark cleared</button>
+      </div>
+    </div>`);
+  const sh = $('.sheet');
+  $('[data-close]', sh).onclick = closeSheet;
+  $$('[data-conf],[data-cred]', sh).forEach((b) => b.onclick = () => { closeSheet(); toast(b.hasAttribute('data-conf') ? 'Confirmation added (mock)' : 'Cleared vote added (mock)'); });
+}
+
+R.fn.hzrep = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt grow">Report hazard<small>two taps while moving — full editor when stopped (Waze pattern)</small></div><span class="demo-chip">Mock</span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div class="t-label">1 · WHAT IS IT?</div>
+    <div class="grid2">${DATA.cats.map((c) => `
+      <button class="lr" style="flex-direction:column; text-align:center; gap:6px; padding:14px 8px" data-cat="${c.cat}">
+        <span style="font-size:26px">${c.emoji}</span><span class="t-sm" style="font-weight:700">${esc(c.label.split(' /')[0])}</span>
+      </button>`).join('')}</div>
+    <div id="hzstep2" class="hide">
+      <div class="t-label">2 · SUBTYPE + NOTE (ALL OPTIONAL, MOCK)</div>
+      <div class="chips" id="hzchips">
+        ${['On my lane', 'Loose gravel', 'At blind curve', 'Repeating stretch'].map((s) => `<button class="chip" data-sub="${s}">${esc(s)}</button>`).join('')}
+      </div>
+      <div class="field" style="margin-top:8px"><input id="hznote" placeholder="Note (optional)"></div>
+      <button class="lr" id="hzphoto" style="margin-top:8px"><span class="ii">${ic('camera', 18)}</span><span class="grow" style="text-align:left"><span class="t-h3" style="display:block" id="phlbl">Attach photo</span><span class="t-sm">Stored here only (mock attachment)</span></span>${ic('next', 18, '', 'var(--ink3)')}</button>
+      <button class="btn primary" id="hzsend" style="margin-top:10px" disabled>${ic('pin', 18)} Send report</button>
+    </div>
+  </div>`,
+  mount(el) {
+    let cat = null, sub = null;
+    $$('[data-cat]', el).forEach((b) => b.onclick = () => {
+      cat = b.dataset.cat;
+      $$('[data-cat]', el).forEach((x) => x.style.borderColor = x === b ? 'var(--pri)' : '');
+      $$('.chip', $('#hzchips', el)).forEach((c) => c.classList.remove('on'));
+      sub = null;
+      $('#hzstep2', el).classList.remove('hide');
+      $('#hzstep2', el).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      $('#hzsend', el).disabled = false;
+    });
+    $$('[data-sub]', el).forEach((c) => c.onclick = () => {
+      sub = c.dataset.sub; $$('#hzchips .chip', el).forEach((x) => x.classList.remove('on')); c.classList.add('on');
+    });
+    $('#hzphoto', el).onclick = () => { const p = $('#phlbl', el); p.textContent = 'demo-photo-1.jpg attached'; toast('Photo attached (mock — nothing uploaded)'); };
+    $('#hzsend', el).onclick = () => {
+      const h = { id: 'new' + Date.now(), type: cat, where: (sub || $('#hznote', el).value || 'At your current spot (mock)'), by: S.user.name, ago: 'just now', conf: 1 };
+      S.hazardsLive.push(h);
+      openSheet(`<div class="solidbody" style="text-align:center">
+        <div style="margin-bottom:6px"><span class="plate ok" style="font-size:12px">${ic('check', 14)} Submitted</span></div>
+        <div class="t-h3">${esc(cat[0].toUpperCase() + cat.slice(1))} pinned (${esc(h.where)})</div>
+        <div class="t-sm" style="margin-top:4px">Queued locally with HLC timestamp (mock). Appears on crew maps "when online".</div>
+      </div>`);
+      setTimeout(() => { closeSheet(); back(); toast('Report queued locally (mock)'); }, 1500);
+    };
+    $('[data-back]', el).onclick = back;
+  },
+};
+
+/* ---- SOS: two-phase (tap = instant, hold = arm w/ countdown) + cancel ---- */
+R.fn.sos = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt grow">SOS<small>${S.sos.practice ? 'Practice mode — nothing is sent' : 'Simulated, but treat it live'}</small></div><span class="demo-chip">Mock</span></div>
+  <div class="col grow" style="padding:10px 16px 20px; gap:12px; align-items:center; overflow-y:auto">
+    <div class="warnbox" style="align-self:stretch"><span>${ic('info', 18)}</span><span class="t-sm grow"><b>Two-phase trigger</b> (Noonlight/Life360 pattern): <b>tap</b> = instant send, <b>hold</b> (1.4 s) = arm a countdown you can cancel.</span></div>
+    ${S.sos.phase === 'count' ? `
+      <div style="text-align:center; margin-top:6px"><div class="t-h2">SOS in <span class="sos-count" id="cnt">10</span></div>
+      <div class="t-sm" style="margin-top:6px">${esc(S.user.name)}'s location + trip info would go to ${esc(DATA.contacts.length)} contacts</div></div>
+      <div class="cancelslide" id="slide"><div class="lbl">Slide right to cancel · or tap a button below</div><div class="knob">${ic('next', 22)}</div></div>
+      <div class="row" style="gap:8px; align-self:stretch">
+        <button class="btn primary" id="kcnt" style="flex:1">${ic('check', 18)} Keep going</button>
+        <button class="btn ghost" id="ccnt" style="flex:1">${ic('close', 18)} Cancel SOS</button>
+      </div>` : S.sos.phase === 'active' ? `
+      <div style="text-align:center"><span class="plate red" style="font-size:13px">${ic('sos', 14)} SOS ACTIVE (SIMULATED)</span></div>
+      <div class="t-label" style="align-self:stretch">WHO WAS ALERTED</div>
+      <div class="stack sp-8" style="align-self:stretch">
+        ${DATA.contacts.map((cc) => `<div class="lr" style="cursor:default"><span class="ii">${ic('user', 18)}</span>
+          <span class="grow"><span class="t-h3" style="display:block">${esc(cc.name)}</span><span class="t-sm mono">${esc(cc.mask)} · SMS+map link queued</span></span><span class="plate">${ic('check', 11)}</span></div>`).join('')}
+        <div class="lr" style="cursor:default"><span class="ii">${ic('crews', 18)}</span><span class="grow"><span class="t-h3" style="display:block">Crew (${esc(DATA.crew.name)})</span><span class="t-sm">Live location pushed to every member</span></span><span class="plate">${ic('check', 11)}</span></div>
+      </div>
+      <div class="t-label" style="align-self:stretch">TIMELINE</div>
+      <div class="timeline" style="align-self:stretch">${S.sos.timeline.map((e, i) => `
+        <div class="tl-row ${i === S.sos.timeline.length - 1 ? 'hot' : ''}">
+          <div class="dotcol"><span class="dot"></span><span class="stem"></span></div>
+          <div class="tx"><div class="t-num" style="font-size:15px">${esc(e.at)}</div><div class="t-sm">${esc(e.txt)}</div></div>
+        </div>`).join('')}</div>
+      <div class="row" style="gap:8px; align-self:stretch">
+        <button class="btn tonal" id="sadd" style="flex:1">${ic('plus', 16)} Add note</button>
+        <button class="btn ghost" id="sres" style="flex:1">${ic('check', 16)} I'm safe — resolve</button>
+      </div>` : `
+      <div class="sos-hold" id="sh" role="button" aria-label="hold 1.4 seconds to arm SOS countdown, or tap for instant SOS">SOS<span class="fill"></span></div>
+      <div class="t-sm" style="text-align:center; max-width:300px">Hold the big red button. Release early and it stays armed with a countdown; release at full too — same countdown. Or tap for instant send if digits can't wait.</div>
+      <div class="card row" style="align-self:stretch; cursor:default; margin-top:8px">
+        <span class="ii">${ic('phone', 18)}</span><span class="grow"><span class="t-h3" style="display:block">Would also alert</span><span class="t-sm">${DATA.contacts.map((c) => esc(c.name)).join(' · ')}</span></span>
+      </div>
+      <button class="btn ghost" id="pract">${S.sos.practice ? 'Turn practice mode off' : 'Turn practice mode on'}</button>`}
+  </div>`,
+  mount(el) {
+    $('[data-back]', el).onclick = () => { if (S.sos.phase !== 'active') back(); else back(); };
+    if (S.sos.phase === 'count') {
+      let left = 10;
+      const cEl = $('#cnt', el), iv = setInterval(() => {
+        left--; S.sos.left = left;
+        cEl.textContent = left;
+        if (left <= 0) { clearInterval(iv); sosActivate('Countdown finished'); }
+      }, 1000);
+      S.sos.iv = iv;
+      $('#ccnt', el).onclick = () => cancelSOS();
+      $('#kcnt', el).onclick = () => { clearInterval(S.sos.iv); sosActivate('Kept manually'); };
+      /* slide-to-cancel knob (Noonlight-style) — drag past 70% to cancel */
+      const knob = $('#slide .knob', el), slide = $('#slide', el);
+      let dragX = 0, startX = 0, dragging = false;
+      knob.addEventListener('pointerdown', (e) => { e.preventDefault(); dragging = true; startX = e.clientX - dragX; knob.setPointerCapture(e.pointerId); });
+      knob.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        dragX = clamp(e.clientX - startX, 0, slide.clientWidth - 94);
+        knob.style.transform = `translateX(${dragX}px)`;
+      });
+      knob.addEventListener('pointerup', () => {
+        dragging = false;
+        if (dragX > (slide.clientWidth - 94) * 0.7) { dragX = 0; return cancelSOS(); }
+        dragX = 0; knob.style.transform = '';
+      });
+    }
+    if (S.sos.phase === 'active') {
+      $('#sres', el).onclick = () => {
+        S.sos.timeline.push({ at: nowHM(), txt: 'Resolved by rider — “I’m safe”' });
+        S.notifs.unshift({ id: Date.now() + 2, icon: 'shield', title: 'SOS resolved', sub: 'Simulated safely', time: nowHM(), read: false });
+        S.sos.phase = 'none';
+        back(); go('sos', null, { noAnim: true }); toast('SOS resolved (mock)');
+      };
+      $('#sadd', el).onclick = () => {
+        S.sos.timeline.push({ at: nowHM(), txt: 'Note: “Rider’s mild scrape — updating”' });
+        back(); go('sos', null, { noAnim: true });
+      };
+    }
+    if (S.sos.phase === 'none') {
+      const shEl = $('#sh', el);
+      let holdTimer = null, armStart = 0;
+      const down = (e) => { e.preventDefault(); shEl.classList.add('holding'); armStart = Date.now(); };
+      const up = () => {
+        shEl.classList.remove('holding');
+        if (armStart) {
+          const held = Date.now() - armStart;
+          armStart = 0;
+          if (held >= 1350) sosArm();
+          else sosArm(); // early release also arms the (cancelable) countdown — same path
+        }
+      };
+      shEl.addEventListener('pointerdown', down);
+      shEl.addEventListener('pointerup', up);
+      shEl.addEventListener('pointerleave', () => { if (armStart) up(); });
+      shEl.addEventListener('keydown', (e) => { if (e.key === ' ' && !armStart) down(e); });
+      shEl.addEventListener('keyup', (e) => { if (e.key === ' ') up(); });
+      // tap (no hold): quick click also = instant (two-phase pattern)
+      shEl.addEventListener('click', () => { if (Date.now() - (shEl._ct || 0) > 400) { shEl._ct = Date.now(); } });
+      $('#pract', el).onclick = () => { S.sos.practice = !S.sos.practice; back(); go('sos', null, { noAnim: true }); toast(`Practice mode ${S.sos.practice ? 'ON' : 'OFF'} (mock)`);
+      };
+    }
+  },
+};
+function cancelSOS() {
+  clearInterval(S.sos.iv);
+  S.sos.phase = 'none';
+  back(); go('sos', null, { noAnim: true });
+  toast('SOS cancelled — nothing was sent');
+}
+function sosArm() {
+  S.sos.phase = 'count'; S.sos.left = 10;
+  S.sos.timeline.push({ at: nowHM(), txt: 'SOS armed (mock burst)' });
+  back(); go('sos', null, { noAnim: true });
+}
+function sosActivate(howBase) {
+  S.sos.phase = 'active';
+  S.sos.timeline.push({ at: nowHM(), txt: `SOS sent — ${DATA.contacts.length} contacts + crew (simulated)` });
+  S.notifs.unshift({ id: Date.now() + 1, icon: 'sos', title: 'SOS sent ' + (S.sos.practice ? '(practice)' : '(simulated)'), sub: 'Never leaves this device in the demo', time: nowHM(), read: false });
+  back(); go('sos', null, { noAnim: true });
+  toast('SOS "sent" — contacts + crew notified (simulated)');
+}
+
+/* ================= VOX (voice) + FL PRIVACY ================= */
+R.fn.vox = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt grow">VOX<small>crew voice · hold-to-talk · simulated audio</small></div><span class="demo-chip">Mock</span></div>
+  <div class="col grow" style="padding:8px 16px 20px; gap:12px; align-items:center; overflow-y:auto">
+    <div class="vxorb" id="orb"><div class="core">${ic('mic', 34, '', 'var(--ink2)', 1.5)}</div>
+      <div class="wave" id="wave"><i></i><i></i><i></i><i></i><i></i></div>
+      <span style="position:absolute; bottom:-6px" class="plate ghost" id="orst">IDLE</span></div>
+    <div class="row" style="gap:8px; align-self:stretch; margin-top:8px">
+      <button class="btn primary" id="holdbtn" style="flex:1.4">${ic('mic', 18)} Hold to talk</button>
+      <button class="btn tonal" id="scream" style="flex:1">Voice SOS (preview)</button>
+    </div>
+    <div class="t-label" style="align-self:stretch">TRANSCRIPT (SIMULATED)</div>
+    <div class="stack sp-8" style="align-self:stretch" id="vxlog">
+      ${S.vox.log.length ? S.vox.log.map((l) => `<div class="card" style="cursor:default"><span class="t-xs">${esc(l.at)} · VOX</span><div class="t-body">${esc(l.txt)}</div></div>`).join('')
+        : `<div class="card t-sm" style="text-align:center; cursor:default">Nothing yet — hold the button or pick a canned phrase.</div>`}
+    </div>
+    <div class="t-label" style="align-self:stretch">CANNED PHRASES (TAP TO "SEND")</div>
+    <div class="chips" id="canned" style="align-self:stretch">
+      ${['“Taking the lead, follow me.”', '“Hazard at the flyover — hold.”', '“Pit stop at the chai tap”.', '“Vox SOS — stop someone.”'].map((p) => `<button class="chip" data-say="${esc(p)}">${esc(p)}</button>`).join('')}
+    </div>
+    <button class="btn ghost" id="flpriv" style="align-self:stretch">${ic('shield', 18)} What stays private (FL)</button>
+  </div>`,
+  mount(el) {
+    const orb = $('#orb', el), st = $('#orst', el), wb = $('#wave', el), hold = $('#holdbtn', el);
+    const setOrb = (mode, label, cls, coreIc) => {
+      orb.className = 'vxorb ' + mode;
+      st.textContent = label;
+      wb.classList.toggle('live', mode === 'live');
+      orb.querySelector('.core').innerHTML = ic(coreIc, 34, '', mode === 'live' ? 'var(--priInk)' : mode === 'send' ? 'var(--ok)' : 'var(--ink2)', 1.5);
+    };
+    const talk = (txt) => {
+      setOrb('live', 'SENDING…', 'live', 'mic');
+      setTimeout(() => {
+        speak(txt);
+        setOrb('send', 'SENT', 'send', 'check');
+        toast('VOX said: ' + txt);
+        back(); go('vox', null, { noAnim: true });
+        setTimeout(() => setOrb('idle', 'IDLE', '', 'mic'), 1600);
+      }, 900);
+    };
+    let pt = null;
+    const pd = (e) => { e.preventDefault(); pt = 1; setOrb('live', 'LISTENING…', 'live', 'mic'); };
+    const pu = () => { if (pt) { pt = 0; talk('“…(simulated audio transcript)” msg sent to crew.' ); } };
+    hold.addEventListener('pointerdown', pd);
+    hold.addEventListener('pointerup', pu);
+    hold.addEventListener('pointerleave', () => { if (pt) { pt = 0; setOrb('idle', 'IDLE', '', 'mic'); } });
+    $$('[data-say]', el).forEach((b) => b.onclick = () => talk(b.dataset.say));
+    $('#scream', el).onclick = () => {
+      setOrb('live', 'HEARD “SOS”', 'live', 'sos');
+      toast('Voice-SOS preview: opens SOS countdown (simulated)');
+      setTimeout(() => { setOrb('idle', 'IDLE', '', 'mic'); back(); go('sos'); }, 1400);
+    };
+    $('#flpriv', el).onclick = flSheet;
+    $('[data-back]', el).onclick = back;
+    setOrb('idle', 'IDLE', '', 'mic');
+  },
+};
+function flSheet() {
+  // copy per repo docs where specified; placeholders flagged otherwise
+  openSheet(`
+    <div class="solidbody stack sp-8">
+      <div class="row"><div class="t-h2 grow">Federated learning — privacy</div><button class="shclose" data-close>${ic('close', 20)}</button></div>
+      <div class="t-sm">The FL Voice module (Repo docs): peer devices train a shared <b>ETA model</b> locally with FedProx/FedOpt; only lightweight updates go to OUR mock aggregation server. No audio, no raw text, no history — that's the design intent, shown here as fiction (mock).</div>
+      <div class="row" style="gap:8px">
+        <button class="btn tonal small grow">${ic('check', 16)} Model update: <b>none pending</b></button>
+      </div>
+      <div class="t-label">PARTICIPATION (MOCK TOGGLE)</div>
+      <div class="lr" style="cursor:default">
+        <span class="ii">${ic('shield', 18, '', 'var(--ok)')}</span>
+        <span class="grow"><span class="t-h3" style="display:block">Contribute ETA-fitting rounds</span><span class="t-sm">Off by default, per module integration doc</span></span>
+        <div class="toggle" id="flbtn"><span class="k"></span></div>
+      </div>
+      <div class="t-xs">This toggle lives in the mockup only; the real module policy lives in modules/fl-voice — this mockup does not claim to enforce anything.</div>
+    </div>`, { glassy: true });
+  const sh = $('.sheet');
+  $('[data-close]', sh).onclick = closeSheet;
+  $('#flbtn', sh).onclick = function () {
+    this.classList.toggle('on');
+    toast('FL participation ' + (this.classList.contains('on') ? 'on (mock)' : 'off'));
+  };
+}
+
+/* ================= JOIN CREW (by code) ================= */
+R.fn.join = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">Join a crew</div><span class="demo-chip">Simulated</span></div>
+  <div class="col grow stack" style="padding:8px 16px 20px; justify-content:flex-start">
+    <div class="t-h2">Enter an invite code</div>
+    <div class="field"><input id="code" placeholder="WR-0000" style="font-family:'OPM',monospace; letter-spacing:2px; text-transform:uppercase"></div>
+    <div class="t-sm" id="jmsg" style="min-height:18px; color:var(--bad)"></div>
+    <button class="btn primary" id="jgo">Join (mock)</button>
+    <div class="t-xs">Try <b>${esc(DATA.crew.code)}</b> or any WR-#### — unknown codes show the friendly error path.</div>
+  </div>`,
+  mount(el) {
+    const codeEl = $('#code', el), msg = $('#jmsg', el);
+    $('#jgo', el).onclick = () => {
+      const v = codeEl.value.trim().toUpperCase();
+      if (!/^WR-\d{4}$/.test(v)) { msg.textContent = 'Format: WR-#### (4 digits)'; return; }
+      if (v !== DATA.crew.code) { msg.textContent = `No crew found for ${esc(v)} (mock voice)`; msg.style.color = 'var(--bad)'; return; }
+      msg.textContent = ''; toast('Joined ' + DATA.crew.name + ' (mock)');
+      back();
+    };
+    $('[data-back]', el).onclick = back;
+  },
+};
+
+/* prefs theme quick sheet (map chip) */
+function prefsThemeSheet() {
+  openSheet(`
+    <div class="solidbody stack sp-8">
+      <div class="row"><div class="t-h2 grow">Theme</div><button class="shclose" data-close>${ic('close', 20)}</button></div>
+      <div class="seg" id="thseg">
+        ${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button data-th="${k}" class="${S.theme === k ? 'on' : ''}">${l}</button>`).join('')}
+      </div>
+      <div class="t-sm">Both themes carry the same components (M3 expressive rule) — glass stays chrome-only in each.</div>
+    </div>`);
+  const sh = $('.sheet');
+  $('[data-close]', sh).onclick = closeSheet;
+  $$('[data-th]', sh).forEach((b) => b.onclick = () => {
+    S.theme = b.dataset.th;
+    $$('[data-th]', sh).forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    applyTheme();
+    setTimeout(() => { closeSheet(); back(); go(R.stack[R.stack.length - 1].name, null, { noAnim: true }); }, 240);
+  });
+}
+</script>
+
+<script>
+/* ================= TRIP DETAIL + NOTIFICATIONS ================= */
+R.fn.tripd = {
+  html: (arg) => {
+    const t = S.trips[arg && arg.i != null ? arg.i : 0] || S.trips[0];
+    if (!t) return `<div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">Trip</div></div>
+      <div class="pad card" style="cursor:default"><div class="t-h3">No trip selected</div><div class="t-sm">Finish a ride to file one.</div></div>`;
+    return `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt grow">${esc(t.dest)}<small>${esc(t.date)} · crew ride</small></div></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div class="mapwrap" style="flex:.8; min-height:190px; border-radius:16px; overflow:hidden; border:1.5px solid var(--line)">${mapSvg({})}</div>
+    <div class="row" style="gap:8px">
+      <div class="tile"><div class="v num">${t.km} km</div><div class="label t-xs">DISTANCE</div></div>
+      <div class="tile"><div class="v num">${esc(t.dur)}</div><div class="label t-xs">RIDE TIME</div></div>
+      <div class="tile"><div class="v num">Free</div><div class="label t-xs">FARE</div></div>
+    </div>
+    ${t.medal ? `<div class="card row" style="cursor:default"><span>Rating: <b class="t-num">${esc(t.medal)}</b></span></div>` : ''}
+    ${t.notes ? `<div class="card"><div class="t-label">NOTES</div><div class="t-body" style="margin-top:4px">${esc(t.notes)}</div></div>` : ''}
+    <div class="card row" style="cursor:default"><span class="ii">${ic('share', 18)}</span><span class="grow t-sm">Ride recap shared with ${esc(DATA.crew.name)} (mock)</span></div>
+  </div>`;
+  },
+  mount(el) { $('[data-back]', el).onclick = back; },
+};
+
+/* ================= NOTIFICATIONS ================= */
+R.fn.notifs = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt grow">Notifications</div>
+    <button class="textbtn" id="markall">Mark all read</button></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    ${S.notifs.length ? S.notifs.map((n, i) => `
+      <button class="lr" data-ni="${i}" style="${n.read ? 'opacity:.62' : ''}">
+        <span class="ii">${ic(n.icon, 18, '', n.read ? 'var(--ink3)' : 'var(--pri)')}</span>
+        <span class="grow" style="text-align:left"><span class="t-h3" style="display:block">${esc(n.title)} ${n.read ? '' : '<span class="plate ember">New</span>'}</span>
+        <span class="t-sm">${esc(n.sub)} · <b>${esc(n.time)}</b></span></span>
+        ${ic('close', 16, '', 'var(--ink3)')}
+      </button>`).join('') : `<div class="card" style="padding:22px; text-align:center; cursor:default">${ic('bell', 32, '', 'var(--ink3)', 1.8)}<div class="t-h3" style="margin-top:10px">All clear</div><div class="t-sm">Nothing to catch up on.</div></div>`}
+  </div>`,
+  mount(el) {
+    $('[data-back]', el).onclick = back;
+    $('#markall', el).onclick = () => { S.notifs.forEach((n) => n.read = true); back(); go('notifs', null, { noAnim: true }); toast('All marked read (mock)'); };
+    $$('[data-ni]', el).forEach((b) => b.onclick = () => {
+      const i = +b.dataset.ni, n = S.notifs[i];
+      n.read = true; back(); go('notifs', null, { noAnim: true });
+      toast(`“${n.title}” — detail is a mockup stub for: ${n.icon}`);
+    });
+  },
+};
+
+/* ================= ME TAB + SUB-SCREENS ================= */
+function tabMe() {
+  const rows = [
+    ['editprofile', 'edit', 'Edit profile', 'Name, bike and rider plate'],
+    ['prefs', 'settings', 'Preferences', 'Theme, notifications, voice'],
+    ['contacts', 'phone', 'Emergency contacts', DATA.contacts.length + ' trusted'],
+    ['privacy', 'shield', 'Privacy & FL', 'What stays on your phone'],
+    ['about', 'info', 'About WeRide', 'Version, help, sign out'],
+  ];
+  return `
+  <div class="hdr"><div class="tt">Me</div><span class="demo-chip">Simulated data</span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 96px">
+    <div class="card row" style="cursor:default">
+      <span class="ii" style="width:52px;height:52px;border-radius:26px;background:var(--pri)">${ic('user', 26, '', 'var(--priInk)')}</span>
+      <span class="grow"><span class="t-h2" style="display:block">${esc(S.user.name)}</span>
+      <span class="t-sm">${esc(S.user.bike || 'Two-wheeler')} · mono mask ${esc(S.user.phone)}</span></span>
+      <span class="avatarstack"><b>${S.user.name.slice(0, 1).toUpperCase()}</b></span>
+    </div>
+    <div class="card row" style="cursor:default">
+      <span class="ii">${ic('route', 20, '', 'var(--pri)')}</span>
+      <span class="grow"><span class="t-h3" style="display:block">4 rides · 127 km</span><span class="t-sm">This session: ${S.trips.length ? esc(S.trips[0].dest) : 'no ride finished yet'}</span></span>
+    </div>
+    <div class="t-label">SETTINGS</div>
+    ${rows.map(([r, i, t, s]) => `<button class="lr" data-me="${r}"><span class="ii">${ic(i, 18)}</span>
+      <span class="grow" style="text-align:left"><span class="t-h3" style="display:block">${t}</span><span class="t-sm">${s}</span></span>${ic('next', 18, '', 'var(--ink3)')}</button>`).join('')}
+    <button class="btn sos small" data-mos-reset style="margin-top:6px">Reset demo journey</button>
+  </div>`;
+}
+
+R.fn.editprofile = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back>${ic('back', 22)}</button><div class="tt">Edit profile</div></div>
+  <div class="col grow stack" style="padding:8px 16px 20px">
+    <div><span class="flabel">Name</span><div class="field"><input id="enm" value="${esc(S.user.name)}"></div></div>
+    <div><span class="flabel">Bike / vehicle</span><div class="field"><input id="ebk" value="${esc(S.user.bike)}"></div></div>
+    <div><span class="flabel">Mobile (masked, mock)</span><div class="field"><span class="t-num">${esc(S.user.phone)}</span></div></div>
+    <div class="grow"></div>
+    <button class="btn primary" id="esave">Save changes</button>
+  </div>`,
+  mount(el) {
+    $('#esave', el).onclick = () => {
+      S.user.name = $('#enm', el).value || S.user.name;
+      S.user.bike = $('#ebk', el).value;
+      toast('Profile saved (mock)'); back();
+    };
+  },
+};
+
+R.fn.prefs = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">Preferences</div><span class="demo-chip">Live mockup state</span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div class="t-label">THEME</div>
+    <div class="seg" id="ptseg">
+      ${[['system','System'],['light','Light'],['dark','Dark']].map(([k, l]) => `<button data-th="${k}" class="${S.theme === k ? 'on' : ''}">${l}</button>`).join('')}
+    </div>
+    <div class="t-label">NOTIFICATIONS</div>
+    ${[['sos', 'SOS alerts', true], ['hz', 'Hazard near me', true], ['crew', 'Crew invites', false]].map(([k, l, v], i) => `
+      <div class="lr" style="cursor:default"><span class="grow"><span class="t-h3" style="display:block">${l}</span><span class="t-sm">Mockup only</span></span><div class="toggle ${v ? 'on' : ''}" data-tg="${k}"><span class="k"></span></div></div>`).join('')}
+    <div class="t-label">VOICE · VOX</div>
+    <div class="lr" style="cursor:default"><span class="grow"><span class="t-h3" style="display:block">Push-to-talk hold duration</span><span class="t-sm">Walkie-talkie requires a deliberate hold</span></span><span class="plate ghost">0.35 s</span></div>
+    <div class="lr" style="cursor:default"><span class="grow"><span class="t-h3" style="display:block">Voice SOS preview</span><span class="t-sm">Say “SOS” — opens the countdown (mock)</span></span><button class="btn sm-btn tonal" id="vt">Try</button></div>
+  </div>`,
+  mount(el) {
+    $$('[data-th]', el).forEach((b) => b.onclick = () => {
+      S.theme = b.dataset.th;
+      $$('[data-th]', el).forEach((x) => x.classList.remove('on'));
+      b.classList.add('on'); applyTheme();
+      toast('Theme: ' + b.textContent + ' (live in mockup)');
+    });
+    $$('[data-tg]', el).forEach((t) => t.onclick = () => { t.classList.toggle('on'); toast('Notification pref saved (mock)'); });
+    $('#vt', el).onclick = () => go('sos');
+  },
+};
+
+R.fn.contacts = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt grow">Emergency contacts<small>used only by the simulated SOS</small></div><span class="demo-chip">Mock</span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    ${DATA.contacts.map((c, i) => `
+      <div class="lr" style="cursor:default"><span class="ii">${ic('user', 18)}</span>
+        <span class="grow"><span class="t-h3" style="display:block">${esc(c.name)}</span><span class="t-sm mono">${esc(c.mask)}</span></span>
+        <button class="iconbtn filled" data-del="${i}" aria-label="remove ${esc(c.name)}">${ic('trash', 18)}</button></div>`).join('')}
+    <button class="lr" id="addc"><span class="ii">${ic('plus', 18, '', 'var(--pri)')}</span><span class="grow" style="text-align:left"><span class="t-h3" style="display:block">Add contact</span><span class="t-xs">Saved locally here, never contacted</span></span></button>
+    <div class="t-xs">Numbers are masked in the mockup (repo hygiene: overlays display masks; real module may differ).</div>
+  </div>`,
+  mount(el) {
+    $('[data-back]', el).onclick = back;
+    $$('[data-del]', el).forEach((b) => b.onclick = () => {
+      DATA.contacts.splice(+b.dataset.del, 1);
+      back(); go('contacts', null, { noAnim: true }); toast('Contact removed (mock)');
+    });
+    $('#addc', el).onclick = () => openSheet(`
+      <div class="solidbody stack sp-8">
+        <div class="t-h2">Add trusted contact</div>
+        <div class="field"><input id="cname" placeholder="Name"></div>
+        <div class="field"><input id="cnum" inputmode="tel" placeholder="+91 98••• •2104"></div>
+        <button class="btn primary" id="csave">Add (stays in this demo)</button>
+        <button class="btn ghost" data-close>Cancel</button>
+      </div>`);
+    const sh = $('.sheet');
+    $('[data-close]', sh).onclick = closeSheet;
+    $('#csave', sh).onclick = () => {
+      const n = $('#cname', sh).value.trim(); if (!n) return;
+      DATA.contacts.push({ name: n, mask: 'Masked until SOS' });
+      closeSheet(); back(); go('contacts', null, { noAnim: true }); toast(`${n} added (mock)`);
+    };
+  },
+};
+
+R.fn.privacy = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">Privacy & FL</div><span class="demo-chip">Doc-backed copy</span></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div class="t-label">A MODEL THAT LEARNS WITHOUT SEEING YOUR HISTORY</div>
+    <div class="card t-body">Federated learning (repo docs): devices train the ETA model locally; only small updates join the aggregation round. Audio, transcripts and ride history never leave the device in that design.</div>
+    <div class="lr" style="cursor:default"><span class="ii">${ic('shield', 18, '', 'var(--ok)')}</span>
+      <span class="grow"><span class="t-h3" style="display:block">Model status</span><span class="t-sm">Up to date · last round 2 days ago (mock)</span></span></div>
+    <div class="lr" style="cursor:default"><span class="ii">${ic('power', 18, '', 'var(--warn)')}</span>
+      <span class="grow"><span class="t-h3" style="display:block">Participation</span><span class="t-sm">Eta rounds: default off — turn on below to see state changes here</span></span>
+      <div class="toggle" id="priv"><span class="k"></span></div></div>
+    <div class="t-xs">Copy follows modules/fl-voice + integration docs where written; anything unspecified is labeled a placeholder and NOT presented as a guarantee.</div>
+  </div>`,
+  mount(el) {
+    $('[data-back]', el).onclick = back;
+    $('#priv', el).onclick = function () { this.classList.toggle('on'); toast('FL participation (mock): ' + (this.classList.contains('on') ? 'on' : 'off')); };
+  },
+};
+
+R.fn.about = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">About WeRide</div></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div class="card" style="cursor:default">
+      <div class="row"><span class="mark" style="border-radius:12px;width:40px;height:40px;font-size:22px">W</span>
+      <div class="grow"><div class="t-h2">WeRide</div><div class="t-sm">Mockup 1.0 · UI design prototype</div></div></div>
+      <div class="hr"></div>
+      <div class="t-sm">This file is a UI demo for review. The production app lives in <span class="mono">app/</span>; the four feature modules (tracking, hazard/SOS, routing/ETA, FL voice) are not integrated here — their screens are approximated from their documented behavior.</div>
+    </div>
+    <button class="lr" data-go-help><span class="ii">${ic('info', 18)}</span><span class="grow" style="text-align:left"><span class="t-h3" style="display:block">Help & shortcuts</span><span class="t-sm">How to drive the demo</span></span>${ic('next', 18, '', 'var(--ink3)')}</button>
+    <button class="btn sos small" id="signout">Sign out (mock)</button>
+    <button class="btn ghost small" id="resetall">Reset demo journey</button>
+  </div>`,
+  mount(el) {
+    $('[data-back]', el).onclick = back;
+    $('[data-go-help]', el).onclick = () => go('help');
+    $('#signout', el).onclick = () => openSheet(`
+      <div class="solidbody stack sp-8">
+        <div class="t-h2">Sign out?</div>
+        <div class="t-sm">Demo keeps nothing — this also clears your session.</div>
+        <button class="btn sos" data-x="y">Sign out (mock)</button>
+        <button class="btn tonal" data-x="n">Stay signed in</button>
+      </div>`);
+    const sh = $('.sheet');
+    $$('[data-x]', sh).forEach((b) => b.onclick = () => {
+      closeSheet();
+      if (b.dataset.x === 'y') fullReset();
+    });
+    $('#resetall', el).onclick = () => { openSheet(`<div class="solidbody stack sp-8"><div class="t-h2">Reset the whole demo?</div><button class="btn sos" data-x="y">Reset to splash</button><button class="btn tonal" data-x="n">Keep going</button></div>`);
+      const sh2 = $('.sheet'); $$('[data-x]', sh2).forEach((b) => b.onclick = () => { closeSheet(); if (b.dataset.x === 'y') fullReset(); }); };
+  },
+};
+
+R.fn.help = {
+  html: () => `
+  <div class="hdr"><button class="iconbtn filled" data-back aria-label="back">${ic('back', 22)}</button><div class="tt">Help & shortcuts</div></div>
+  <div class="scroll col grow stack" style="padding:4px 16px 20px">
+    <div class="t-label">TAKE THE TOUR</div>
+    ${[['1. Onboard', 'Splash → carousel → phone → OTP (any 6 digits; 000000 shows the error path) → permissions → rider card.'],
+       ['2. Plan', 'Ride tab → Plan a ride → search “Nandi” → pick a route → time → confirm → Meetup → crew page → Start ride.'],
+       ['3. Ride live', 'Watch the marker; open diagnostics (ⓘ) → simulate a bad GPS jump, degraded IMU, or map-tile fallback → end ride → rate.'],
+       ['4. Safety', 'Safety hub: report a hazard (two-tap flow) and open the SOS screen — tap = instant mock send; hold = 10 s countdown with cancel.'],
+       ['5. Voice', 'VOX: hold to talk, tap canned phrases, preview the voice-SOS path, read the FL privacy sheet.'],
+       ['6. Records', 'Trips tab → history & notifications. Me tab → theme, contacts, privacy, about. Reset demo whenever.']]
+      .map(([t, s]) => `<div class="card" style="cursor:default"><div class="t-h3">${t}</div><div class="t-sm" style="margin-top:3px">${s}</div></div>`).join('')}
+    <div class="t-xs" style="text-align:center">Keyboard: <b>Esc</b> goes back · <b>1–4</b> switch the home tabs.</div>
+  </div>`,
+  mount(el) { $('[data-back]', el).onclick = back; },
+};
+
+/* ================= BOOT ================= */
+function fullReset() {
+  // demo keeps nothing on disk — one reload restores the pristine journey
+  location.reload();
+}
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { if (sheetEl) closeSheet(); else if (R.stack.length > 1) back(); }
+  if (['1', '2', '3', '4'].includes(e.key) && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+    const cur = R.stack[R.stack.length - 1], keys = ['ride', 'crews', 'trips', 'me'];
+    if (cur.name === 'main' && M.tab !== keys[+e.key - 1]) {
+      M.tab = keys[+e.key - 1];
+      paint();
+    }
+  }
+});
+applyTheme();
+resetRoute('splash');
+</script>
+</body>
+</html>

@@ -8,6 +8,7 @@ import { Text, View } from 'react-native';
 import { Button, Icon, PressableScale, Screen, Stepper, TextField, TopBar } from '../../ui';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { AuthFlowError, startPhoneSignIn } from '../../services/authService';
+import { normalizePhoneDigits } from '../../utils/phoneDigits';
 import Kav from './parts/Kav';
 
 export const COUNTRY_CODE = '+91';
@@ -65,7 +66,7 @@ export default function AuthPhoneScreen({ navigation }: any) {
             containerStyle={{ flex: 1 }}
             value={digits}
             onChangeText={(v) => {
-              setDigits(v.replace(/\D/g, '').slice(0, PHONE_DIGITS));
+              setDigits(normalizePhoneDigits(v));
               if (error) setError(null);
             }}
             placeholder="98765 43210"

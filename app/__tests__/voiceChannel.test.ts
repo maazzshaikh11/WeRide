@@ -26,8 +26,15 @@ jest.mock('../src/services/socketService', () => ({
   getVoxSocket: jest.fn(() => ({ on: jest.fn(), off: jest.fn(), emit: jest.fn() })),
   disconnectSockets: jest.fn(),
 }));
+const mockIce = { turnServers: [{ urls: ['turn:1.2.3.4:3478'], username: 'u', credential: 'c' }] };
+jest.mock('../src/services/turnService', () => ({ fetchTurnIce: jest.fn() }));
 
+import { VoxClient } from '@flvoice/vox/voxClient';
+import { fetchTurnIce } from '../src/services/turnService';
 import { startVoice, stopVoice, useVoiceStore } from '../src/hooks/useVoiceChannel';
+
+const mockVoxClient = VoxClient as unknown as jest.Mock;
+const mockFetchTurnIce = fetchTurnIce as jest.Mock;
 
 describe('crew voice channel', () => {
   beforeEach(async () => {
@@ -35,12 +42,22 @@ describe('crew voice channel', () => {
     mockVoxInstances.length = 0;
     mockVoxStart.mockClear();
     mockVoxStop.mockClear();
+    mockVoxClient.mockClear();
+    mockFetchTurnIce.mockReset().mockResolvedValue(mockIce);
     useVoiceStore.setState({ status: 'off', talking: false, muted: false, speakingPeerIds: [] });
   });
 
-  it('joining makes the channel live', async () => {
+  it('joining makes the channel live, with the minted relay', async () => {
     await startVoice('g1', 'me');
     expect(mockVoxStart).toHaveBeenCalledTimes(1);
+    expect(mockVoxClient.mock.calls[0][0].ice).toEqual(mockIce);
+    expect(useVoiceStore.getState().status).toBe('live');
+  });
+
+  it('still joins STUN-only when the relay cannot be fetched', async () => {
+    mockFetchTurnIce.mockResolvedValue(undefined);
+    await startVoice('g1', 'me');
+    expect(mockVoxClient.mock.calls[0][0].ice).toBeUndefined();
     expect(useVoiceStore.getState().status).toBe('live');
   });
 

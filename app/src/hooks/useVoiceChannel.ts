@@ -12,30 +12,13 @@ import { NativeModules, Platform } from 'react-native';
 import type { VoxClient } from '@flvoice/vox/voxClient';
 import { checkMicrophonePermission, requestMicrophonePermission } from '@flvoice/vox/micPermission';
 import { getVoxSocket } from '../services/socketService';
+import { SOCKET_BASE_URL } from '../services/endpoints';
+import { fetchTurnIce } from '../services/turnService';
 import { warn } from '../utils/log';
-import { TURN_SECRET, TURN_URL, TURN_USER } from '@env';
-
-import type { VoxIceConfig } from '@flvoice/vox/voxClient';
 
 /** Crew voice rides peer-to-phone-to-phone only when it must: different carrier
- *  NATs need a TURN relay. Values come from app/.env (compile-time inlined, so
- *  tests pass overrides); absent → STUN only. */
-// shortcut: the static coturn credential ships inside the APK bundle (babel-inlined @env) and can be reused by anyone
-// who has a build — fine for the closed demo crew; upgrade: mint short-lived HMAC credentials from the backend
-// (coturn use-auth-secret) when the app leaves the demo crew.
-export function turnIceConfig(overrides?: { url?: string | undefined; user?: string | undefined; secret?: string | undefined }): VoxIceConfig | undefined {
-  const url = overrides?.url ?? TURN_URL;
-  const user = overrides?.user ?? TURN_USER;
-  const secret = overrides?.secret ?? TURN_SECRET;
-  if (!url || !user || !secret) return undefined;
-  return {
-    turnServers: [{
-      urls: [url, `${url}?transport=tcp`],
-      username: user,
-      credential: secret,
-    }],
-  };
-}
+ *  NATs need a TURN relay. The relay credentials are minted by the backend at
+ *  join time (see ../services/turnService); absent → STUN only. */
 
 /** Crew voice routes through the voice-call stream; without this it plays on the
  *  earpiece and reads as "too quiet at full volume". Android only: the native
@@ -96,6 +79,8 @@ export function startVoice(groupId: string, uid: string, opts: { prompt?: boolea
         return;
       }
       useVoiceStore.setState({ status: 'connecting' });
+      // Minted relay credentials; undefined (STUN-only) when the server has no TURN: never fails the join.
+      const ice = await fetchTurnIce(SOCKET_BASE_URL);
       // loaded on demand: the WebRTC native module must not be pulled in by merely opening the screen
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { VoxClient: Vox } = require('@flvoice/vox/voxClient') as typeof import('@flvoice/vox/voxClient');
@@ -103,7 +88,7 @@ export function startVoice(groupId: string, uid: string, opts: { prompt?: boolea
         groupId,
         riderId: uid,
         socket: getVoxSocket(),
-        ice: turnIceConfig(),
+        ice,
         listener: {
           onSessionState: (state) => {
             if (state === 'error') useVoiceStore.setState({ status: 'off', talking: false });

@@ -67,6 +67,7 @@ jest.mock('@flvoice/vox/micPermission', () => ({
   checkMicrophonePermission: jest.fn(() => Promise.resolve(mockMic.granted)),
   requestMicrophonePermission: jest.fn(() => Promise.resolve(mockMic.granted)),
 }));
+jest.mock('../src/services/turnService', () => ({ fetchTurnIce: jest.fn().mockResolvedValue(undefined) }));
 
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';

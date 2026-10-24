@@ -488,12 +488,14 @@ describe('CrewScreen', () => {
 
 describe('JoinScreen', () => {
   const route = (code?: string) => ({ params: code ? { code } : undefined }) as never;
+  /** The code is typed on the phone's own keyboard (the app draws no keypad). */
   const typeCode = async (t: ReactTestRenderer, code: string) => {
-    for (const ch of code) await press(t, { label: ch });
+    const input = hostById(t, 'join-code-input')[0];
+    await act(async () => { input.props.onChangeText(code); });
   };
   const boxes = (t: ReactTestRenderer) => hostById(t, 'join-boxes')[0].props.accessibilityLabel as string;
 
-  it.each(ALL)('%s/%s: six boxes, the demo copy, the letter pad and the Join crew button', (id, scheme) => {
+  it.each(ALL)('%s/%s: six boxes, the demo copy, the phone\'s own input and the Join crew button', (id, scheme) => {
     const t = mount(<JoinScreen navigation={nav() as never} route={route()} />, id, scheme);
     const txt = flat(t);
     expect(txt).toContain('JOIN A CREW');
@@ -501,17 +503,20 @@ describe('JoinScreen', () => {
     expect(txt).toContain('Codes are six letters or digits.');
     expect(txt).toContain('Join crew');
     expect(txt).not.toMatch(/GHOST7|wrong code/);
-    expect(hostById(t, 'letter-keypad').length).toBeGreaterThan(0);
+    // The phone's keyboard types it — the app draws no keypad of its own.
+    expect(hostById(t, 'letter-keypad').length).toBe(0);
+    expect(hostById(t, 'join-code-input').length).toBeGreaterThan(0);
   });
 
-  it('typing fills the boxes, delete removes, and it stops at six', async () => {
+  it('typing fills the boxes and it stops at six', async () => {
     const t = mount(<JoinScreen navigation={nav() as never} route={route()} />);
     await typeCode(t, 'K4N');
     expect(boxes(t)).toContain('3 of 6');
-    await press(t, { label: 'Delete' });
-    expect(boxes(t)).toContain('2 of 6');
-    await typeCode(t, 'QWERTY');
+    await typeCode(t, 'K4NQWERTY');
     expect(boxes(t)).toContain('6 of 6');
+    // Backspace is the phone's own: the input keeps the value it was given.
+    await typeCode(t, 'K4N');
+    expect(boxes(t)).toContain('3 of 6');
   });
 
   it('prefills from route.params.code (cleaned to the code alphabet)', () => {
@@ -536,7 +541,7 @@ describe('JoinScreen', () => {
     expect(flat(t)).toContain('No crew uses K4N9TZ. Check with whoever sent it.');
     expect(mockJoinGroup).not.toHaveBeenCalled();
     // typing again clears the message
-    await press(t, { label: 'Delete' });
+    await typeCode(t, 'K4N9TX');
     expect(flat(t)).not.toContain('No crew uses');
   });
 

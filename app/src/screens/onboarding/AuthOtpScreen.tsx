@@ -4,8 +4,8 @@
  * Resend has a real 60 s countdown; a wrong code shakes the boxes, an expired one asks for a new text.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Text, View } from 'react-native';
-import { CodeBoxes, Keypad, Motion, PressableScale, Screen, Stepper, TopBar, haptic, useReducedMotion } from '../../ui';
+import { Animated, StyleSheet, Text, TextInput, View } from 'react-native';
+import { CodeBoxes, Motion, PressableScale, Screen, Stepper, TopBar, haptic, useReducedMotion } from '../../ui';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { useResponsive } from '../../theme/responsive';
 import { AuthFlowError, confirmPhoneCode, pendingPhoneNumber, startPhoneSignIn } from '../../services/authService';
@@ -36,6 +36,11 @@ function useCountdown(start: number): [number, () => void] {
   }, [run, start]);
   return [left, () => setRun((r) => r + 1)];
 }
+
+const otpStyles = StyleSheet.create({
+  /** The real input sits over the code boxes and is invisible: the boxes are the readout. */
+  hiddenInput: { position: 'absolute', left: 0, right: 0, top: 0, height: 64, opacity: 0 },
+});
 
 export default function AuthOtpScreen({ navigation }: any) {
   const { type } = useTheme();
@@ -94,18 +99,6 @@ export default function AuthOtpScreen({ navigation }: any) {
     }
   };
 
-  const onKey = (d: string) => {
-    if (busy || code.length >= CODE_LENGTH) return;
-    const next = code + d;
-    setCode(next);
-    if (error) setError(null);
-    if (next.length === CODE_LENGTH) verify(next);
-  };
-  const onBackspace = () => {
-    if (busy) return;
-    setCode((c) => c.slice(0, -1));
-    if (error) setError(null);
-  };
 
   const resend = async () => {
     if (left > 0 || resending || busy) return;
@@ -128,15 +121,8 @@ export default function AuthOtpScreen({ navigation }: any) {
   };
 
   return (
-    <Screen
-      testID="screen-AuthOtp"
-      cta={
-        <View style={{ marginHorizontal: -6 }}>
-          <Keypad onKey={onKey} onBackspace={onBackspace} />
-        </View>
-      }
-    >
-      {/* short screens: the pinned keypad leaves little room, so the header above the code boxes is tighter */}
+    <Screen testID="screen-AuthOtp">
+      {/* the phone's own keyboard types the code — the app draws no keypad of its own */}
       <TopBar onBack={() => navigation.goBack()} style={isShortHeight ? { marginBottom: 8 } : undefined} />
       <Stepper step={2} style={isShortHeight ? { marginBottom: 10 } : undefined} />
       <Text style={type.label}>STEP 2 OF 5</Text>
@@ -146,6 +132,24 @@ export default function AuthOtpScreen({ navigation }: any) {
       </Text>
       <Animated.View style={{ marginTop: isShortHeight ? 14 : 24, transform: [{ translateX: shake }] }}>
         <CodeBoxes value={code} length={CODE_LENGTH} error={Boolean(error)} height={isShortHeight ? 52 : 64} testID="code-boxes" />
+        {/* The real input sits over the boxes (the boxes are the readout): the rider
+            types the code on the phone's keyboard, one prompt, one answer. */}
+        <TextInput
+          value={code}
+          onChangeText={(text: string) => {
+            if (busy) return; // the code is being checked — no second attempt
+            const next = text.replace(/[^0-9]/g, '').slice(0, CODE_LENGTH);
+            setCode(next);
+            if (error) setError(null);
+            if (next.length === CODE_LENGTH) verify(next);
+          }}
+          autoFocus
+          keyboardType="number-pad"
+          maxLength={CODE_LENGTH}
+          style={otpStyles.hiddenInput}
+          accessibilityLabel="6-digit code"
+          testID="otp-code-input"
+        />
       </Animated.View>
       {error ? (
         <Text style={s.err} accessibilityRole="alert" accessibilityLiveRegion="polite" testID="otp-error">{error}</Text>

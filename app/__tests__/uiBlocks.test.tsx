@@ -6,7 +6,7 @@ import { StyleSheet, Text } from 'react-native';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
 import { Path } from 'react-native-svg';
 
-import { Avatar, Bars, CodeBoxes, KV, Keypad, LetterKeypad, MapSketch, Rail, Ring, RiderTile, Stepper, Ticket, TopBar } from '../src/ui';
+import { Avatar, Bars, CodeBoxes, KV, Keypad, MapSketch, Rail, Ring, RiderTile, Stepper, Ticket, TopBar } from '../src/ui';
 import { ThemeContext, buildTheme } from '../src/theme/ThemeProvider';
 import { THEMES } from '../src/theme/palettes';
 
@@ -75,16 +75,6 @@ describe('Keypads', () => {
     press('Delete');
     expect(onKey.mock.calls.map((c) => c[0])).toEqual(['7', '0']);
     expect(onBack).toHaveBeenCalledTimes(1);
-  });
-  it('LetterKeypad has the code digits 2-9 and ignores the letters codes never contain', () => {
-    const onKey = jest.fn();
-    const t = mount(<LetterKeypad onKey={onKey} onBackspace={jest.fn()} />);
-    const press = (label: string) => act(() => t.root.findAll((n) => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function')[0].props.onPress());
-    ['K', '7', 'O', 'I', 'L', 'Q'].forEach(press);
-    expect(onKey.mock.calls.map((c) => c[0])).toEqual(['K', '7', 'Q']);
-    ['2', '9'].forEach((d) => expect(texts(t)).toContain(d));
-    expect(texts(t)).not.toContain('0');
-    expect(texts(t)).not.toContain('1');
   });
 });
 

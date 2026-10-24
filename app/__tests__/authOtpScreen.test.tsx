@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- jest.mock factories need require */
 /**
- * AuthOtp: code boxes + keypad, real confirm, 60 s resend countdown, wrong/expired code handling, reset to Boot.
+ * AuthOtp: code boxes typed on the PHONE'S OWN keyboard (the app draws no keypad), real confirm,
+ * 60 s resend countdown, wrong/expired code handling, reset to Boot.
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
@@ -28,8 +29,10 @@ import AuthOtpScreen, { RESEND_SECONDS, formatPhone, resendLabel } from '../src/
 
 const nav = () => ({ reset: jest.fn(), goBack: jest.fn(), navigate: jest.fn() });
 
+/** The code is typed on the phone's own keyboard (an invisible input over the boxes). */
 async function typeCode(t: ReturnType<typeof mount>, code: string) {
-  for (const d of code) await press(t, d);
+  const input = byTestId(t, 'otp-code-input');
+  await act(async () => { input.props.onChangeText(code); });
 }
 
 beforeEach(() => {
@@ -56,7 +59,7 @@ describe('helpers', () => {
 });
 
 describe('AuthOtpScreen', () => {
-  it.each(ALL_PALETTES)('%s/%s: palette, step 2 of 5, number the code went to, six boxes, keypad, no autofill', (id, scheme) => {
+  it.each(ALL_PALETTES)('%s/%s: palette, step 2 of 5, number the code went to, six boxes, the phone\'s own input, no autofill', (id, scheme) => {
     const t = mount(<AuthOtpScreen navigation={nav()} />, id, scheme);
     const p = THEMES[id][scheme];
     expect(StyleSheet.flatten(hostById(t, 'screen-AuthOtp').props.style).backgroundColor).toBe(p.bg);
@@ -65,7 +68,9 @@ describe('AuthOtpScreen', () => {
     expect(hasText(t, '6-digit code.')).toBe(true);
     expect(byTestId(t, 'sent-to').props.children).toBeDefined();
     expect(hasText(t, '+91 98765 43210')).toBe(true);
-    expect(hasTestId(t, 'keypad')).toBe(true);
+    // The app draws no keypad: the phone's keyboard types the code.
+    expect(hasTestId(t, 'keypad')).toBe(false);
+    expect(hasTestId(t, 'otp-code-input')).toBe(true);
     expect(texts(t).join(' ')).not.toMatch(/autofill|482913/i);
     expect(hostStyles(t).filter((s) => s.height === 64 && s.borderRadius === 16)).toHaveLength(6);
     expect(byTestId(t, 'resend-countdown').props.children).toBe('Resend in 1:00');
@@ -75,7 +80,8 @@ describe('AuthOtpScreen', () => {
     const t = mount(<AuthOtpScreen navigation={nav()} />);
     await typeCode(t, '482');
     expect(hostById(t, 'code-boxes').props.accessibilityLabel).toBe('Code, 3 of 6 entered');
-    await press(t, 'Delete');
+    // Backspace is the phone's own: the input keeps the value it was given.
+    await typeCode(t, '12');
     expect(hostById(t, 'code-boxes').props.accessibilityLabel).toBe('Code, 2 of 6 entered');
     expect(mockConfirm).not.toHaveBeenCalled();
   });
@@ -127,8 +133,7 @@ describe('AuthOtpScreen', () => {
     mockConfirm.mockReturnValue(new Promise((r) => { resolve = r; }));
     const t = mount(<AuthOtpScreen navigation={nav()} />);
     await typeCode(t, '123456');
-    await press(t, '7');
-    await press(t, 'Delete');
+    await typeCode(t, '1234567');
     expect(hostById(t, 'code-boxes').props.accessibilityLabel).toBe('Code, 6 of 6 entered');
     expect(mockConfirm).toHaveBeenCalledTimes(1);
     await act(async () => { resolve({ uid: 'u1', phone: '+919876543210' }); });

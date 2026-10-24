@@ -15,6 +15,7 @@ import { Avatar, MapSketch, PressableScale, haptic } from '../ui';
 import type { SketchMarker } from '../ui';
 import { useAppStore } from '../store/appStore';
 import { OverlayState, useOverlayStore } from '../store/overlayStore';
+import { rearmIncoming } from './SosListener';
 import { riderInitials, riderName, useProfileStore } from '../store/profileStore';
 import { useRidersStore } from '../store/ridersStore';
 import { useSessionStore } from '../store/sessionStore';
@@ -142,7 +143,11 @@ function Body({ state }: { state: InState }) {
     useToastStore.getState().push(`Crew sees you with ${name}`, 'info');
   };
   const call112 = () => useOverlayStore.getState().show({ kind: 'call112', back: state });
-  const dismiss = () => useOverlayStore.getState().hide();
+  const dismiss = () => {
+    // "Not now" ≠ "never": re-arm so the still-unresolved SOS can alert again after SOS_REARM_MS.
+    rearmIncoming(sosId);
+    useOverlayStore.getState().hide();
+  };
 
   const top = Math.max(insets.top, 24);
   const ago = state.startedMs ? `SOS ∙ ${ageLabel(now - state.startedMs)}` : 'SOS';

@@ -10,7 +10,7 @@ const mockSubscribe = jest.fn((_g: string, cb: (e: unknown[]) => void) => {
 });
 jest.mock('@hazard/services/sosService', () => ({ subscribeToSosEvents: (g: string, cb: (e: unknown[]) => void) => mockSubscribe(g, cb) }));
 
-import SosListener, { SOS_MAX_AGE_MS, decideIncoming } from '../src/overlays/SosListener';
+import SosListener, { SOS_MAX_AGE_MS, decideIncoming, rearmIncoming } from '../src/overlays/SosListener';
 import { useSosEventsStore } from '../src/overlays/sosEventsStore';
 import { useAppStore } from '../src/store/appStore';
 import { OverlayState, useOverlayStore } from '../src/store/overlayStore';
@@ -20,7 +20,7 @@ const NOW = 1_800_000_000_000;
 const ev = (id: string, rider: string, ageMs = 5000, extra: Record<string, unknown> = {}) => ({
   sos_id: id, rider_id: rider, group_id: 'g1', lat: 18.9, lng: 73.3, created_at_hlc: `${NOW - ageMs}:0`, ...extra,
 });
-const none = new Set<string>();
+const none = new Map<string, number>();
 
 describe('decideIncoming (pure)', () => {
   it('raises another rider\'s fresh, unseen SOS', () => {
@@ -29,8 +29,14 @@ describe('decideIncoming (pure)', () => {
   it('never raises my own SOS', () => {
     expect(decideIncoming({ events: [ev('a', 'me')], me: 'me', seen: none, now: NOW, current: null }).raise).toBeNull();
   });
-  it('first time only: an id already seen (dismissed) is not raised again', () => {
-    expect(decideIncoming({ events: [ev('a', 'kab')], me: 'me', seen: new Set(['a']), now: NOW, current: null }).raise).toBeNull();
+  it('"Not now" re-arm: an id seen moments ago is not raised again (within the re-arm window)', () => {
+    expect(decideIncoming({ events: [ev('a', 'kab')], me: 'me', seen: new Map([['a', NOW - 10_000]]), now: NOW, current: null }).raise).toBeNull();
+  });
+  it('"Not now" re-arm: once past the re-arm window, the still-active SOS is raised again', () => {
+    expect(decideIncoming({ events: [ev('a', 'kab')], me: 'me', seen: new Map([['a', NOW - 61_000]]), now: NOW, current: null }).raise?.sos_id).toBe('a');
+  });
+  it('"Not now" re-arm loses to staleness: a re-armed SOS older than the max age is still not raised', () => {
+    expect(decideIncoming({ events: [ev('old', 'kab', SOS_MAX_AGE_MS + 1000)], me: 'me', seen: new Map([['old', NOW - 61_000]]), now: NOW, current: null }).raise).toBeNull();
   });
   it('ignores events older than 10 minutes, keeps ones just inside', () => {
     expect(decideIncoming({ events: [ev('old', 'kab', SOS_MAX_AGE_MS + 1000)], me: 'me', seen: none, now: NOW, current: null }).raise).toBeNull();
@@ -129,5 +135,15 @@ describe('SosListener (mounted)', () => {
     expect(useSosEventsStore.getState().events.map((e) => e.sos_id)).toEqual(['a']);
     act(() => mockCb!([]));
     expect(useSosEventsStore.getState().events).toEqual([]);
+  });
+
+  it('"Not now" dismiss re-arms the id, so the still-live SOS can alert again', () => {
+    mount();
+    act(() => mockCb!([ev('a', 'kab')]));
+    act(() => useOverlayStore.getState().hide());
+    // the "Not now" button path re-arms the id instead of silencing it forever
+    act(() => rearmIncoming('a'));
+    act(() => mockCb!([ev('a', 'kab')]));
+    expect(useOverlayStore.getState().current).toMatchObject({ kind: 'sos-incoming', sosId: 'a' });
   });
 });

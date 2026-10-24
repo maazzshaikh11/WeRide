@@ -16,9 +16,11 @@ const EXPIRY_MARGIN_MS = 60_000;
 /** A join waits on this request; an unreachable server must not leave the channel stuck on "connecting". */
 const TIMEOUT_MS = 5000;
 
+// shortcut: one cache for all callers — not keyed by baseUrl, which is fine while there is a single backend.
 let cached: { ice: VoxIceConfig; expiresAt: number } | null = null;
 
 /** Exported for tests: the cache is module state. */
+// shortcut: ships in the release bundle (harmless no-op there) — a `__DEV__` guard would hide it from the tests.
 export function __resetTurnCacheForTests(): void {
   cached = null;
 }
@@ -64,6 +66,7 @@ export async function fetchTurnIce(baseUrl: string): Promise<VoxIceConfig | unde
   }
   const ice: VoxIceConfig = {
     // UDP and TCP: some carriers block UDP, and the relay is most needed there.
+    // shortcut: blind `?transport=tcp` append — wrong if a url already carries a query, which the contract never does.
     turnServers: [{ urls: urls.flatMap((u) => [u, `${u}?transport=tcp`]), username, credential }],
   };
   const expiresAt = Number(username) * 1000;

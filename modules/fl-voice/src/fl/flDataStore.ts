@@ -43,6 +43,10 @@ export class FlDataStore {
   /**
    * Retrieve up to `count` samples from the buffer.
    * Returns samples in insertion order.
+   *
+   * shortcut: samples are never removed (clear() is never called) and always come back oldest-first, so repeated
+   * rounds retrain on the same stale samples and erode DP protection; upgrade when collection is wired and a round
+   * can retire what it consumed.
    */
   getBatch(count: number): FlSample[] {
     const keys = this._mmkv.getAllKeys();

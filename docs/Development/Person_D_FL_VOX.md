@@ -298,6 +298,7 @@ app/src/screens/map/overlays/
 - TURN server. STUN-only for MVP. Add TURN only if field testing shows NAT failures.
 - SFU. Mesh is fine for ≤8. SFU is infrastructure you don't need.
 - Custom WebRTC audio processing. Use the WebRTC stack's built-in echo cancellation + noise suppression.
+- 
 
 ---
 

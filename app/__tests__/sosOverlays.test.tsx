@@ -330,11 +330,11 @@ describe('Call112Overlay', () => {
   it.each(CASES)('dials 112 on mount and shows the call screen (%s %s)', (id, scheme) => {
     const t = render(<Call112Overlay state={{ kind: 'call112' }} />, id, scheme);
     expect(Linking.openURL).toHaveBeenCalledWith('tel:112');
-    expect(has(t, 'Calling 112')).toBe(true);
+    expect(has(t, 'Dialer open — tell them where you are.')).toBe(true);
     expect(has(t, '112')).toBe(true);
-    expect(has(t, 'End call')).toBe(true);
+    expect(has(t, 'Back')).toBe(true);
     expect(has(t, 'You are at 18.9718° N 73.3902° E')).toBe(true);
-    expect(byId(t, 'call112-end').props.accessibilityLabel).toBe('End call');
+    expect(byId(t, 'call112-end').props.accessibilityLabel).toBe('Back to the ride');
   });
 
   it('tapping the 112 disc dials again', () => {

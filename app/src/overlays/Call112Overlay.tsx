@@ -60,7 +60,7 @@ export default function Call112Overlay({ state }: { state: OverlayState }) {
         >
           <Text style={{ fontFamily: type.h2.fontFamily, fontSize: 24, lineHeight: 28, color: Plates.red.fg }} maxFontSizeMultiplier={CAP.fixed}>112</Text>
         </PressableScale>
-        <Text style={[type.h1, { color: Plates.black.fg, textAlign: 'center' }]} accessibilityRole="header">Calling 112</Text>
+        <Text style={[type.h1, { color: Plates.black.fg, textAlign: 'center' }]} accessibilityRole="header">Dialer open — tell them where you are.</Text>
         <Text style={[type.sm, { color: Plates.black.fg, opacity: 0.75, textAlign: 'center' }]}>
           Emergency services ∙ tell them where you are
         </Text>
@@ -68,11 +68,11 @@ export default function Call112Overlay({ state }: { state: OverlayState }) {
         <PressableScale
           onPress={endCall}
           accessibilityRole="button"
-          accessibilityLabel="End call"
+          accessibilityLabel="Back to the ride"
           style={{ width: 200, maxWidth: '100%', height: 68, marginTop: isShortHeight ? 12 : 30, borderRadius: 18, backgroundColor: colors.bad, alignItems: 'center', justifyContent: 'center' }}
           testID="call112-end"
         >
-          <Text style={[type.button, { color: Plates.red.fg }]} maxFontSizeMultiplier={CAP.hud}>End call</Text>
+          <Text style={[type.button, { color: Plates.red.fg }]} maxFontSizeMultiplier={CAP.hud}>Back</Text>
         </PressableScale>
       </ScrollView>
       <OverlayToast toast={toast} />

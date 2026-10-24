@@ -28,12 +28,12 @@ export function mintTurnCredentials(secret, ttlSeconds = TTL_SECONDS, now = Date
  * @param {Express.Response} res
  */
 export function voxTurnHandler(req, res) {
-  const secret = process.env.TURN_AUTH_SECRET;
+  const secret = process.env.TURN_AUTH_SECRET?.trim();
   const urls = String(process.env.TURN_URLS || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  // Unconfigured is a feature-off, not a dev fallback: never mint a guessable secret.
+  // Unconfigured (or a blank/whitespace secret) is a feature-off, not a dev fallback: never mint a guessable secret.
   if (!secret || urls.length === 0) {
     return res.status(503).json({ error: 'turn not configured' });
   }

@@ -56,7 +56,7 @@ OLD: unauthenticated POST /route -> 200 ; ACAO = * ; x-powered-by = Express
 | F4 | `payload.rider_id` must equal the verified uid, otherwise the event is rejected and counted (`stats.spoof_rejected`). Relayed signals carry the server-attested uid. | `app.js` |
 | F5 | `/vox`: same token check; `join` requires group membership; rooms are namespaced (`vox:<group>`) so socket ids can no longer be joined as rooms; `sdp`/`ice` only to a target that is in the sender's own vox room (not self); 16 KB cap on signalling payloads; `voice_active` must be a boolean; rate limited. | `vox_signaling.js` |
 | F6 | CORS allow-list from `ALLOWED_ORIGINS` (default: none, `*` is ignored), same allow-list for Socket.io; native apps need no CORS. JSON body limit 64 kb (`/fl/submit`: 256 kb), oversize answers 413 and happens **after** authentication so anonymous callers cannot make the server read or parse bodies. Socket.io `maxHttpBufferSize` 64 KB. | `security/http.js`, `security/config.js`, `app.js` |
-| F7 | In-memory token buckets: per connection **and** per uid for socket events (`location:update` 5/s burst 10, `signal:send` 1/s burst 10, `join-group` 10/min, `/vox` events 20/s); per uid on REST (`/route` 30/min, `/fl/submit` 10/min, `/fl/global` 30/min), 429 + `Retry-After`; failed authentications are charged per IP (valid riders behind the same NAT are never throttled); at most `MAX_SOCKETS_PER_UID` (10) sockets per uid; events from one socket are processed serially with a bounded queue. | `security/token_bucket.js`, `security/sockets.js`, `security/http.js` |
+| F7 | In-memory token buckets: per connection **and** per uid for socket events (`location:update` 5/s burst 10, `signal:send` 1/s burst 10, `join-group` 10/min, `/vox` events 20/s); per uid on REST (`/route` 30/min, `/fl/submit` 10/min, `/fl/global` 30/min, `/vox/turn` 20/min), 429 + `Retry-After`; failed authentications are charged per IP (valid riders behind the same NAT are never throttled); at most `MAX_SOCKETS_PER_UID` (10) sockets per uid; events from one socket are processed serially with a bounded queue. | `security/token_bucket.js`, `security/sockets.js`, `security/http.js` |
 | F8 | Strict validation + whitelisting: finite `lat` in [-90,90], `lng` in [-180,180]; id/hlc length caps (128 / 64); `speed_mps` within +-200, `heading_deg` bounded then normalised to [0,360) (the EKF heading is unwrapped), `accuracy_m` 0..100000, `nis_score` 0..1e9, `spoof_flag` boolean; only whitelisted fields are forwarded. `/route`: coordinate ranges, <= 200 active hazards, <= 32 avoid types. | `security/validation.js`, `astar.js` |
 | F9 | Generic error bodies (`{"error":"internal error"}`, no stack, no message echo), `X-Powered-By` removed, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cache-Control: no-store`, CSP `default-src 'none'`, HSTS. Auth failures are logged as `[auth] rejected ...` with the reason only: never the token, never the uid. | `security/http.js`, `astar.js` |
 | F10 | `/fl/*` require a verified rider; `client_id` is overwritten with the verified uid. | `app.js` |
@@ -97,6 +97,10 @@ The app's solo route-planning request uses the pseudo group `plan-<uid>`; the se
 | `RL_ROUTE_PER_MIN` | `30` | `POST /route` per uid. |
 | `RL_FL_SUBMIT_PER_MIN` / `RL_FL_GLOBAL_PER_MIN` | `10` / `30` | `/fl/submit`, `/fl/global` per uid. |
 | `RL_AUTH_FAIL_PER_MIN` | `20` | Failed authentications per client IP before 429. |
+| `RL_TURN_PER_MIN` | `20` | `GET /vox/turn` per uid. |
+| `TURN_AUTH_SECRET` | none | coturn `use-auth-secret` shared secret, **server-side only** (the app receives minted credentials instead). `/vox/turn` answers 503 while it is unset or blank. |
+| `TURN_URLS` | none | Comma-separated `turn:` URLs served to clients by `/vox/turn`; empty (or no secret) = 503, so voice joins degrade to STUN-only. |
+| `ALLOW_DEGRADED_ROUTE` | unset | `1` = escape hatch for the `/route` straight-line fallback when `NODE_ENV=production` (which otherwise answers 503 instead of silently degrading). Never set it in a normal deployment. |
 
 ## 5. Deployment checklist
 
@@ -110,6 +114,8 @@ The app's solo route-planning request uses the pseudo group `plan-<uid>`; the se
 - [ ] Never set `ALLOW_INSECURE_DEV_AUTH` outside a developer machine.
 - [ ] Leave `ALLOWED_ORIGINS` empty unless a web client exists; list exact origins, never `*`.
 - [ ] Keep `MAPBOX_ACCESS_TOKEN` in the secret store and restrict it by URL/scope in Mapbox.
+- [ ] For voice: run coturn with `--use-auth-secret` and set the **same** secret as `TURN_AUTH_SECRET` here, plus
+      `TURN_URLS` for the relay(s); with either missing `/vox/turn` answers 503 and voice stays STUN-only.
 - [ ] Enable **Firebase App Check** for the app (Play Integrity / App Attest) and enforce it for Auth/Firestore. The
       next step for this server is verifying the App Check token (`X-Firebase-AppCheck` / handshake) with
       `getAppCheck().verifyToken`, so a stolen-but-valid ID token cannot be replayed from a script.
@@ -119,7 +125,7 @@ The app's solo route-planning request uses the pseudo group `plan-<uid>`; the se
 
 ## 6. Tests
 
-`cd modules/routing-eta/server && npm test` (163 tests). Attack-style suites, each asserting the attack is refused:
+`cd modules/routing-eta/server && npm test` (280 tests). Attack-style suites, each asserting the attack is refused:
 
 * `test/security_sockets.test.js`: unauthenticated / garbage / forged / oversize token connect (both namespaces), join a
   group you are not in (with and without ack, hostile ids), membership outage fails closed, location spoof, cross-group
@@ -133,6 +139,10 @@ The app's solo route-planning request uses the pseudo group `plan-<uid>`; the se
   garbage-token flood, token never in logs.
 * `test/startup.test.js`: the real `node index.js` refuses to start in production without a verifier, in production with
   `ALLOW_INSECURE_DEV_AUTH=1`, without credentials, and with no opt-in at all; the dev opt-in starts with a warning.
+* `test/route_providers.test.js`: the `/route` provider ladder, including the production flag that refuses the
+  straight-line fallback (503) unless `ALLOW_DEGRADED_ROUTE=1`.
+* `test/vox_turn.test.js`: `/vox/turn` mints coturn `use-auth-secret` credentials only when the secret and URLs are
+  configured — unset, blank or whitespace-only secret, and empty URLs all answer 503 (never a guessable secret).
 * `test/auth.test.js`, `test/token_bucket.test.js`, `test/validation.test.js`: units (verifier, membership cache TTL /
   negative refresh / failure invalidation, bucket maths with a fake clock, memory bound under key rotation).
 * App/modules: `app/__tests__/idTokenAuth.test.ts` (token attached, refreshed on 401, fresh per reconnect, refresh after

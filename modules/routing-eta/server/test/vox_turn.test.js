@@ -89,6 +89,15 @@ test('handler: missing TURN_AUTH_SECRET -> 503 turn not configured', () => {
   assert.deepEqual(res.data, { error: 'turn not configured' });
 });
 
+test('handler: whitespace-only TURN_AUTH_SECRET -> 503 (blank is unset, not a secret)', () => {
+  process.env.TURN_AUTH_SECRET = '   \t ';
+  process.env.TURN_URLS = 'turn:x:3478';
+  const res = mockRes();
+  voxTurnHandler({}, res);
+  assert.equal(res.status_code, 503);
+  assert.deepEqual(res.data, { error: 'turn not configured' });
+});
+
 test('handler: empty TURN_URLS -> 503, never a fake secret', () => {
   process.env.TURN_AUTH_SECRET = SECRET;
   process.env.TURN_URLS = ' , ';

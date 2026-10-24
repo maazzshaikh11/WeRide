@@ -45,6 +45,7 @@ export function loadSecurityConfig(env = process.env) {
       route: { capacity: num(env.RL_ROUTE_PER_MIN, 30), refillPerSec: num(env.RL_ROUTE_PER_MIN, 30) / 60 },
       flSubmit: { capacity: num(env.RL_FL_SUBMIT_PER_MIN, 10), refillPerSec: num(env.RL_FL_SUBMIT_PER_MIN, 10) / 60 },
       flGlobal: { capacity: num(env.RL_FL_GLOBAL_PER_MIN, 30), refillPerSec: num(env.RL_FL_GLOBAL_PER_MIN, 30) / 60 },
+      turn: { capacity: num(env.RL_TURN_PER_MIN, 20), refillPerSec: num(env.RL_TURN_PER_MIN, 20) / 60 },
       // failed authentications per client IP (garbage-token flood)
       authFail: { capacity: num(env.RL_AUTH_FAIL_PER_MIN, 20), refillPerSec: num(env.RL_AUTH_FAIL_PER_MIN, 20) / 60 },
     },

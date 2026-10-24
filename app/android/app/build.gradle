@@ -116,6 +116,9 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
+        // Consumed by the bg-geo license meta-data in AndroidManifest.xml. Empty by default: DEBUG builds work
+        // unlicensed, and a RELEASE build without a purchased key fails inside the SDK (see docs/SETUP_CREDENTIALS.md).
+        manifestPlaceholders += [BGEO_LICENSE_KEY: (System.getenv("BGEO_LICENSE_KEY") ?: project.findProperty("BGEO_LICENSE_KEY") ?: "") as String]
     }
     signingConfigs {
         debug {

@@ -7,6 +7,7 @@ import type { Ride, RideLog } from '../models/domain';
 import { rideRecorder } from './rideRecorder';
 import { saveRideLog } from './rideLogService';
 import { queuePending, removePending } from './pendingLogs';
+import { removeRideMember, setRideStatus } from './rideService';
 import { warn } from '../utils/log';
 
 const visitedStops = new Set<string>();
@@ -89,4 +90,35 @@ export async function finishOwnRide(uid: string, rideId: string, riders: number,
   const saved = await Promise.race([write.catch(() => false), grace]);
   if (timer) clearTimeout(timer);
   return { log, saved };
+}
+
+/**
+ * Ends the ride for EVERYBODY (the lead): this phone's log is saved, then the
+ * ride is marked finished so every other phone is told and saves its own log.
+ */
+export async function endRideForEveryone(
+  uid: string,
+  rideId: string,
+  riders: number,
+  now: number = Date.now(),
+): Promise<FinishResult> {
+  const result = await finishOwnRide(uid, rideId, riders, now);
+  await setRideStatus(rideId, 'finished');
+  return result;
+}
+
+/**
+ * Ends the ride for THIS rider only: this phone's log is saved and this rider
+ * leaves the ride — the crew keeps riding. The lead must use
+ * endRideForEveryone instead.
+ */
+export async function endRideForSelf(
+  uid: string,
+  rideId: string,
+  riders: number,
+  now: number = Date.now(),
+): Promise<FinishResult> {
+  const result = await finishOwnRide(uid, rideId, riders, now);
+  await removeRideMember(rideId, uid);
+  return result;
 }

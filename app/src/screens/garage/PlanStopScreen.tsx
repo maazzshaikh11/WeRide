@@ -10,7 +10,7 @@ import type { RootStackParamList } from '../../navigation/types';
 import { usePlanDraftStore } from '../../store/planDraftStore';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { Icon, List, ListItem, PressableScale, Screen, SectionLabel } from '../../ui';
-import { GeoResult, geocodeSearchStrict, geocodingAvailable } from '../../utils/geocode';
+import { GeoResult, geocodeSearchStrict } from '../../utils/geocode';
 import { pairsToPoints } from '../../utils/routeGeo';
 import StepHeader from './parts/StepHeader';
 
@@ -35,7 +35,6 @@ export default function PlanStopScreen({ navigation }: Props) {
   const [search, setSearch] = useState<Search>({ status: 'idle', query: '' });
   const [retry, setRetry] = useState(0);
   const inputRef = useRef<TextInput>(null);
-  const canSearch = geocodingAvailable();
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -44,7 +43,7 @@ export default function PlanStopScreen({ navigation }: Props) {
   // Debounced search — mirrors the meeting point / destination search.
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 3 || !canSearch) {
+    if (q.length < 3) {
       setResults([]);
       setSearch({ status: 'idle', query: q });
       return undefined;
@@ -76,7 +75,7 @@ export default function PlanStopScreen({ navigation }: Props) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, retry, canSearch]);
+  }, [query, retry]);
 
   const choose = (r: GeoResult) => {
     addStop({ id: `plan-stop-${r.lat.toFixed(5)}-${r.lng.toFixed(5)}`, label: r.label, lat: r.lat, lng: r.lng, icon: '📍' });
@@ -109,11 +108,7 @@ export default function PlanStopScreen({ navigation }: Props) {
         />
       </View>
 
-      {!canSearch && searching ? (
-        <Text style={type.sm} accessibilityLiveRegion="polite">Place search isn’t available in this build.</Text>
-      ) : null}
-
-      {searching && canSearch ? (
+      {searching ? (
         <>
           <SectionLabel>Results</SectionLabel>
           {search.status === 'loading' ? (

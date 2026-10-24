@@ -14,7 +14,7 @@
 import { create } from 'zustand';
 import { getLocationSocket } from '../services/socketService';
 import { verifiedLocationFromJson, VerifiedLocation } from '../models/verifiedLocation';
-import { getMarkerState, isValidLocation, MarkerState } from '../screens/map/overlays/riderMarkerState';
+import { getMarkerState, hlcCanReplace, isValidLocation, MarkerState } from '../screens/map/overlays/riderMarkerState';
 import { warn } from '../utils/log';
 
 export interface RiderEntry {
@@ -50,6 +50,27 @@ function describeRejected(p: unknown): string {
   return p && typeof p === 'object' ? `{keys: ${Object.keys(p as object).slice(0, 12).join(',')}}` : typeof p;
 }
 
+/**
+ * A socket drop shorter than this is a blip — a network handover, an app resume,
+ * or the server's cold start — not a lost connection, so the map must not
+ * announce it. Only a drop that actually lasts flips `connected` to false.
+ *
+ * Mobile networks hand over for several seconds all the time (4G → 3G, cell →
+ * Wi-Fi, a tunnel). A four-second grace turned every handover into a
+ * "Connection lost" plate followed by a "Back online" plate, which is the popup
+ * spam riders complained about. Fifteen seconds is long enough to ride through
+ * a handover and short enough to still tell the truth about a real outage.
+ */
+export const CONNECTION_GRACE_MS = 15000;
+let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearDisconnectTimer(): void {
+  if (disconnectTimer) {
+    clearTimeout(disconnectTimer);
+    disconnectTimer = null;
+  }
+}
+
 export const useRidersStore = create<RidersState>((set, get) => ({
   riders: new Map(),
   connected: false,
@@ -68,6 +89,12 @@ export const useRidersStore = create<RidersState>((set, get) => ({
     const markerState = getMarkerState(location.spoof_flag, location.timestamp_hlc, now);
 
     const riderId = location.rider_id;
+    const previous = get().riders.get(riderId);
+    if (previous && !hlcCanReplace(location.timestamp_hlc, previous.location.timestamp_hlc)) {
+      // An older fix (a late Firestore seed, a packet replayed after a reconnect)
+      // must never move the marker back to where the rider used to be.
+      return;
+    }
     const entry: RiderEntry = {
       location,
       receivedAt: now,
@@ -135,6 +162,8 @@ export const useRidersStore = create<RidersState>((set, get) => ({
     if (state.subscribed && state.groupId === groupId) {
       return;
     }
+    // Riders from the previous group must not linger as ghosts on the new map.
+    const switching = state.groupId !== null && state.groupId !== groupId;
     // Switching groups: drop the old subscription first.
     if (state.subscribed) {
       get().unsubscribe();
@@ -161,13 +190,18 @@ export const useRidersStore = create<RidersState>((set, get) => ({
     };
 
     connectHandler = () => {
+      clearDisconnectTimer();
       set({ connected: true });
       // Re-join after a reconnect — the server forgets rooms on disconnect.
       getLocationSocket().emit('join-group', { groupId });
     };
 
     disconnectHandler = () => {
-      set({ connected: false });
+      clearDisconnectTimer();
+      disconnectTimer = setTimeout(() => {
+        disconnectTimer = null;
+        set({ connected: false });
+      }, CONNECTION_GRACE_MS);
     };
 
     socket.on('location:update', socketHandler);
@@ -175,7 +209,13 @@ export const useRidersStore = create<RidersState>((set, get) => ({
     socket.on('disconnect', disconnectHandler);
 
     // Set initial connection state
-    set({ connected: socket.connected, subscribed: true, groupId });
+    clearDisconnectTimer();
+    set({
+      connected: socket.connected,
+      subscribed: true,
+      groupId,
+      ...(switching ? { riders: new Map(), selectedRiderId: null } : {}),
+    });
   },
 
   unsubscribe: () => {
@@ -189,6 +229,7 @@ export const useRidersStore = create<RidersState>((set, get) => ({
     }
 
     if (!socketHandler) {
+      clearDisconnectTimer();
       set({ subscribed: false, connected: false, groupId: null });
       return;
     }
@@ -201,6 +242,7 @@ export const useRidersStore = create<RidersState>((set, get) => ({
     socketHandler = null;
     connectHandler = null;
     disconnectHandler = null;
+    clearDisconnectTimer();
 
     set({ subscribed: false, connected: false, groupId: null });
   },

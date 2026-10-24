@@ -20,6 +20,7 @@ import { LocationPublisher, VerifiedLocationPayload } from './locationPublisher'
 import { requestLocationPermission } from './permissions';
 import { persistHlc } from './hlcStore';
 import { persistEkf } from './ekfStore';
+import { FixConsensus, TRACK_STALE_MS } from './fixConsensus';
 import { HLC } from '@hazard/hlc/hlc';
 
 /**
@@ -54,6 +55,14 @@ export interface TrackingServiceParams {
   ekfInitialized?: boolean;
 }
 
+/** One accepted raw fix, kept for the speed / stillness judgement. */
+interface FixSample {
+  lat: number;
+  lng: number;
+  accuracyM: number;
+  atMs: number;
+}
+
 const METERS_PER_DEG_LAT = 111320;
 
 /**
@@ -62,6 +71,46 @@ const METERS_PER_DEG_LAT = 111320;
  * can be honest; the service never fabricates an IMU reading to fill the gap.
  */
 const IMU_DEGRADED_TICKS = 5;
+
+/**
+ * Stationary hold. Standing still, the filter dead-reckons from IMU noise (speed
+ * never decays) and follows a few metres of GPS jitter per fix, so the avatar
+ * visibly wanders on every crew member's map. Below this speed and inside this
+ * radius the published fix is frozen and the filter's speed is zeroed; walking
+ * or riding out of either releases it. The radius grows with the reported
+ * accuracy so a noisy fix cannot fake a move.
+ */
+const STILL_SPEED_MPS = 0.7;
+const STILL_RADIUS_M = 12;
+/** A platform speed older than this is ignored (the rider may have moved since). */
+const PLATFORM_SPEED_MAX_AGE_MS = 10_000;
+
+/**
+ * Above this the platform speed is not a vehicle speed (a bad or spoofed
+ * reading) and must not be fused into the filter.
+ */
+const MAX_PLAUSIBLE_SPEED_MPS = 100;
+
+/** 1-sigma of the platform's Doppler speed. */
+const PLATFORM_SPEED_SIGMA_M = 0.5;
+
+/** 1-sigma of a speed derived from the displacement between two fixes. */
+const DERIVED_SPEED_SIGMA_M = 2;
+
+/** How many recent fixes are kept to derive a speed without a platform speed. */
+const FIX_HISTORY_SIZE = 6;
+
+/** The window the derived speed is measured over. */
+const SPEED_WINDOW_MS = 5000;
+
+/** The derived speed needs at least this much time between two fixes. */
+const MIN_SPEED_BASELINE_S = 2;
+
+function distanceMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const dNorth = (b.lat - a.lat) * METERS_PER_DEG_LAT;
+  const dEast = (b.lng - a.lng) * METERS_PER_DEG_LAT * Math.cos((a.lat * Math.PI) / 180);
+  return Math.hypot(dNorth, dEast);
+}
 
 export class TrackingService {
   private _ekf: Ekf;
@@ -75,6 +124,36 @@ export class TrackingService {
   private _running = false;
   private _hasInitialFix = false;
   private _imuMissingTicks = 0;
+  private _hold: { lat: number; lng: number } | null = null;
+  /** Latest speed straight from the platform's GPS (never the filter's own). */
+  private _platformSpeed: { v: number; atMs: number } | null = null;
+  /**
+   * Judges every raw fix against the rider's own recent track: a fix that
+   * disagrees with the track is an outlier (spoof), a filter that has drifted
+   * from the track is re-acquired instead of staying frozen.
+   */
+  private _consensus = new FixConsensus();
+  /** True when the last raw fix was rejected as an outlier. */
+  private _outlierFix = false;
+  /** The recent fixes, used to derive a speed when the platform reports none. */
+  private _fixHistory: FixSample[] = [];
+  /** When the last fix arrived (ms). */
+  private _lastFixAt: number | null = null;
+
+  /**
+   * The rider's speed from the displacement over the last few seconds, or null
+   * when the movement is still inside the fix noise (standing still) or there
+   * is not enough history yet.
+   */
+  private _derivedSpeed(): number | null {
+    const window = this._displacementWindow();
+    if (!window) return null;
+    const noise = Math.max(window.first.accuracyM, window.last.accuracyM, 5);
+    // The movement must clearly exceed the fix noise, otherwise this is jitter.
+    if (window.distanceM < noise * 2) return null;
+    const dt = (window.last.atMs - window.first.atMs) / 1000;
+    return window.distanceM / dt;
+  }
   private _raw: {
     lat: number;
     lng: number;
@@ -118,17 +197,59 @@ export class TrackingService {
       this._running = true;
       await this._sensors.start({
         onGpsFix: (lat, lng, meta) => {
+          // Judge the fix against the rider's own track first. A cell/wifi
+          // "fix" is not a measurement, a fix that disagrees with the track is
+          // a spoof, and a filter that has lost the track is re-acquired here
+          // rather than staying frozen for the rest of the ride.
+          const verdict = this._consensus.push(lat, lng, meta?.accuracyM);
+          if (verdict === 'unusable') return;
+          if (verdict === 'outlier') {
+            this._outlierFix = true;
+            return;
+          }
+          this._outlierFix = false;
           this._hasInitialFix = true;
+
+          if (meta?.speedMps != null && Number.isFinite(meta.speedMps)) {
+            const v = Math.max(0, meta.speedMps);
+            this._platformSpeed = { v, atMs: Date.now() };
+            // Speed aiding: the platform's Doppler speed is much better than
+            // anything the filter can infer from the track alone.
+            if (v <= MAX_PLAUSIBLE_SPEED_MPS) this._ekf.updateSpeed(v, PLATFORM_SPEED_SIGMA_M);
+          } else {
+            // No platform speed: derive it from the displacement over a few
+            // seconds. A one-second baseline cannot tell riding from GPS
+            // jitter, so the movement must clearly exceed the fix noise.
+            const derived = this._derivedSpeed();
+            if (derived != null && derived <= MAX_PLAUSIBLE_SPEED_MPS) {
+              this._ekf.updateSpeed(derived, DERIVED_SPEED_SIGMA_M);
+            }
+          }
+          // A long gap in fixes (tunnel, backgrounded app) means the old
+          // history is stale — the rider really moved on.
+          if (this._lastFixAt != null && Date.now() - this._lastFixAt > TRACK_STALE_MS) {
+            this._fixHistory = [];
+          }
+          this._lastFixAt = Date.now();
+          this._fixHistory.push({ lat, lng, accuracyM: meta?.accuracyM ?? 0, atMs: Date.now() });
+          if (this._fixHistory.length > FIX_HISTORY_SIZE) this._fixHistory.shift();
           if (this._rawGps) this._recordRawFix(lat, lng, meta);
           // The first fix positions the filter; only then do subsequent fixes
           // act as measurement updates. This avoids the (0,0) cold-start
           // divergence (huge first innovation → blown-up speed/heading/NIS).
           if (!this._ekfInitialized) {
-            this._ekf.initialize(lat, lng, meta?.headingDeg);
+            this._ekf.initialize(lat, lng, meta?.headingDeg, meta?.accuracyM);
             this._ekfInitialized = true;
-          } else {
-            this._ekf.update(lat, lng);
+            return;
           }
+          // The filter lost the rider: it was restored from a stale save, or
+          // it stopped correcting itself after a rejected update. Re-seed it at
+          // the rider's real position instead of freezing the whole ride.
+          if (this._ekf.spoofFlag || this._consensus.isFilterDrifted(this._ekf.lat, this._ekf.lng)) {
+            this._ekf.reacquire(lat, lng, meta?.headingDeg, meta?.accuracyM);
+            return;
+          }
+          this._ekf.update(lat, lng, meta?.accuracyM);
         }
       }, useBackground);
 
@@ -193,13 +314,18 @@ export class TrackingService {
 
     // Raw-GPS mode: no prediction, no fusion. Skip both so the published fix is
     // exactly what the hardware reported (EKF.update still runs from the fix).
+    const still = this._stillNow();
     if (!this._rawGps) {
       if (imuSample) {
         // accelForward is null when the GPS bearing is unknown: fall back to a
         // GPS-only constant-velocity prediction rather than inventing data.
         // headingRate is the world-frame gyro yaw rate (valid in any orientation).
-        this._ekf.predict(dt, imuSample.accelForward ?? 0, imuSample.headingRate);
+        // While standing still neither IMU noise may move the filter.
+        this._ekf.predict(dt, still ? 0 : (imuSample.accelForward ?? 0), still ? 0 : imuSample.headingRate);
       }
+      // Zero-velocity update: a still rider's speed must stay 0, or the next
+      // predictions creep away from the anchor.
+      if (still) this._ekf.speed = 0;
     }
 
     // Advance HLC then immediately persist so restart-recovery always has latest state.
@@ -219,7 +345,7 @@ export class TrackingService {
           // Anti-spoof metadata always comes from the EKF update that ran on this
           // fix — even when the published coordinate is the raw hardware fix.
           // Never publish a hardcoded placeholder here.
-          spoofFlag: this._ekf.spoofFlag,
+          spoofFlag: this._spoofFlag(),
           nisScore: this._ekf.nisScore,
           accuracyM: this._raw.accuracyM,
         }
@@ -229,11 +355,83 @@ export class TrackingService {
           lng: this._ekf.lng,
           speedMps: this._ekf.speed,
           headingDeg: this._ekf.heading,
-          spoofFlag: this._ekf.spoofFlag,
+          spoofFlag: this._spoofFlag(),
           nisScore: this._ekf.nisScore,
           accuracyM: this._ekf.accuracyM,
         };
-    this._publisher.publish(payload);
+    this._publisher.publish(this._holdStill(payload));
+  }
+
+  /**
+   * True when the rider's last fix was suspicious: either the consensus gate
+   * rejected it as an outlier, or the EKF's own detector is still flagged.
+   */
+  private _spoofFlag(): boolean {
+    return this._outlierFix || this._ekf.spoofFlag;
+  }
+
+  /**
+   * Stationary hold: freezes the published fix while the rider is not moving,
+   * so the avatar stands still on every crew member's map instead of wandering
+   * with GPS jitter and filter creep.
+   *
+   * Stillness is judged from the rider's own displacement against the fix
+   * noise (and the platform's Doppler speed when it is available). It must
+   * NOT be judged from the filter's speed: a filter that has lost track
+   * reports 0, and a device that reports no Doppler speed made the app
+   * believe the rider never moved — which pinned the published position to the
+   * start of the ride for the whole ride.
+   */
+  private _stillNow(): boolean {
+    const fresh =
+      this._platformSpeed != null && Date.now() - this._platformSpeed.atMs <= PLATFORM_SPEED_MAX_AGE_MS;
+    // A platform speed that says "moving" settles it.
+    if (fresh && this._platformSpeed!.v >= STILL_SPEED_MPS) return false;
+
+    // Otherwise: has the rider actually moved beyond the fix noise?
+    const window = this._displacementWindow();
+    if (window) {
+      const noise = Math.max(window.first.accuracyM, window.last.accuracyM, 5);
+      return window.distanceM < noise * 2;
+    }
+    // Nothing to judge with: do not claim the rider is standing still.
+    return fresh ? this._platformSpeed!.v < STILL_SPEED_MPS : false;
+  }
+
+  /**
+   * The displacement of the rider over the recent window, or null when there
+   * is not enough history (or not enough time) to judge it.
+   */
+  private _displacementWindow(): { first: FixSample; last: FixSample; distanceM: number } | null {
+    const history = this._fixHistory;
+    if (history.length < 2) return null;
+    const last = history[history.length - 1];
+    let first = history[0];
+    for (const f of history) {
+      if (last.atMs - f.atMs <= SPEED_WINDOW_MS) {
+        first = f;
+        break;
+      }
+    }
+    const dt = (last.atMs - first.atMs) / 1000;
+    if (dt < MIN_SPEED_BASELINE_S) return null;
+    return { first, last, distanceM: distanceMeters(first, last) };
+  }
+
+  private _holdStill(p: VerifiedLocationPayload): VerifiedLocationPayload {
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return p;
+    const still = this._stillNow();
+
+    if (this._hold) {
+      const radius = Math.max(STILL_RADIUS_M, (Number.isFinite(p.accuracyM) ? p.accuracyM : 0) * 1.5);
+      if (still && distanceMeters(this._hold, p) <= radius) {
+        return { ...p, lat: this._hold.lat, lng: this._hold.lng, speedMps: 0 };
+      }
+      this._hold = null; // a real move — follow the filter again
+      return p;
+    }
+    if (still) this._hold = { lat: p.lat, lng: p.lng };
+    return p;
   }
 
   /**
@@ -254,5 +452,11 @@ export class TrackingService {
     this._running = false;
     this._hasInitialFix = false;
     this._imuMissingTicks = 0;
+    this._hold = null;
+    this._platformSpeed = null;
+    this._consensus.reset();
+    this._outlierFix = false;
+    this._fixHistory = [];
+    this._lastFixAt = null;
   }
 }

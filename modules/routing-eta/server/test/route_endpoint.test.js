@@ -3,9 +3,9 @@
  * Tests that the server responds with a schema-valid mock route_response.
  */
 
-import { test } from 'node:test';
+import { test, beforeEach } from 'node:test';
 import { strict as assert } from 'assert';
-import { handleRoute, validateRouteResponse } from '../astar.js';
+import { handleRoute, validateRouteResponse , __resetRouteCache } from '../astar.js';
 
 // Mock Express request/response objects
 function mockReq(body) {
@@ -32,6 +32,7 @@ function mockRes() {
   return res;
 }
 
+beforeEach(() => { __resetRouteCache(); });
 test('POST /route returns schema-valid mock response', async () => {
   const req = mockReq({
     group_id: 'group-123',

@@ -9,6 +9,7 @@ import { Server } from 'socket.io';
 
 import { handleRoute } from './astar.js';
 import { handleFlSubmit, handleFlGlobal } from './fl_proxy.js';
+import { voxTurnHandler } from './vox_turn.js';
 import { setupVoxSignaling } from './vox_signaling.js';
 import { loadSecurityConfig } from './security/config.js';
 import { KeyedLimiter } from './security/token_bucket.js';
@@ -55,6 +56,7 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
   const routeLimit = rateLimitByUid(new KeyedLimiter(config.limits.route));
   const flSubmitLimit = rateLimitByUid(new KeyedLimiter(config.limits.flSubmit));
   const flGlobalLimit = rateLimitByUid(new KeyedLimiter(config.limits.flGlobal));
+  const turnLimit = rateLimitByUid(new KeyedLimiter(config.limits.turn));
   // Authentication runs BEFORE the body is parsed: anonymous callers cannot make us read/parse bodies.
   const json = express.json({ limit: config.bodyLimit });
   const flJson = express.json({ limit: config.flBodyLimit });
@@ -75,6 +77,9 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
     handleFlSubmit
   );
   app.get('/fl/global', auth, flGlobalLimit, handleFlGlobal);
+
+  // TURN credentials (Person D): minted server-side so the shared secret never ships in the APK.
+  app.get('/vox/turn', auth, turnLimit, voxTurnHandler);
 
   app.use((req, res) => res.status(404).json({ error: 'not found' }));
   app.use(errorHandler);

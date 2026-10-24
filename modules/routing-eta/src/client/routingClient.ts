@@ -15,6 +15,8 @@ export interface RoutingClientParams {
   baseUrl?: string;
   onUpdate?: (route: RouteResponse) => void;
   debounceMs?: number;
+  /** Minimum time between two recalculations (the request budget). */
+  minRecalcIntervalMs?: number;
   /**
    * Firebase ID token source (the server requires `Authorization: Bearer <idToken>` on /route).
    * Defaults to the signed-in rider's token; override in tests.
@@ -40,6 +42,14 @@ export class RoutingClient {
   private _pendingRequest?: Partial<RouteRequest>;
   private _lastRequestOrigin?: { lat: number; lng: number };
   private _getToken: TokenSource;
+  /**
+   * At most one recalculation in this window (unless forced). Every request
+   * costs an Ola Directions call against a 100k/month quota shared by the whole
+   * crew, and a recalculation storm buys nothing: the route only really changes
+   * when the rider leaves the road or the destination/hazards change.
+   */
+  readonly minRecalcIntervalMs: number;
+  private _lastRequestAt = 0;
 
   constructor(params: RoutingClientParams = {}) {
     // Same default convention as the rest of the app (socketService, RouteOverlay):
@@ -48,6 +58,7 @@ export class RoutingClient {
     this._baseUrl = params.baseUrl ?? 'http://10.0.2.2:3000';
     this._onUpdate = params.onUpdate;
     this.debounce = params.debounceMs ?? 500;
+    this.minRecalcIntervalMs = params.minRecalcIntervalMs ?? 30_000;
     this._getToken = params.getToken ?? getIdToken;
   }
 
@@ -72,12 +83,25 @@ export class RoutingClient {
     if (!res.ok) throw new Error(`Route request failed: ${res.status}`);
     const route = routeResponseFromJson(await res.json() as Record<string, any>);
     this._lastRequestOrigin = req.origin;
+    this._lastRequestAt = Date.now();
     this._onUpdate?.(route);
     return route;
   }
 
-  /** Debounced request — batch hazard changes within `debounce` ms into one request. */
-  scheduleRecalculation(req: Omit<RouteRequest, 'avoid_hazard_types' | 'active_hazards'> & { avoid_hazard_types?: string[]; active_hazards?: RouteRequest['active_hazards'] }): void {
+  /**
+   * Debounced request — batch hazard changes within `debounce` ms into one request.
+   *
+   * `force` bypasses the request budget: a new destination or a new hazard must
+   * be routed around now. An ordinary recalculation (the rider left the road) is
+   * rate-limited, so a ride cannot burn the provider's quota.
+   */
+  scheduleRecalculation(
+    req: Omit<RouteRequest, 'avoid_hazard_types' | 'active_hazards'> & { avoid_hazard_types?: string[]; active_hazards?: RouteRequest['active_hazards'] },
+    opts: { force?: boolean } = {},
+  ): void {
+    if (!opts.force && this._lastRequestAt && Date.now() - this._lastRequestAt < this.minRecalcIntervalMs) {
+      return; // the request budget: one recalculation per window
+    }
     this._pendingRequest = req;
     if (this._debounceTimer) clearTimeout(this._debounceTimer);
     this._debounceTimer = setTimeout(() => {

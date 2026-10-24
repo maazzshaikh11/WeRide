@@ -5,7 +5,7 @@
  */
 import { test, beforeEach, afterEach } from 'node:test';
 import { strict as assert } from 'assert';
-import { handleRoute, labelAlternatives, validateRouteResponse } from '../astar.js';
+import { handleRoute, labelAlternatives, validateRouteResponse , __resetRouteCache } from '../astar.js';
 
 const ORIGIN = { lat: 19.0, lng: 72.8 };
 const DEST = { lat: 19.2, lng: 73.1 };
@@ -40,11 +40,31 @@ function run(body) {
 
 const base = { group_id: 'g', origin: ORIGIN, destination: DEST, avoid_hazard_types: [] };
 
-beforeEach(() => { process.env.MAPBOX_ACCESS_TOKEN = 'pk.test-token'; });
+beforeEach(() => {
+  __resetRouteCache();
+  process.env.MAPBOX_ACCESS_TOKEN = 'pk.test-token';
+});
 afterEach(() => {
   global.fetch = realFetch;
   if (realToken === undefined) delete process.env.MAPBOX_ACCESS_TOKEN;
   else process.env.MAPBOX_ACCESS_TOKEN = realToken;
+});
+
+test('the same origin and destination is answered from the cache (one provider call)', async () => {
+  mockFetch([FAST, LONG]);
+  const first = await run(base);
+  const second = await run(base);
+  assert.equal(directionsUrls.length, 1); // the provider was asked once
+  assert.equal(first.data.route_cache, undefined);
+  assert.equal(second.data.route_cache, 'hit');
+  assert.deepEqual(second.data.path_points, first.data.path_points);
+});
+
+test('a different destination is a different route (the cache does not answer it)', async () => {
+  mockFetch([FAST, LONG]);
+  await run(base);
+  await run({ ...base, destination: { lat: 19.3, lng: 73.2 } });
+  assert.equal(directionsUrls.length, 2);
 });
 
 test('returns up to three alternatives; the first is the top-level route', async () => {

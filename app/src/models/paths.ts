@@ -15,4 +15,10 @@ export const P = {
   hazards: 'hazards',
   sos: 'sos_events',
   responders: (sosId: string) => `sos_events/${sosId}/responders`,
+  /** One claim per display name — the collection that makes names unique. */
+  usernames: 'usernames',
+  username: (key: string) => `usernames/${key}`,
+  /** Ride invitations a rider has to approve before they join. */
+  rideRequests: 'ride_requests',
+  rideRequest: (rideId: string, uid: string) => `ride_requests/${rideId}_${uid}`,
 } as const;

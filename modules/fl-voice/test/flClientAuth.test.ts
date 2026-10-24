@@ -41,6 +41,19 @@ describe('FlClient auth', () => {
     expect((global.fetch as jest.Mock).mock.calls[1][1].headers.Authorization).toBe('Bearer fresh');
   });
 
+  it('runRound with nothing to train on stops after the authenticated GET (no submit)', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); // the skip is logged once, not thrown
+    try {
+      const c = new FlClient({ clientId: 'c', serverUrl: 'http://s', isEnabled: on, getToken: async () => 'tok' });
+      await c.runRound();
+      const calls = (global.fetch as jest.Mock).mock.calls;
+      expect(calls.map((x) => x[0])).toEqual(['http://s/fl/global']);
+      expect(calls[0][1].headers.Authorization).toBe('Bearer tok');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('the consent gate still wins: no consent means no request at all (and so no token use)', async () => {
     const getToken = jest.fn(async () => 'tok');
     const c = new FlClient({ clientId: 'c', serverUrl: 'http://s', getToken });

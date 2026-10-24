@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- jest.mock factories need require */
 /**
- * Perms: three cards, in-app explainer + real OS request, statuses read on mount, denial toast, Continue gating.
+ * Perms: three cards, the REAL OS request (no in-app permission screen of our own),
+ * statuses read on mount, denial toast, Continue gating.
  */
 import React from 'react';
 import { AppState } from 'react-native';
@@ -85,66 +86,47 @@ describe('PermsScreen', () => {
     expect(n.navigate).toHaveBeenCalledWith('Contact');
   });
 
-  it('Allow shows the in-app explainer first; the OS is not asked until a choice is made', async () => {
+  it('Allow asks the phone directly — the app shows no permission screen of its own', async () => {
     const t = await render();
     await pressId(t, 'perm-btn-location');
-    expect(hasTestId(t, 'perm-explainer')).toBe(true);
-    expect(hasText(t, 'Allow WeRide to use your location?')).toBe(true);
-    expect(hasText(t, 'Crew tracking works best with “Always”. You can change this in Settings.')).toBe(true);
-    expect(hasTestId(t, 'explainer-always')).toBe(true);
-    expect(hasTestId(t, 'explainer-while')).toBe(true);
-    expect(mockRequest).not.toHaveBeenCalled();
+    expect(hasTestId(t, 'perm-explainer')).toBe(false);
+    expect(hasText(t, 'Allow WeRide to use your location?')).toBe(false);
+    expect(mockRequest).toHaveBeenCalledWith('location', { always: true });
   });
 
-  it('"Allow Always" makes the real OS request with always, then shows Allowed', async () => {
+  it('the real OS request for location asks for "always" and then shows Allowed', async () => {
     const t = await render();
     await pressId(t, 'perm-btn-location');
-    await pressId(t, 'explainer-always');
     expect(mockRequest).toHaveBeenCalledWith('location', { always: true });
-    expect(hasTestId(t, 'perm-explainer')).toBe(false);
     expect(byLabel(t, 'Location, always: allowed')).toBeDefined();
     expect(toasts()).toHaveLength(0);
   });
 
-  it('"Allow While Using" requests foreground only and shows the yellow downgrade toast', async () => {
+  it('a location grant that the OS only half-gave shows the yellow downgrade toast', async () => {
     mockAlways.mockResolvedValue(false);
     const t = await render();
     await pressId(t, 'perm-btn-location');
-    await pressId(t, 'explainer-while');
-    expect(mockRequest).toHaveBeenCalledWith('location', { always: false });
+    expect(mockRequest).toHaveBeenCalledWith('location', { always: true });
     expect(toasts()).toEqual([expect.objectContaining({ message: PERM_TOASTS.whileUsing, variant: 'warn' })]);
+    expect(toasts()[0].message).toContain('While using');
     expect(byLabel(t, 'Location, always: allowed')).toBeDefined();
   });
 
-  it('granting "Always" that the OS only half-gave also warns that the crew loses you when the screen locks', async () => {
-    mockAlways.mockResolvedValue(false);
-    const t = await render();
-    await pressId(t, 'perm-btn-location');
-    await pressId(t, 'explainer-always');
-    expect(toasts()[0].message).toContain('While using');
-  });
-
-  it('notifications and microphone use a plain Allow explainer and the real request', async () => {
+  it('notifications and microphone ask the OS directly too', async () => {
     const t = await render();
     await pressId(t, 'perm-btn-notifications');
-    expect(hasText(t, 'WeRide would like to send you notifications')).toBe(true);
-    expect(hasTestId(t, 'explainer-while')).toBe(false);
-    await pressId(t, 'explainer-allow');
     expect(mockRequest).toHaveBeenCalledWith('notifications', { always: false });
     await pressId(t, 'perm-btn-microphone');
-    expect(hasText(t, 'Used only while you hold the talk button.')).toBe(true);
-    await pressId(t, 'explainer-allow');
     expect(mockRequest).toHaveBeenLastCalledWith('microphone', { always: false });
   });
 
-  it('declining the explainer shows the demo toast and asks the OS nothing', async () => {
+  it('declining in the phone\'s own dialog shows the refusal toast', async () => {
+    mockRequest.mockResolvedValue('denied');
     const t = await render();
     await pressId(t, 'perm-btn-notifications');
-    await pressId(t, 'explainer-no');
-    expect(mockRequest).not.toHaveBeenCalled();
     expect(toasts()).toEqual([expect.objectContaining({ message: PERM_TOASTS.denied.notifications, variant: 'warn' })]);
+    mockRequest.mockResolvedValue('denied');
     await pressId(t, 'perm-btn-microphone');
-    await pressId(t, 'explainer-no');
     expect(toasts()[1].message).toBe(PERM_TOASTS.denied.microphone);
     expect(PERM_TOASTS.denied.microphone).toContain('Voice stays off');
   });
@@ -153,7 +135,6 @@ describe('PermsScreen', () => {
     mockRequest.mockResolvedValue('denied');
     const t = await render();
     await pressId(t, 'perm-btn-location');
-    await pressId(t, 'explainer-always');
     expect(toasts()[0]).toEqual(expect.objectContaining({ variant: 'warn', message: PERM_TOASTS.denied.location }));
     expect(byLabel(t, 'Allow Location, always')).toBeDefined();
     expect(isDisabled(byTestId(t, 'perms-continue'))).toBe(true);

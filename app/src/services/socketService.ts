@@ -25,7 +25,15 @@ let voxSocket: Socket | null = null;
 export function createAuthedSocket(url: string, tokenSource: TokenSource = getIdToken): Socket {
   let forceRefresh = false;
   const socket = io(url, {
-    transports: ['websocket'],
+    // WebSocket first, long-polling as the fallback: some mobile networks and
+    // captive portals break a websocket mid-ride, and the polling transport
+    // keeps the ride alive instead of dropping the crew's live positions.
+    transports: ['websocket', 'polling'],
+    // Retry fast with jitter: the default backoff leaves the rider dark for
+    // long stretches on a flaky connection.
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 8000,
+    randomizationFactor: 0.5,
     autoConnect: false,
     auth: (cb) => {
       const force = forceRefresh;

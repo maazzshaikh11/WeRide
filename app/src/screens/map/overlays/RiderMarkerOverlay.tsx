@@ -16,11 +16,16 @@ import { useAppStore } from '../../../store/appStore';
 import { useProfileStore, riderInitials, riderName } from '../../../store/profileStore';
 import { useRidesStore } from '../../../store/ridesStore';
 import { useRouteStore } from '@routing/client/routeStore';
+import { useVoiceStore } from '../../../hooks/useVoiceChannel';
 import { haversineMeters } from '../../../utils/geoUtils';
 import { GAP_THRESHOLD_M } from '../live/liveGeometry';
 import { useInfoCardStyles, INFO_CARD_RADIUS } from './infoCardStyles';
 import { FadeIn, Pill, PressableCard } from '../../../ui';
 import type { PillTone } from '../../../ui';
+import { useThrottledValue } from '../../../hooks/useThrottledValue';
+
+/** How often the marker layer is fed (ms). The camera moves natively; the markers do not need more. */
+const MARKER_FEED_INTERVAL_MS = 250;
 
 const CIRCLE_RADIUS = 18; // demo .av is 36px
 const RING_WIDTH = 2.5; // demo .av ring: 2.5px in the page background
@@ -68,6 +73,8 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
   const refreshStaleStates = useRidersStore((state) => state.refreshStaleStates);
   const selectedRiderId = useRidersStore((state) => state.selectedRiderId);
   const selectRider = useRidersStore((state) => state.selectRider);
+  // Who is talking on the crew voice channel right now.
+  const speakingPeerIds = useVoiceStore((state) => state.speakingPeerIds);
 
   // Stale sweep: re-evaluate marker states every 1 second
   useEffect(() => {
@@ -91,7 +98,7 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
       const sos = sosRiderIds?.includes(riderId) ?? false;
       const distM = own ? haversineMeters(own.lat, own.lng, entry.location.lat, entry.location.lng) : 0;
       const far = entry.markerState === 'GREEN' && own != null && distM > GAP_THRESHOLD_M;
-      const look = riderMarkerLook({ state: entry.markerState, avatar, sos, far }, colors);
+      const look = riderMarkerLook({ state: entry.markerState, avatar, sos, far, speaking: speakingPeerIds.includes(riderId) }, colors);
       const first = riderName(profiles, riderId, myUid).split(/\s+/)[0];
       features.push({
         type: 'Feature',
@@ -122,7 +129,10 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
       type: 'FeatureCollection' as const,
       features,
     };
-  }, [riders, colors, profiles, myUid, memberIds, own, sosRiderIds]);
+  }, [riders, colors, profiles, myUid, memberIds, own, sosRiderIds, speakingPeerIds]);
+
+  // The map is fed at a fixed rate: one rebuild per rider update makes it stutter.
+  const drawn = useThrottledValue(geojson, MARKER_FEED_INTERVAL_MS);
 
   const shapeSourceRef = useRef<MapboxGL.ShapeSource>(null);
 
@@ -159,7 +169,7 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
     <>
       <MapboxGL.ShapeSource
         id="rider-markers"
-        shape={geojson}
+        shape={drawn}
         ref={shapeSourceRef}
         onPress={onPress}
       >

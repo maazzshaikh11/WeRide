@@ -276,6 +276,18 @@ export async function setRideStatus(rideId: string, status: RideStatus): Promise
     .update({ status, ...(status === 'live' ? { started_ms: now } : status === 'finished' ? { finished_ms: now } : {}) });
 }
 
+/**
+ * Takes a rider out of the ride.
+ *
+ * A rider may remove themselves (leaving the ride while the crew keeps riding);
+ * the ride's lead may remove somebody else so that one rider who never turns up
+ * cannot block the roll call for ever. The Firestore rules decide who may write
+ * this — the app only asks.
+ */
+export async function removeRideMember(rideId: string, uid: string): Promise<void> {
+  await db().doc(P.ride(rideId)).update({ member_ids: firestore.FieldValue.arrayRemove(uid) });
+}
+
 // ── per-rider subcollections ────────────────────────────────────────────────────────
 
 export async function setRsvp(rideId: string, uid: string, status: RsvpStatus): Promise<void> {
@@ -284,7 +296,23 @@ export async function setRsvp(rideId: string, uid: string, status: RsvpStatus): 
 export async function setRollCall(rideId: string, uid: string, state: RollCallState): Promise<void> {
   await db().doc(`${P.rollCall(rideId)}/${uid}`).set({ state, updated_ms: Date.now() });
 }
+/**
+ * The last presence state this phone wrote. The heartbeat refreshes THAT state
+ * (riding / stopped / arrived) instead of overwriting it with "riding", so a
+ * rider who is stopped — or has the app in the background — keeps a truthful
+ * presence on the crew's roster.
+ */
+let lastPresence: { rideId: string; uid: string; state: PresenceState } | null = null;
+
+export function lastPresenceState(rideId?: string, uid?: string): PresenceState | null {
+  if (!lastPresence) return null;
+  if (rideId != null && lastPresence.rideId !== rideId) return null;
+  if (uid != null && lastPresence.uid !== uid) return null;
+  return lastPresence.state;
+}
+
 export async function setPresence(rideId: string, uid: string, state: PresenceState): Promise<void> {
+  lastPresence = { rideId, uid, state };
   await db().doc(`${P.presence(rideId)}/${uid}`).set({ state, updated_ms: Date.now() });
 }
 

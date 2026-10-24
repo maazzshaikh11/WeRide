@@ -27,3 +27,26 @@ describe('nextNetworkBanner', () => {
     expect(run([true, false, true, false, true])).toEqual([null, 'lost', 'recovered', 'lost', 'recovered']);
   });
 });
+
+describe('the banner needs a real outage, not a socket blip', () => {
+  const runWith = (seq: boolean[], fresh: boolean[]) => {
+    let t = start;
+    return seq.map((c, i) => {
+      const r = nextNetworkBanner(t, c, fresh[i]);
+      t = r.tracker;
+      return r.banner;
+    });
+  };
+
+  it('a dropped socket while the position still flows shows nothing', () => {
+    expect(runWith([true, false], [true, true])).toEqual([null, null]);
+  });
+
+  it('a dropped socket with a stale position shows "lost"', () => {
+    expect(runWith([true, false], [true, false])).toEqual([null, 'lost']);
+  });
+
+  it('coming back while the position flows again shows "recovered"', () => {
+    expect(runWith([true, false, true], [true, false, true])).toEqual([null, 'lost', 'recovered']);
+  });
+});

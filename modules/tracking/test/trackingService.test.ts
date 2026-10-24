@@ -179,7 +179,59 @@ describe('TrackingService', () => {
 
       onGpsFix(37.7749, -122.4194);
 
-      expect(ekf.update).toHaveBeenCalledWith(37.7749, -122.4194);
+      expect(ekf.update).toHaveBeenCalledWith(37.7749, -122.4194, undefined);
+    });
+
+    it('holds the published fix while the rider stands still (the avatar must not wander)', () => {
+      (ekf as any).lat = 19.0;
+      (ekf as any).lng = 72.0;
+      (ekf as any).speed = 0;
+      (ekf as any).heading = 90;
+      (ekf as any).accuracyM = 8;
+      (ekf as any).spoofFlag = false;
+      (ekf as any).nisScore = 0;
+      const onGpsFix = sensors.start.mock.calls[0][0].onGpsFix;
+      onGpsFix(19.0, 72.0, { accuracyM: 8, speedMps: 0.1, headingDeg: 90 });
+      sensors.popImuSample.mockReturnValue({ accelForward: 0.4, headingRate: 7 });
+
+      jest.advanceTimersByTime(1000);
+      const first = publisher.publish.mock.calls[0][0] as any;
+
+      // 4 m of GPS jitter and IMU noise while standing: the published fix must not move.
+      (ekf as any).lat = 19.00004;
+      (ekf as any).lng = 72.00004;
+      jest.advanceTimersByTime(1000);
+      const second = publisher.publish.mock.calls[1][0] as any;
+
+      expect(second.lat).toBe(first.lat);
+      expect(second.lng).toBe(first.lng);
+      expect(second.speedMps).toBe(0);
+      expect(ekf.speed).toBe(0); // zero-velocity update
+      expect(ekf.predict).toHaveBeenLastCalledWith(1.0, 0, 0); // no IMU noise into the filter
+    });
+
+    it('follows the rider again as soon as they really move', () => {
+      (ekf as any).lat = 19.0;
+      (ekf as any).lng = 72.0;
+      (ekf as any).speed = 0;
+      (ekf as any).heading = 0;
+      (ekf as any).accuracyM = 8;
+      (ekf as any).spoofFlag = false;
+      (ekf as any).nisScore = 0;
+      const onGpsFix = sensors.start.mock.calls[0][0].onGpsFix;
+      onGpsFix(19.0, 72.0, { accuracyM: 8, speedMps: 0, headingDeg: 0 });
+      sensors.popImuSample.mockReturnValue(null);
+      jest.advanceTimersByTime(1000);
+
+      // Walking: 30 m north, the platform itself reports 1.4 m/s.
+      (ekf as any).lat = 19.00027;
+      (ekf as any).speed = 1.4;
+      onGpsFix(19.00027, 72.0, { accuracyM: 8, speedMps: 1.4, headingDeg: 0 });
+      jest.advanceTimersByTime(1000);
+      const moved = publisher.publish.mock.calls[1][0] as any;
+
+      expect(moved.lat).toBeCloseTo(19.00027, 6);
+      expect(moved.speedMps).toBe(1.4);
     });
 
     it('continues ticking when publisher.publish does not throw (caught Firestore failures)', () => {
@@ -240,6 +292,87 @@ describe('TrackingService', () => {
           accuracyM: 7.25,
         }),
       );
+    });
+  });
+
+  describe('Fix consensus gate (on-device freeze: stale filter, spoof, bad fixes)', () => {
+    beforeEach(async () => {
+      (requestLocationPermission as jest.Mock).mockResolvedValue(true);
+      await service.start();
+    });
+
+    it('re-acquires a filter that was restored stale instead of staying frozen', async () => {
+      // The on-device failure: the EKF was restored from a save taken 300 m
+      // back, so every real fix read as a spoof, the detector latched and the
+      // filter never updated again — the rider's position, speed and ETA were
+      // stuck for the whole ride.
+      const restored = new TrackingService({
+        ekf,
+        sensors,
+        publisher,
+        hlc,
+        tickMs: 1000,
+        ekfInitialized: true, // the state came back from a save
+      });
+      (ekf as any).lat = 19.0;
+      (ekf as any).lng = 72.0;
+      (ekf as any).spoofFlag = true; // the filter is flagged and would refuse to update
+      await restored.start();
+      const calls = sensors.start.mock.calls;
+      const onGpsFix = calls[calls.length - 1][0].onGpsFix;
+
+      onGpsFix(19.0027, 72.0, { accuracyM: 8, speedMps: 8, headingDeg: 0 });
+
+      // The filter must be re-seeded at the rider's real position...
+      expect(ekf.reacquire).toHaveBeenCalledWith(19.0027, 72.0, 0, 8);
+      // ...and must not be fed the stale-state innovation that used to trip the detector.
+      expect(ekf.update).not.toHaveBeenCalled();
+
+      await restored.stop();
+    });
+
+    it('rejects a lone outlier fix and flags it instead of moving the filter', () => {
+      (ekf as any).lat = 19.0;
+      (ekf as any).lng = 72.0;
+      (ekf as any).spoofFlag = false;
+      (ekf as any).accuracyM = 8;
+      const onGpsFix = sensors.start.mock.calls[0][0].onGpsFix;
+
+      onGpsFix(19.0, 72.0, { accuracyM: 8, speedMps: 8, headingDeg: 0 });
+      onGpsFix(19.0001, 72.0, { accuracyM: 8, speedMps: 8, headingDeg: 0 });
+      onGpsFix(19.0002, 72.0, { accuracyM: 8, speedMps: 8, headingDeg: 0 });
+      onGpsFix(19.03, 72.0, { accuracyM: 5, speedMps: 8, headingDeg: 0 }); // spoof
+
+      // The spoofed fix never reaches the filter.
+      expect(ekf.update).not.toHaveBeenCalledWith(19.03, 72.0, expect.anything());
+      expect(ekf.update).not.toHaveBeenCalledWith(19.03, 72.0);
+
+      sensors.popImuSample.mockReturnValue(null);
+      jest.advanceTimersByTime(1000);
+      const published = publisher.publish.mock.calls[0][0] as any;
+      expect(published.spoofFlag).toBe(true);
+    });
+
+    it('ignores a fix whose accuracy is hopeless', () => {
+      const onGpsFix = sensors.start.mock.calls[0][0].onGpsFix;
+
+      onGpsFix(19.0, 72.0, { accuracyM: 8000, speedMps: 0, headingDeg: 0 });
+
+      expect(ekf.update).not.toHaveBeenCalled();
+      expect(ekf.initialize).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1000);
+      expect(publisher.publish).not.toHaveBeenCalled();
+    });
+
+    it('feeds the filter the reported accuracy so the measurement noise is honest', () => {
+      (ekf as any).lat = 19.0;
+      (ekf as any).lng = 72.0;
+      const onGpsFix = sensors.start.mock.calls[0][0].onGpsFix;
+
+      onGpsFix(19.0, 72.0, { accuracyM: 8, speedMps: 8, headingDeg: 0 });
+      onGpsFix(19.0001, 72.0, { accuracyM: 25, speedMps: 8, headingDeg: 0 });
+
+      expect(ekf.update).toHaveBeenCalledWith(19.0001, 72.0, 25);
     });
   });
 
@@ -333,11 +466,11 @@ describe('TrackingService', () => {
 
       // First fix positions the filter — it must NOT be treated as an update
       // from (0,0), which is what made the on-device filter diverge.
-      expect(ekf.initialize).toHaveBeenCalledWith(19.1, 72.86, 45);
+      expect(ekf.initialize).toHaveBeenCalledWith(19.1, 72.86, 45, undefined);
       expect(ekf.update).not.toHaveBeenCalled();
 
       onGpsFix(19.1001, 72.8601);
-      expect(ekf.update).toHaveBeenCalledWith(19.1001, 72.8601);
+      expect(ekf.update).toHaveBeenCalledWith(19.1001, 72.8601, undefined);
 
       await fresh.stop();
     });
@@ -351,7 +484,7 @@ describe('TrackingService', () => {
       onGpsFix(19.1, 72.86);
 
       expect(ekf.initialize).not.toHaveBeenCalled();
-      expect(ekf.update).toHaveBeenCalledWith(19.1, 72.86);
+      expect(ekf.update).toHaveBeenCalledWith(19.1, 72.86, undefined);
 
       await restored.stop();
     });

@@ -1,12 +1,13 @@
 /**
- * Join (demo `join`): six boxes + the letter pad. "Join crew" resolves the code as a CREW code first and, when no
+ * Join (demo `join`): six boxes, typed on the PHONE'S OWN keyboard (the app draws no keypad of its own).
+ * "Join crew" resolves the code as a CREW code first and, when no
  * crew has it, as a RIDE code through the existing GroupService.joinGroup (old ride codes keep working; both resolve via join_codes/{CODE}).
  * Wrong or short code: the boxes shake with the demo's inline message. Success: the full-screen "YOU'RE IN" overlay
  * (2.4 s, tap to skip), then the rider is marked onboarded and lands on the Garage.
  * Reachable during onboarding (from CrewStart) and from the Crews tab; `route.params.code` prefills the boxes.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { StackScreenProps } from '@react-navigation/stack';
 import { GroupService } from '@routing/group/groupService';
 import type { RootStackParamList } from '../../navigation/types';
@@ -16,7 +17,7 @@ import { useSessionStore } from '../../store/sessionStore';
 import { THEMES } from '../../theme/palettes';
 import { useTheme } from '../../theme/ThemeProvider';
 import { makeType } from '../../theme/typography';
-import { Button, CodeBoxes, LetterKeypad, Screen, TopBar, haptic, useReducedMotion } from '../../ui';
+import { Button, CodeBoxes, Screen, TopBar, haptic, useReducedMotion } from '../../ui';
 import { formatWhen } from '../../utils/crewRides';
 import { ridersLabel } from './CrewsScreen';
 import CrewAvatars from './crew/CrewAvatars';
@@ -85,6 +86,11 @@ function YouAreIn({ joined, onDone }: { joined: Joined; onDone: () => void }) {
   );
 }
 
+const styles = StyleSheet.create({
+  /** The real input sits over the boxes and is invisible: the boxes are the readout. */
+  hiddenInput: { position: 'absolute', left: 0, right: 0, top: 0, height: 68, opacity: 0 },
+});
+
 export default function JoinScreen({ navigation, route }: Props) {
   const { colors, type } = useTheme();
   const reduced = useReducedMotion();
@@ -133,16 +139,6 @@ export default function JoinScreen({ navigation, route }: Props) {
     if (shaky) doShake();
   };
 
-  const key = (k: string) => {
-    if (busy || code.length >= CREW_CODE_LENGTH) return;
-    setCode((c) => c + k);
-    setMessage(null);
-  };
-  const back = () => {
-    if (busy) return;
-    setCode((c) => c.slice(0, -1));
-    setMessage(null);
-  };
 
   const join = async () => {
     if (busy) return;
@@ -206,17 +202,14 @@ export default function JoinScreen({ navigation, route }: Props) {
       <Screen
         testID="screen-Join"
         cta={
-          <View style={{ gap: 7, marginHorizontal: -12 }}>
-            <LetterKeypad onKey={key} onBackspace={back} />
-            <Button
-              label="Join crew"
-              loading={busy}
-              onPress={join}
-              style={{ height: 52, borderRadius: 14, marginTop: 2, marginHorizontal: 12 }}
-              accessibilityLabel="Join crew"
-              testID="join-go"
-            />
-          </View>
+          <Button
+            label="Join crew"
+            loading={busy}
+            onPress={join}
+            style={{ height: 52, borderRadius: 14, marginHorizontal: 12 }}
+            accessibilityLabel="Join crew"
+            testID="join-go"
+          />
         }
       >
         <TopBar onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.reset({ index: 0, routes: [{ name: 'CrewStart' }] }))} />
@@ -224,6 +217,24 @@ export default function JoinScreen({ navigation, route }: Props) {
         <Text style={[type.h1, { marginTop: 12 }]} accessibilityRole="header">{'Enter the\ncrew code.'}</Text>
         <Animated.View style={{ marginTop: 32, transform: [{ translateX: shake }] }}>
           <CodeBoxes value={code} height={68} fontSize={30} testID="join-boxes" />
+          {/* The phone's OWN keyboard types the code: an invisible input sits over the
+              boxes (the boxes are the readout), so the rider gets the real keyboard —
+              the app must never draw a keyboard of its own. */}
+          <TextInput
+            value={code}
+            onChangeText={(text: string) => {
+              setCode(sanitizeCode(text));
+              setMessage(null);
+            }}
+            onSubmitEditing={join}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            autoFocus
+            maxLength={CREW_CODE_LENGTH}
+            style={styles.hiddenInput}
+            accessibilityLabel="Crew code"
+            testID="join-code-input"
+          />
         </Animated.View>
         <View style={{ minHeight: 20, marginTop: 16 }}>
           {message ? (

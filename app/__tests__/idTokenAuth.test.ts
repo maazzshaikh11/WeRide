@@ -99,7 +99,7 @@ describe('socket handshake auth', () => {
     createAuthedSocket('http://s', async () => `tok-${++n}`);
     const opts = mockIo.mock.calls[0][1];
     expect(typeof opts.auth).toBe('function'); // not a static object: reconnects must not reuse a stale token
-    expect(opts.transports).toEqual(['websocket']);
+    expect(opts.transports).toEqual(['websocket', 'polling']); // a websocket that breaks falls back to polling
     expect(await handshake(opts)).toEqual({ token: 'tok-1' });
     expect(await handshake(opts)).toEqual({ token: 'tok-2' }); // simulated reconnect
   });
@@ -147,6 +147,19 @@ describe('socket handshake auth', () => {
     mockIo.mockReturnValue(fakeSocket());
     createAuthedSocket('http://s', async () => { throw new Error('x'); });
     expect(await handshake(mockIo.mock.calls[0][1])).toEqual({ token: '' });
+  });
+
+  it('the socket retries fast, jitters, and can fall back to polling (mobile handovers)', () => {
+    mockGetIdToken.mockResolvedValue('real-token');
+    mockIo.mockImplementation(() => fakeSocket());
+    disconnectSockets();
+    getLocationSocket();
+    const opts = mockIo.mock.calls[0][1] as Record<string, unknown>;
+    expect(opts.transports).toEqual(['websocket', 'polling']);
+    expect(opts.reconnectionDelay).toBe(1000);
+    expect(opts.reconnectionDelayMax).toBe(8000);
+    expect(opts.randomizationFactor).toBe(0.5);
+    disconnectSockets();
   });
 
   it('both the default and the /vox namespace use authenticated sockets with the real token source', async () => {

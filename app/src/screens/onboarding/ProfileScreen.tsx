@@ -8,7 +8,7 @@ import { Text, View } from 'react-native';
 import { BIKES, RIDING_STYLES, RidingStyle } from '../../models/domain';
 import { Button, Chip, Screen, Segmented, Stepper, TextField, TopBar } from '../../ui';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
-import { saveProfile } from '../../services/userService';
+import { saveProfile, UsernameTakenError } from '../../services/userService';
 import { useProfileStore } from '../../store/profileStore';
 import { useSessionStore } from '../../store/sessionStore';
 import Kav from './parts/Kav';
@@ -61,15 +61,20 @@ export default function ProfileScreen({ navigation }: any) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
-          saveProfile(uid, { name: name.trim(), bike, style }),
+          saveProfile(uid, { name: name.trim(), bike, style }, me?.name),
           new Promise<void>((resolve) => { timer = setTimeout(resolve, SAVE_WAIT_MS); }),
         ]);
       } finally {
         if (timer) clearTimeout(timer);
       }
       navigation.navigate('Perms');
-    } catch {
-      if (alive.current) setError('Could not save your profile. Check your connection and try again.');
+    } catch (e) {
+      if (!alive.current) return;
+      setError(
+        e instanceof UsernameTakenError
+          ? 'That name is already taken. Try another one.'
+          : 'Could not save your profile. Check your connection and try again.',
+      );
     } finally {
       if (alive.current) setBusy(false);
     }

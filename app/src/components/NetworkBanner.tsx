@@ -13,11 +13,10 @@ import { Icon, Motion, Plate, PressableScale, useReducedMotion } from '../ui';
 
 interface Props {
   state: 'lost' | 'recovered';
-  riderName: string;
   onDismiss?: () => void;
 }
 
-export default function NetworkBanner({ state, riderName, onDismiss }: Props) {
+export default function NetworkBanner({ state, onDismiss }: Props) {
   const slide = useRef(new Animated.Value(0)).current;
   const isLost = state === 'lost';
   const reduced = useReducedMotion();
@@ -56,7 +55,7 @@ export default function NetworkBanner({ state, riderName, onDismiss }: Props) {
         compact
         tone={tone}
         icon={isLost ? 'wifioff' : 'check'}
-        title={isLost ? `${riderName} lost connection` : `${riderName} is active again`}
+        title={isLost ? 'Connection lost' : 'Back online'}
         subtitle={isLost ? 'Showing last known location.' : 'Position resynced.'}
         right={
           isLost ? undefined : (

@@ -11,7 +11,7 @@ jest.mock(
   { virtual: true },
 );
 
-import { OwnLocationPublisher, isUsableOwnFix } from '../src/services/ownLocationPublisher';
+import { OwnLocationPublisher, isUsableOwnFix, ACCEPTABLE_ACCURACY_M } from '../src/services/ownLocationPublisher';
 import type { VerifiedLocation } from '../src/models/verifiedLocation';
 
 function fakeFirestore() {
@@ -107,9 +107,12 @@ describe('isUsableOwnFix', () => {
     expect(isUsableOwnFix({ ...base, spoof_flag: true })).toBe(false);
   });
 
-  it('rejects fixes worse than 50 m accuracy', () => {
-    expect(isUsableOwnFix({ ...base, accuracy_m: 50.1 })).toBe(false);
-    expect(isUsableOwnFix({ ...base, accuracy_m: 50 })).toBe(true);
+  it('rejects fixes worse than the tracking filter accepts', () => {
+    // The limit is the filter's own usable-accuracy limit: a fix the filter
+    // rejected is not a position. It used to be a hard 50 m, which threw away
+    // every urban fix and left the rider with no position at all.
+    expect(isUsableOwnFix({ ...base, accuracy_m: ACCEPTABLE_ACCURACY_M + 0.1 })).toBe(false);
+    expect(isUsableOwnFix({ ...base, accuracy_m: ACCEPTABLE_ACCURACY_M })).toBe(true);
   });
 
   it('rejects non-finite coordinates', () => {

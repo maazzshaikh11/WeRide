@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- jest.mock factories */
 import React from 'react';
 import { act, create } from 'react-test-renderer';
+import { NativeModules } from 'react-native';
 import type { Ride } from '../src/models/domain';
-import { decideLifecycle, primaryRide } from '../src/navigation/rideLifecycle';
+import { decideLifecycle, leftMember, primaryRide } from '../src/navigation/rideLifecycle';
 
 const mockReset = jest.fn();
 const mockRoute = { current: { name: 'GarageTabs', params: undefined as any } };
@@ -29,6 +30,7 @@ import { useRidesStore } from '../src/store/ridesStore';
 import { useOverlayStore } from '../src/store/overlayStore';
 import { useProfileStore } from '../src/store/profileStore';
 import { useCrewsStore } from '../src/store/crewsStore';
+import { useToastStore } from '../src/store/toastStore';
 
 const ride = (over: Partial<Ride> = {}): Ride => ({
   id: 'r1', name: 'Sunrise Ghat Run', created_by: 'lead', member_ids: ['me', 'lead'], crew_id: null, join_code: null, ride_type: null, pace: null,
@@ -80,6 +82,18 @@ describe('decideLifecycle (pure)', () => {
   });
 });
 
+describe('leftMember (pure)', () => {
+  it('the one uid that vanished is returned', () => {
+    expect(leftMember(['a', 'b'], ['b'], 'b')).toBe('a');
+  });
+  it('stays null for my own leave, several gone, none gone, or a first observation', () => {
+    expect(leftMember(['a', 'b'], ['b'], 'a')).toBeNull(); // I left — my own phone stays quiet
+    expect(leftMember(['a', 'b', 'c'], ['c'], 'c')).toBeNull(); // two gone: ambiguous, skip
+    expect(leftMember(['a'], ['a'], 'a')).toBeNull();
+    expect(leftMember(undefined, ['a'], 'a')).toBeNull(); // first observation replay
+  });
+});
+
 describe('RideLifecycleBridge', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -89,6 +103,7 @@ describe('RideLifecycleBridge', () => {
     useAppStore.setState({ userId: 'me', groupId: 'r1' });
     useRidesStore.setState({ rides: [ride({ status: 'meetup' })], loaded: true });
     useCrewsStore.setState({ crews: [] });
+    useToastStore.setState({ toasts: [] });
     useProfileStore.setState({ byId: { lead: { uid: 'lead', name: 'Meera Rao', bike: '', style: 'Steady', stats: { km: 0, rides: 0, together_sum: 0 } } as any } });
     mockRoute.current = { name: 'Meetup', params: { groupId: 'r1' } };
   });
@@ -117,6 +132,54 @@ describe('RideLifecycleBridge', () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(mockFinish).toHaveBeenCalledWith('me', 'r1', 2);
     expect(mockReset).toHaveBeenCalledWith({ index: 1, routes: [{ name: 'GarageTabs' }, { name: 'Recap', params: { rideId: 'r1' } }] });
+    act(() => t.unmount());
+  });
+
+  it('the ride service runs while this phone is on a live ride, and stops when it is not', () => {
+    const nativeService = { start: jest.fn(), stop: jest.fn() };
+    (NativeModules as any).WeRideRideService = nativeService;
+    let t: any;
+    act(() => { t = create(<RideLifecycleBridge />); });
+
+    // The ride is 'meetup' in the beforeEach: no live ride → the service is stopped.
+    expect(nativeService.start).not.toHaveBeenCalled();
+    expect(nativeService.stop).toHaveBeenCalled();
+
+    // The ride goes live → the service starts (the "Ride in progress" notification).
+    act(() => useRidesStore.setState({ rides: [ride({ status: 'live' })] }));
+    expect(nativeService.start).toHaveBeenCalledTimes(1);
+    expect(nativeService.start.mock.calls[0][0]).toContain('Ride in progress');
+
+    // The rider leaves the ride → the service stops again.
+    act(() => useAppStore.setState({ groupId: null }));
+    expect(nativeService.stop).toHaveBeenCalledTimes(2);
+
+    act(() => t.unmount());
+    delete (NativeModules as any).WeRideRideService;
+  });
+
+  it('one crewmate gone: one info toast with their profile name', () => {
+    let t: any;
+    act(() => { t = create(<RideLifecycleBridge />); });
+    act(() => useRidesStore.setState({ rides: [ride({ member_ids: ['me'] })] }));
+    expect(useToastStore.getState().toasts).toHaveLength(1);
+    expect(useToastStore.getState().toasts[0]).toMatchObject({ message: 'Meera Rao has left the ride', variant: 'info' });
+    act(() => t.unmount());
+  });
+
+  it('my own leave toasts nothing on my phone', () => {
+    let t: any;
+    act(() => { t = create(<RideLifecycleBridge />); });
+    act(() => useRidesStore.setState({ rides: [ride({ member_ids: ['lead'] })] }));
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+    act(() => t.unmount());
+  });
+
+  it('a listener replay (same members twice) toasts nothing', () => {
+    let t: any;
+    act(() => { t = create(<RideLifecycleBridge />); });
+    act(() => useRidesStore.setState({ rides: [ride()] }));
+    expect(useToastStore.getState().toasts).toHaveLength(0);
     act(() => t.unmount());
   });
 });

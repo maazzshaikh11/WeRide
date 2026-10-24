@@ -1,7 +1,7 @@
 /**
  * Mock Hazard Cluster Producer (Phase 1).
  * Generates mock hazard_cluster matching contracts/hazard_cluster.json.
- * For development/testing only. Real implementation comes in later phases.
+ * Test fixture — not exported from the package root, never writes to Firestore.
  */
 
 import { HLC } from '../hlc/hlc';
@@ -58,42 +58,4 @@ export function generateMockHazardCluster(groupId: string) {
   };
   
   return cluster;
-}
-
-/**
- * Write a mock hazard cluster to Firestore (Phase 2+).
- * Requires Firebase to be initialized - imported dynamically only when needed.
- * @param groupId - The group ID for this hazard cluster
- * @returns Promise that resolves when written
- */
-export async function writeMockHazardCluster(groupId: string): Promise<void> {
-  // Lazy-load Firebase only when writing (not for pure mock data generation)
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const firestore = require('@react-native-firebase/firestore').default;
-  
-  const cluster = generateMockHazardCluster(groupId);
-  const db = firestore();
-  
-  // Write to Firestore hazards/{cluster_id} per contract transport
-  await db.collection('hazards').doc(cluster.cluster_id).set(cluster);
-  
-}
-
-/**
- * Start periodic mock hazard cluster emission.
- * Emits a new mock cluster approximately every 10 seconds.
- * Requires Firebase to be initialized.
- * @param groupId - The group ID for mock clusters
- * @returns Stop function to clear the interval
- */
-export function startMockHazardEmission(groupId: string): () => void {
-  const interval = setInterval(() => {
-    writeMockHazardCluster(groupId).catch((err) => {
-      console.error('[MockHazardService] Failed to write mock cluster:', err);
-    });
-  }, 10000); // Every 10 seconds
-  
-  return () => {
-    clearInterval(interval);
-  };
 }

@@ -54,13 +54,20 @@ jest.mock('../src/services/rideRecorder', () => ({
 const mockStill = jest.fn().mockResolvedValue({ queued: false });
 const mockGone = jest.fn().mockResolvedValue({ votes: 1, resolved: false });
 jest.mock('../src/services/hazardConfirmService', () => ({ confirmStillThere: (...a: unknown[]) => mockStill(...a), voteGone: (...a: unknown[]) => mockGone(...a) }));
-const mockVox = { start: jest.fn().mockResolvedValue(undefined), stop: jest.fn().mockResolvedValue(undefined), setVoiceActive: jest.fn() };
+const mockVox = {
+  start: jest.fn().mockResolvedValue(undefined),
+  stop: jest.fn().mockResolvedValue(undefined),
+  setVoiceActive: jest.fn(),
+  isMuted: false,
+  setMuted: jest.fn((m: boolean) => { mockVox.isMuted = m; }),
+};
 jest.mock('@flvoice/vox/voxClient', () => ({ VoxClient: jest.fn().mockImplementation(() => mockVox) }));
 const mockMic = { granted: false };
 jest.mock('@flvoice/vox/micPermission', () => ({
   checkMicrophonePermission: jest.fn(() => Promise.resolve(mockMic.granted)),
   requestMicrophonePermission: jest.fn(() => Promise.resolve(mockMic.granted)),
 }));
+jest.mock('../src/services/turnService', () => ({ fetchTurnIce: jest.fn().mockResolvedValue(undefined) }));
 
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
@@ -278,34 +285,36 @@ describe('hand-offs', () => {
   });
 });
 
-describe('push-to-talk', () => {
+describe('crew voice (open mic, tap-to-mute)', () => {
   const talk = (t: ReactTestRenderer) => pressable(t, 'Talk to the crew');
+  beforeEach(() => {
+    mockVox.isMuted = false;
+    mockVox.setMuted.mockClear();
+    mockVox.setVoiceActive.mockClear();
+  });
   it('channel not live: an honest toast, nothing is broadcast', () => {
     setOwn(north(0));
     const t = mount();
-    act(() => talk(t).props.onPressIn({}));
+    act(() => talk(t).props.onPress({}));
     expect(toasts()).toContain("Voice channel isn't live yet");
     expect(mockVox.setVoiceActive).not.toHaveBeenCalled();
     expect(host(t, 'talk-plate')).toBeUndefined();
   });
-  it('live: hold = talking (green plate + green key), release = muted', async () => {
+  it('live: the mic is open on join; tapping the key mutes, tapping again unmutes', async () => {
     mockMic.granted = true;
     setOwn(north(0));
     const t = mount();
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
     expect(useVoiceStore.getState().status).toBe('live');
-    act(() => talk(t).props.onPressIn({}));
-    expect(mockVox.setVoiceActive).toHaveBeenLastCalledWith(true);
-    expect(host(t, 'talk-plate')).toBeDefined();
-    expect(toasts()).not.toContain("Voice channel isn't live yet");
-    act(() => talk(t).props.onPressOut({}));
-    expect(mockVox.setVoiceActive).toHaveBeenLastCalledWith(false);
-    expect(host(t, 'talk-plate')).toBeUndefined();
-  });
-  it('releasing without a successful hold does nothing', () => {
-    const t = mount();
-    act(() => talk(t).props.onPressOut({}));
-    expect(mockVox.setVoiceActive).not.toHaveBeenCalled();
+    expect(useVoiceStore.getState().muted).toBe(false);
+
+    act(() => talk(t).props.onPress({}));
+    expect(mockVox.setMuted).toHaveBeenLastCalledWith(true);
+    expect(useVoiceStore.getState().muted).toBe(true);
+
+    act(() => talk(t).props.onPress({}));
+    expect(mockVox.setMuted).toHaveBeenLastCalledWith(false);
+    expect(useVoiceStore.getState().muted).toBe(false);
   });
 });
 

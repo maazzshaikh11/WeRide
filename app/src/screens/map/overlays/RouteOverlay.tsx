@@ -25,6 +25,8 @@ import { useRidesStore } from '../../../store/ridesStore';
 import { useRidePlanStore } from '@app/store/ridePlanStore';
 import { registerToggleAvoidHazards } from './routeControls';
 import { createOriginGuard } from '../../../utils/recalcGuard';
+import { createOffRouteWatcher } from '../../../utils/routeProgress';
+import { useToastStore } from '../../../store/toastStore';
 import { buildRidePins, routeLatLngs } from '../rideGeometry';
 import { useTheme } from '../../../theme/ThemeProvider';
 
@@ -36,8 +38,25 @@ interface Props {
 const PIN_LIGHT = '#FFFFFF';
 const NIGHT_CASING = '#050605';
 
-// Distance threshold: only trigger recalc if moved > 100m (Phase 6 T-16)
-const RECALC_DISTANCE_THRESHOLD_M = 100;
+// How far the rider must have walked since the last route before the drawn line
+// is refreshed from their new position. Every request costs an Ola Directions
+// call, so this is deliberately coarse: the line that matters is re-drawn when
+// the rider LEAVES the road (see the off-route watcher below), not every 100 m.
+const RECALC_DISTANCE_THRESHOLD_M = 1000;
+
+/** Did the route really change? (The first/last points and the length are enough.) */
+function sameRoutePath(a: number[][] | undefined, b: number[][] | undefined): boolean {
+  if (!a?.length || !b?.length) return true;
+  if (a.length !== b.length) return false;
+  const first = a[0];
+  const last = a[a.length - 1];
+  const bFirst = b[0];
+  const bLast = b[b.length - 1];
+  return (
+    first[0] === bFirst[0] && first[1] === bFirst[1] &&
+    last[0] === bLast[0] && last[1] === bLast[1]
+  );
+}
 
 export default function RouteOverlay({ groupId }: Props) {
   // Route colours come from the theme: an `ink`-dark casing under a `pri` line
@@ -66,6 +85,7 @@ export default function RouteOverlay({ groupId }: Props) {
   const liveDestination = rideDestination ?? destination;
 
   const setRoute = useRouteStore((state) => state.setRoute);
+  const push = useToastStore((state) => state.push);
   const setActiveClusters = useRouteStore((state) => state.setActiveClusters);
   const setAvoidHazardTypes = useRouteStore((state) => state.setAvoidHazardTypes);
   const setIsLoading = useRouteStore((state) => state.setIsLoading);
@@ -82,6 +102,10 @@ export default function RouteOverlay({ groupId }: Props) {
     [activeClusters]
   );
 
+  // Off-route watcher: "the rider left the road" is the only thing that must
+  // trigger a re-route (sustained, so a wrong lane does not).
+  const offRouteWatcher = React.useRef(createOffRouteWatcher());
+
   // RoutingClient instance
   const clientRef = React.useRef<RoutingClient | null>(null);
   if (!clientRef.current) {
@@ -89,7 +113,19 @@ export default function RouteOverlay({ groupId }: Props) {
       // Platform-aware dev default (see endpoints.ts). Physical devices: set
       // ROUTING_URL (e.g. http://<LAN-IP>:3000) in app/.env.
       baseUrl: ROUTING_BASE_URL,
-      onUpdate: (r) => setRoute(r),
+      onUpdate: (r) => {
+        const prev = useRouteStore.getState().route;
+        setRoute(r);
+        // A route that really changed while riding → say so, the way a navigation
+        // app does ("Route updated, 3 min faster").
+        if (prev && prev.path_points?.length && !sameRoutePath(prev.path_points, r.path_points)) {
+          const faster = (prev.eta_minutes ?? 0) - (r.eta_minutes ?? 0);
+          push(
+            faster >= 1 ? `Route updated — ${Math.round(faster)} min faster` : 'Route updated — following the new road',
+            'info',
+          );
+        }
+      },
     });
   }
   const client = clientRef.current;
@@ -188,12 +224,30 @@ export default function RouteOverlay({ groupId }: Props) {
         destination,
         avoid_hazard_types: avoidHazardTypes,
         active_hazards: activeHazards,
-      });
+      }, { force: true });
       return;
     }
 
-    // Same destination: only recalc once the rider has moved > 100m (jitter guard),
-    // and never from a teleported origin (glitch guard — see above).
+    // Same destination. Two cases:
+    // 1. The rider LEFT the road (sustained) → re-route from where they are now.
+    //    This is the "I took another road and the app never noticed" case.
+    // 2. The rider is still on the road → only refresh the line when they have
+    //    moved a good way (1 km), because every request costs provider quota.
+    const offRoute = offRouteWatcher.current.update(
+      useRouteStore.getState().route?.path_points,
+      origin,
+      Date.now(),
+    );
+    if (offRoute) {
+      client.scheduleRecalculation({
+        group_id: groupId,
+        origin,
+        destination,
+        avoid_hazard_types: avoidHazardTypes,
+        active_hazards: activeHazards,
+      });
+      return;
+    }
     if (!originGuard.current.allow(origin)) return;
     client.scheduleOriginRecalcIfMoved(
       origin,

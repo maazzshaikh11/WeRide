@@ -40,7 +40,7 @@ describe('FlClient consent gate', () => {
     await c.runRound();
     await c.submit(new Float32Array(2), 0, 1);
     await c.fetchGlobal();
-    expect((await c.trainLocal(1)).length).toBe(0);
+    expect((await c.trainLocal(1))).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -50,12 +50,22 @@ describe('FlClient consent gate', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('createFlClient: learn on -> a round fetches global weights and submits; learn off -> silence', async () => {
-    const c = createFlClient({ clientId: 'c', serverUrl: 'http://s' });
+  it('createFlClient: learn on -> a round constructs a real update and submits; learn off -> silence', async () => {
+    // 2 samples with 2 features, matching the mocked global weights [0.1, 0.2, 0.3] (2 features + bias).
+    const store = {
+      getBatch: () => [
+        { features: Float32Array.from([0.5, 0.25]), label: 1 },
+        { features: Float32Array.from([0.25, 0.5]), label: 1 },
+      ],
+    };
+    const c = createFlClient({ clientId: 'c', serverUrl: 'http://s', store });
     setLearn(true);
     expect(flParticipationEnabled()).toBe(true);
     await c.runRound();
     expect(fetchMock.mock.calls.map((x) => x[0])).toEqual(['http://s/fl/global', 'http://s/fl/submit']);
+    const sent = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(sent.sample_count).toBe(2);
+    expect(sent.local_loss).toBeGreaterThan(0);
 
     fetchMock.mockClear();
     setLearn(false); // same client, switched off mid-session
@@ -63,6 +73,18 @@ describe('FlClient consent gate', () => {
     await c.runRound();
     await c.submit(new Float32Array(3), 0, 5);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('createFlClient: learn on with nothing to train on fetches global weights and submits nothing', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); // the skip is logged, not thrown
+    try {
+      const c = createFlClient({ clientId: 'c', serverUrl: 'http://s' }); // real (empty) on-device buffer
+      setLearn(true);
+      await c.runRound();
+      expect(fetchMock.mock.calls.map((x) => x[0])).toEqual(['http://s/fl/global']);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('default pref is on (opt-out), and Privacy writes it via setPref', () => {

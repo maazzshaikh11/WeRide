@@ -8,6 +8,8 @@ import type { StackScreenProps } from '@react-navigation/stack';
 import type { RootStackParamList } from '../../navigation/types';
 import { RIDING_STYLES, RidingStyle } from '../../models/domain';
 import { createRide } from '../../services/rideService';
+import { sendRideRequests } from '../../services/rideRequestService';
+import AddRiderSheet from '../../sheets/AddRiderSheet';
 import { useCrewsStore } from '../../store/crewsStore';
 import { usePlanDraftStore } from '../../store/planDraftStore';
 import { riderInitials, riderName, useProfileStore } from '../../store/profileStore';
@@ -18,13 +20,19 @@ import { useScaleBy } from '../../theme/responsive';
 import { CAP } from '../../theme/textPolicy';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { Avatar, Button, Card, Chip, Icon, List, ListItem, PressableScale, Screen, Segmented } from '../../ui';
-import { geocodingAvailable } from '../../utils/geocode';
 import { MAX_TIME_MIN, MIN_TIME_MIN, TIME_STEP_MIN, clockParts, dayChips, startMsFor } from '../../utils/planWhen';
 import { distanceAlongPathKm, pairsToPoints } from '../../utils/routeGeo';
 import { shortPlace } from '../../utils/rides';
 import StepHeader from './parts/StepHeader';
 
 type Props = StackScreenProps<RootStackParamList, 'PlanWhen'>;
+
+/** The initials of a rider added by name. */
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length > 1) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return name.trim().slice(0, 2).toUpperCase();
+}
 
 export default function PlanWhenScreen({ navigation }: Props) {
   const { colors, type } = useTheme();
@@ -42,14 +50,16 @@ export default function PlanWhenScreen({ navigation }: Props) {
   const uid = useSessionStore((s) => s.uid);
   const crews = useCrewsStore((s) => s.crews);
   const byId = useProfileStore((s) => s.byId);
+  const me = useProfileStore((s) => s.me);
   const ensure = useProfileStore((s) => s.ensure);
   const push = useToastStore((s) => s.push);
   const draft = usePlanDraftStore();
-  const { setCrew, setDay, stepTime, toggleInvitee, setPace, removeStop } = draft;
+  const { setCrew, setDay, stepTime, toggleInvitee, toggleAddedMember, setPace, removeStop } = draft;
 
   const [now] = useState(() => new Date());
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [addRiderOpen, setAddRiderOpen] = useState(false);
 
   const crew = crews.find((c) => c.id === draft.crewId) ?? null;
   const others = useMemo(() => (crew ? crew.member_ids.filter((m) => m !== uid) : []), [crew, uid]);
@@ -87,8 +97,9 @@ export default function PlanWhenScreen({ navigation }: Props) {
       const stops = [...draft.stops].sort(
         (a, b) => (distanceAlongPathKm(path, a) ?? 0) - (distanceAlongPathKm(path, b) ?? 0),
       );
+      const rideName = `${shortPlace(draft.destination.label) ?? 'New'} Run`;
       const rideId = await createRide({
-        name: `${shortPlace(draft.destination.label) ?? 'New'} Run`,
+        name: rideName,
         crewId: crew?.id ?? null,
         start: draft.start,
         destination: draft.destination,
@@ -99,6 +110,11 @@ export default function PlanWhenScreen({ navigation }: Props) {
         meetup: draft.start,
         route: { distanceKm: draft.route.distance_km, etaMinutes: draft.route.eta_minutes, safetyScore: draft.route.safety_score, path, turnSteps: draft.route.turn_steps },
       });
+      // Riders added by name get a request; they have to accept it before they ride along.
+      if (draft.addedMembers.length) {
+        await sendRideRequests(rideId, draft.addedMembers, uid ?? '', me?.name ?? 'A rider', rideName)
+          .catch(() => push('Some riders were not invited — add them again', 'warn'));
+      }
       navigation.replace('PlanDone', { rideId });
     } catch {
       setError('Could not create the ride. Check your connection and try again.');
@@ -119,9 +135,9 @@ export default function PlanWhenScreen({ navigation }: Props) {
   }
 
   const chips = dayChips(now);
-  const canPOI = geocodingAvailable();
 
   return (
+    <>
     <Screen
       testID="screen-PlanWhen"
       cta={<Button label="Create ride" loading={creating} disabled={inPast} onPress={create} testID="create-ride" />}
@@ -208,51 +224,79 @@ export default function PlanWhenScreen({ navigation }: Props) {
         </Text>
       )}
 
+      {/* Riders added by name: they get a request and have to accept it. */}
+      {draft.addedMembers.length > 0 ? (
+        <View style={styles.wrap}>
+          {draft.addedMembers.map((m) => (
+            <Chip
+              key={m.uid}
+              label={m.name}
+              on
+              onPress={() => toggleAddedMember(m.uid, m.name)}
+              icon={<Avatar size={28} ring={false} initials={initialsOf(m.name)} color={colorForUid(m.uid)} />}
+              testID={`added-${m.uid}`}
+            />
+          ))}
+        </View>
+      ) : null}
+      <Button
+        label="Add a rider by name"
+        variant="soft"
+        style={{ marginTop: 12, alignSelf: 'flex-start' }}
+        leading={<Icon name="plus" size={18} color={colors.ink} />}
+        accessibilityLabel="Add a rider by name"
+        onPress={() => setAddRiderOpen(true)}
+        testID="add-rider"
+      />
+
       <Text style={styles.label}>PACE</Text>
       <Segmented<RidingStyle> options={RIDING_STYLES.map((p) => ({ value: p, label: p }))} value={draft.pace} onChange={setPace} testID="pace" />
 
-      {canPOI ? (
-        <>
-          <Text style={styles.label}>STOPS</Text>
-          <List>
-            {draft.stops.map((st, i) => {
-              const km = distanceAlongPathKm(path, st);
-              return (
-                <ListItem
-                  key={st.id}
-                  first={i === 0}
-                  icon="pin"
-                  title={shortPlace(st.label) ?? st.label}
-                  subtitle={km != null ? `after ${Math.round(km)} km` : st.label}
-                  right={(
-                    <PressableScale
-                      onPress={() => removeStop(st.id)}
-                      haptic="tap"
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove ${st.label}`}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      testID={`remove-stop-${i}`}
-                    >
-                      <Icon name="trash" size={20} color={colors.ink3} />
-                    </PressableScale>
-                  )}
-                />
-              );
-            })}
+      <Text style={styles.label}>STOPS</Text>
+      <List>
+        {draft.stops.map((st, i) => {
+          const km = distanceAlongPathKm(path, st);
+          return (
             <ListItem
-              icon="plus"
-              title="Add a stop"
-              subtitle="Fuel, chai or any place — search and pick it"
-              onPress={() => navigation.navigate('PlanStop')}
-              testID="add-stop"
+              key={st.id}
+              first={i === 0}
+              icon="pin"
+              title={shortPlace(st.label) ?? st.label}
+              subtitle={km != null ? `after ${Math.round(km)} km` : st.label}
+              right={(
+                <PressableScale
+                  onPress={() => removeStop(st.id)}
+                  haptic="tap"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${st.label}`}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  testID={`remove-stop-${i}`}
+                >
+                  <Icon name="trash" size={20} color={colors.ink3} />
+                </PressableScale>
+              )}
             />
-          </List>
-        </>
-      ) : null}
+          );
+        })}
+        <ListItem
+          icon="plus"
+          title="Add a stop"
+          subtitle="Fuel, chai or any place — search and pick it"
+          onPress={() => navigation.navigate('PlanStop')}
+          testID="add-stop"
+        />
+      </List>
 
       {error ? (
         <Text style={styles.err} accessibilityLiveRegion="polite" testID="create-error">{error}</Text>
       ) : null}
     </Screen>
+    <AddRiderSheet
+      visible={addRiderOpen}
+      onClose={() => setAddRiderOpen(false)}
+      existingUids={[...(uid ? [uid] : []), ...(crew ? others : []), ...draft.addedMembers.map((m) => m.uid)]}
+      onInvite={(rider) => toggleAddedMember(rider.uid, rider.name)}
+    />
+    </>
   );
 }

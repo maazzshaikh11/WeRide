@@ -1,8 +1,9 @@
 /**
- * Perms — step 4 of 5 (demo `perms`): three cards with the demo's wording. "Allow" shows the in-app explainer and
- * then the REAL operating-system request (services/permissionsService). A refusal shows the demo's yellow toast;
- * a permission the OS will no longer ask for sends the rider to system Settings. Statuses are read on mount (and
- * when the app returns to the front), so a returning rider sees the truth. Continue needs location + notifications.
+ * Perms — step 4 of 5 (demo `perms`): three cards with the demo's wording, and one rule: the app never pretends to
+ * be the operating system. "Allow" asks the REAL system (services/permissionsService) and the rider answers the
+ * phone's own dialog — no second, in-app "allow" screen in between. A refusal shows the yellow toast; a permission
+ * the OS will no longer ask for sends the rider to system Settings. Statuses are read on mount (and when the app
+ * returns to the front), so a returning rider sees the truth. Continue needs location + notifications.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Text, View } from 'react-native';
@@ -14,7 +15,6 @@ import {
   PermKind, PermStatus, getPermissionStatus, hasAlwaysLocation, openSystemSettings, requestPermission,
 } from '../../services/permissionsService';
 import { useToastStore } from '../../store/toastStore';
-import PermExplainer, { ExplainerChoice } from './parts/PermExplainer';
 
 export const PERM_CARDS: { kind: PermKind; icon: IconName; title: string; body: string; required: boolean }[] = [
   { kind: 'location', icon: 'pin', title: 'Location, always', body: 'So your crew sees you when the screen is off and your phone is on the tank bag. Only your crew, only during a ride.', required: true },
@@ -39,7 +39,6 @@ export default function PermsScreen({ navigation }: any) {
   }));
   const push = useToastStore((st) => st.push);
   const [status, setStatus] = useState<Statuses>({ location: null, notifications: null, microphone: null });
-  const [asking, setAsking] = useState<PermKind | null>(null);
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -59,26 +58,19 @@ export default function PermsScreen({ navigation }: any) {
     return () => sub?.remove?.();
   }, [refresh]);
 
-  const onCard = (kind: PermKind) => {
+  /** "Allow" asks the phone's own dialog — the app shows no permission screen of its own. */
+  const onCard = async (kind: PermKind) => {
     const st = status[kind];
     if (st === 'granted' || busy) return;
     if (st === 'blocked') {
       openSystemSettings();
       return;
     }
-    setAsking(kind);
-  };
-
-  const choose = async (kind: PermKind, choice: ExplainerChoice) => {
-    setAsking(null);
-    if (choice === 'no') {
-      push(PERM_TOASTS.denied[kind], 'warn');
-      return;
-    }
     setBusy(true);
     try {
-      const always = kind === 'location' && choice === 'always';
-      const result = await requestPermission(kind, { always });
+      // Location asks for "always" (the OS asks for the foreground grant and then
+      // opens the settings page for "Allow all the time"); the rest ask plainly.
+      const result = await requestPermission(kind, { always: kind === 'location' });
       if (!alive.current) return;
       setStatus((prev) => ({ ...prev, [kind]: result }));
       if (result !== 'granted') {
@@ -123,7 +115,7 @@ export default function PermsScreen({ navigation }: any) {
                   variant={granted ? 'soft' : 'dark'}
                   size="sm"
                   style={{ marginTop: 16, width: '100%' }}
-                  onPress={() => onCard(c.kind)}
+                  onPress={() => { void onCard(c.kind); }}
                   accessibilityLabel={granted ? `${c.title}: allowed` : st === 'blocked' ? `${c.title}: open system settings` : `Allow ${c.title}`}
                   testID={`perm-btn-${c.kind}`}
                 />
@@ -132,7 +124,6 @@ export default function PermsScreen({ navigation }: any) {
           })}
         </View>
       </Screen>
-      {asking ? <PermExplainer kind={asking} onChoose={(choice) => choose(asking, choice)} /> : null}
       <ToastContainer top={60} />
     </View>
   );

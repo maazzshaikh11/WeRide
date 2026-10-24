@@ -88,6 +88,8 @@ export interface VoxClientListener {
   onSessionState?(state: VoxSessionState): void;
   onPeersChanged?(peers: VoxPeerState[]): void;
   onPeerSpeaking?(riderId: string, speaking: boolean): void;
+  /** Local mic activity, detected from the outbound track's audio level. */
+  onLocalSpeaking?(speaking: boolean): void;
 }
 
 export interface VoxClientParams {
@@ -114,9 +116,26 @@ interface PeerEntry {
   connected: boolean;
   hasAudio: boolean;
   speaking: boolean;
+  /** True when this side made the offer (the joiner does; the members answer). */
+  offered: boolean;
+  /** When this side last saw the connection state change. */
+  stateSince: number;
+  /** When media (audio) last arrived from this peer. */
+  lastMediaAt: number;
+  /** When the last recovery attempt was made (a restart storm is worse than one drop). */
+  lastRecoveryAt: number;
 }
 
 export const DEFAULT_STUN_URLS = ['stun:stun.l.google.com:19302'];
+
+/** How often the peer watchdog looks at the connections. */
+export const PEER_WATCH_INTERVAL_MS = 5000;
+/** A disconnected peer is rescued after this long. */
+export const DISCONNECTED_RECOVERY_MS = 15000;
+/** A connected peer that delivers no audio for this long is rescued. */
+export const SILENT_PEER_MS = 20000;
+/** At most one recovery attempt per peer in this window. */
+export const RECOVERY_COOLDOWN_MS = 10000;
 
 /** Build the RTCIceServer list. Exported for tests and for callers that need
  *  to inspect the effective config. TURN credentials are passed through
@@ -148,6 +167,9 @@ export class VoxClient {
   private _muted = true; // push-to-talk: the mic stays closed until the talk button is held
   private _sessionState: VoxSessionState = 'idle';
   private _started = false;
+  private _statsTimer?: ReturnType<typeof setInterval>;
+  /** The peer watchdog (a dead or silent peer connection). */
+  private _watchTimer?: ReturnType<typeof setInterval>;
 
   /** Dev diagnostics: report this client's WebRTC lifecycle to the server log. */
   private _dbg(msg: string): void {
@@ -184,6 +206,7 @@ export class VoxClient {
     this._localStream?.getTracks().forEach((t) => {
       (t as { enabled: boolean }).enabled = !muted;
     });
+    if (muted && this._voiceActive) this.setVoiceActive(false);
   }
 
   /** Live peer state for UI. Returns a fresh array each call. */
@@ -227,7 +250,12 @@ export class VoxClient {
     this.socket.on('reconnect', this._onReconnect);
 
     // Push-to-talk mode: the mic is closed until setMuted(false).
-    if (!this._audioSource) this.setMuted(true);
+    if (!this._audioSource) {
+      // Call-like channel: open mic from the moment we join; speaking is
+      // detected from the track's audio level and broadcast automatically.
+      this.setMuted(false);
+      this._startTalkDetection();
+    }
 
     if (!(await this._joinRoom())) {
       await this.stop();
@@ -259,8 +287,38 @@ export class VoxClient {
   setVoiceActive(active: boolean): void {
     if (this._voiceActive === active) return;
     this._voiceActive = active;
+    this._listener?.onLocalSpeaking?.(active);
     this.socket.emit('voice_active', active);
     this._emitPeers();
+  }
+
+  /** Room-level speaking detection: WebRTC reports the outbound track's audio
+   *  level (0..1 RMS) in getStats — no mic frames needed. Speech sits well
+   *  above room noise, and a lower drop-out threshold keeps the flag from
+   *  flickering between words. */
+  private _startTalkDetection(): void {
+    if (this._statsTimer) return;
+    this._statsTimer = setInterval(() => { void this._pollSpeaking(); }, 300);
+    if (!this._watchTimer) {
+      this._watchTimer = setInterval(() => { this._watchPeers(); }, PEER_WATCH_INTERVAL_MS);
+    }
+  }
+
+  private async _pollSpeaking(): Promise<void> {
+    if (!this._started) return;
+    if (this._muted) { this.setVoiceActive(false); return; }
+    let level = 0;
+    for (const entry of this._peers.values()) {
+      try {
+        (await (entry.pc as any).getStats())?.forEach?.((s: Record<string, unknown>) => {
+          const inbound = s.type === 'inbound-rtp' || s.type === 'remote-inbound-rtp' || s.type === 'track' || s.isRemote === true;
+          const a = s.audioLevel;
+          if (!inbound && typeof a === 'number' && Number.isFinite(a) && a > level) level = a;
+        });
+      } catch { /* peer closed mid-poll */ }
+    }
+    const active = this._voiceActive ? level > 0.03 : level > 0.05;
+    this.setVoiceActive(active);
   }
 
   /**
@@ -288,6 +346,14 @@ export class VoxClient {
   }
 
   async stop(): Promise<void> {
+    if (this._watchTimer) {
+      clearInterval(this._watchTimer);
+      this._watchTimer = undefined;
+    }
+    if (this._statsTimer) {
+      clearInterval(this._statsTimer);
+      this._statsTimer = undefined;
+    }
     this.socket.off('peers', this._onPeers);
     this.socket.off('peer-joined', this._onPeerJoined);
     this.socket.off('peer-left', this._onPeerLeft);
@@ -333,7 +399,11 @@ export class VoxClient {
       iceServers: buildIceServers(this._ice),
       ...(this._ice.iceTransportPolicy ? { iceTransportPolicy: this._ice.iceTransportPolicy } : {}),
     });
-    const entry: PeerEntry = { riderId, socketId, pc, connected: false, hasAudio: false, speaking: false };
+    const now = Date.now();
+    const entry: PeerEntry = {
+      riderId, socketId, pc, connected: false, hasAudio: false, speaking: false,
+      offered: false, stateSince: now, lastMediaAt: 0, lastRecoveryAt: 0,
+    };
     // react-native-webrtc's typings differ from RN-package typings; casts keep this
     // module compiling against both (run-time API surface is the same).
     const anyPc = pc as any;
@@ -344,11 +414,16 @@ export class VoxClient {
     };
     anyPc.ontrack = (event: { streams: { length: number }[] }) => {
       entry.hasAudio = event.streams.length > 0;
+      entry.lastMediaAt = Date.now();
       this._emitPeers();
     };
     (pc as any).onconnectionstatechange = () => {
       entry.connected = pc.connectionState === 'connected';
+      entry.stateSince = Date.now();
       this._dbg(`peer ${socketId.slice(0, 6)} connectionState=${pc.connectionState}`);
+      // A failed connection is dead for good on this network path (the phone
+      // changed network, a NAT vanished). A fresh ICE round usually rescues it.
+      if (pc.connectionState === 'failed') this._recoverPeer(socketId);
       this._emitPeers();
     };
     this._localStream?.getTracks().forEach((t) => {
@@ -357,6 +432,53 @@ export class VoxClient {
     this._peers.set(socketId, entry);
     this._emitPeers();
     return pc;
+  }
+
+  /**
+   * Rescue a dead peer connection: a new ICE round (restartIce) and, when this
+   * side is the offerer, a fresh offer. Unilateral on purpose — the far side's
+   * peer connection is still alive, so a new offer/answer round is enough.
+   */
+  private _recoverPeer(socketId: string): void {
+    const entry = this._peers.get(socketId);
+    if (!entry) return;
+    const now = Date.now();
+    if (now - entry.lastRecoveryAt < RECOVERY_COOLDOWN_MS) return; // one attempt per window
+    entry.lastRecoveryAt = now;
+    const pc = entry.pc as any;
+    try {
+      pc.restartIce?.();
+    } catch {
+      /* not supported on this platform — the watchdog still rebuilds below */
+    }
+    this._dbg(`peer ${socketId.slice(0, 6)} recovery: ICE restart`);
+    if (entry.offered) {
+      void this._makeOffer(socketId).catch((err) => {
+        this._dbg(`peer ${socketId.slice(0, 6)} recovery offer failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    }
+  }
+
+  /**
+   * The watchdog: a peer that is "connected" but delivers no audio (or has been
+   * disconnected for a while) is rescued with a fresh ICE round. This is the
+   * case the ride test hit: the channel stayed "live" while nobody could be
+   * heard.
+   */
+  private _watchPeers(): void {
+    if (!this._started) return;
+    const now = Date.now();
+    for (const [socketId, entry] of this._peers) {
+      const state = entry.pc.connectionState;
+      const silentMs = now - Math.max(entry.lastMediaAt, entry.stateSince);
+      if (state === 'failed') {
+        this._recoverPeer(socketId);
+      } else if (state === 'disconnected' && now - entry.stateSince > DISCONNECTED_RECOVERY_MS) {
+        this._recoverPeer(socketId);
+      } else if (state === 'connected' && entry.lastMediaAt > 0 && silentMs > SILENT_PEER_MS) {
+        this._recoverPeer(socketId);
+      }
+    }
   }
 
   private _closePeer(socketId: string): void {
@@ -394,6 +516,7 @@ export class VoxClient {
   private async _makeOffer(socketId: string): Promise<void> {
     const entry = this._peers.get(socketId);
     if (!entry) return;
+    entry.offered = true;
     const pc = entry.pc as any;
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);

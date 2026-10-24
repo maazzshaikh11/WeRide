@@ -17,8 +17,13 @@
 
 import assert from 'assert';
 import { FlClient, GlobalWeightsResponse } from '../src/fl/flClient';
+import { FlDataStore } from '../src/fl/flDataStore';
 
 describe('F4.3 - Model/version handling', () => {
+  // Samples sized for the 3-weight (2 features + bias) global models below: this suite is about version
+  // tracking, and trainLocal now really trains.
+  const store = { getBatch: () => FlDataStore.generateSynthetic(4, 42, 2) };
+
   // Create a mock fetch for testing
   let mockGlobalResponse: GlobalWeightsResponse | null = null;
   let mockSubmitPayload: any = null;
@@ -66,6 +71,7 @@ describe('F4.3 - Model/version handling', () => {
       isEnabled: () => true,
       clientId: 'test-client-1',
       serverUrl: 'http://localhost:3000',
+      store,
     });
 
     // Initially version is 0
@@ -73,7 +79,7 @@ describe('F4.3 - Model/version handling', () => {
     assert.strictEqual(client.trainedAgainstVersion, undefined);
 
     // Mock global response
-    const weights = Buffer.from(new Float32Array([0.5, 0.1]).buffer).toString('base64');
+    const weights = Buffer.from(new Float32Array([0.5, 0.1, 0.2]).buffer).toString('base64');
     mockGlobalResponse = {
       global_weights_version: 1,
       weights,
@@ -93,9 +99,10 @@ describe('F4.3 - Model/version handling', () => {
       isEnabled: () => true,
       clientId: 'test-client-2',
       serverUrl: 'http://localhost:3000',
+      store,
     });
 
-    const weights = Buffer.from(new Float32Array([0.5, 0.1]).buffer).toString('base64');
+    const weights = Buffer.from(new Float32Array([0.5, 0.1, 0.2]).buffer).toString('base64');
     mockGlobalResponse = {
       global_weights_version: 5,
       weights,
@@ -107,8 +114,9 @@ describe('F4.3 - Model/version handling', () => {
     assert.strictEqual(client.trainedAgainstVersion, undefined);
 
     // Train against version 5
-    const delta = await client.trainLocal(1);
-    assert(delta instanceof Float32Array);
+    const trained = await client.trainLocal(1);
+    assert(trained, 'training on real samples returns a delta');
+    assert(trained.delta instanceof Float32Array);
 
     // CRITICAL: Version is now explicitly captured at training time
     assert.strictEqual(client.trainedAgainstVersion, 5, 'trainedAgainstVersion should be captured at trainLocal() call');
@@ -119,10 +127,11 @@ describe('F4.3 - Model/version handling', () => {
       isEnabled: () => true,
       clientId: 'test-client-3',
       serverUrl: 'http://localhost:3000',
+      store,
     });
 
     // Round 1: Fetch version 1
-    let weights = Buffer.from(new Float32Array([0.1]).buffer).toString('base64');
+    let weights = Buffer.from(new Float32Array([0.1, 0.2, 0.3]).buffer).toString('base64');
     mockGlobalResponse = {
       global_weights_version: 1,
       weights,
@@ -135,7 +144,7 @@ describe('F4.3 - Model/version handling', () => {
     assert.strictEqual(client.trainedAgainstVersion, 1, 'Should train against version 1');
 
     // Round 2: NEW VERSION PUBLISHED - server has version 2
-    weights = Buffer.from(new Float32Array([0.2]).buffer).toString('base64');
+    weights = Buffer.from(new Float32Array([0.2, 0.3, 0.4]).buffer).toString('base64');
     mockGlobalResponse = {
       global_weights_version: 2,
       weights,
@@ -157,6 +166,7 @@ describe('F4.3 - Model/version handling', () => {
       isEnabled: () => true,
       clientId: 'test-client-4',
       serverUrl: 'http://localhost:3000',
+      store,
     });
 
     // Simulate 3 rounds with different versions
@@ -164,7 +174,7 @@ describe('F4.3 - Model/version handling', () => {
     const trackedVersions: (number | undefined)[] = [];
 
     for (const version of versions) {
-      const weights = Buffer.from(new Float32Array([0.1 * version]).buffer).toString('base64');
+      const weights = Buffer.from(new Float32Array([0.1 * version, 0.2, 0.3]).buffer).toString('base64');
 
       // Client fetches global weights
       mockGlobalResponse = {
@@ -174,8 +184,8 @@ describe('F4.3 - Model/version handling', () => {
       await client.fetchGlobal();
 
       // Client trains locally
-      const delta = await client.trainLocal(1);
-      assert(delta instanceof Float32Array);
+      const trained = await client.trainLocal(1);
+      assert(trained, 'training on real samples returns a delta');
 
       // Track the version it trained against
       trackedVersions.push(client.trainedAgainstVersion);
@@ -190,6 +200,7 @@ describe('F4.3 - Model/version handling', () => {
       isEnabled: () => true,
       clientId: 'test-client-5',
       serverUrl: 'http://localhost:3000',
+      store,
     });
 
     const weights = Buffer.from(new Float32Array([0.1, 0.2, 0.3]).buffer).toString('base64');
@@ -211,9 +222,10 @@ describe('F4.3 - Model/version handling', () => {
       isEnabled: () => true,
       clientId: 'test-client-6',
       serverUrl: 'http://localhost:3000',
+      store,
     });
 
-    const weights = Buffer.from(new Float32Array([0.1]).buffer).toString('base64');
+    const weights = Buffer.from(new Float32Array([0.1, 0.2, 0.3]).buffer).toString('base64');
 
     // Test negative version
     try {
@@ -246,9 +258,10 @@ describe('F4.3 - Model/version handling', () => {
       isEnabled: () => true,
       clientId: 'test-client-7',
       serverUrl: 'http://localhost:3000',
+      store,
     });
 
-    const weights = Buffer.from(new Float32Array([0.1]).buffer).toString('base64');
+    const weights = Buffer.from(new Float32Array([0.1, 0.2, 0.3]).buffer).toString('base64');
 
     // A response without a version field is accepted and reads as version 0.
     mockGlobalResponse = {
@@ -257,7 +270,7 @@ describe('F4.3 - Model/version handling', () => {
     };
     await client.fetchGlobal();
     assert.strictEqual(client.globalWeightsVersion, 0);
-    assert.strictEqual(client.globalWeights!.length, 1);
+    assert.strictEqual(client.globalWeights!.length, 3);
   });
 
   it('submission payload does NOT contain version (contract compliance)', async () => {
@@ -265,9 +278,10 @@ describe('F4.3 - Model/version handling', () => {
       isEnabled: () => true,
       clientId: 'test-client-8',
       serverUrl: 'http://localhost:3000',
+      store,
     });
 
-    const weights = Buffer.from(new Float32Array([0.5]).buffer).toString('base64');
+    const weights = Buffer.from(new Float32Array([0.5, 0.1, 0.2]).buffer).toString('base64');
     mockGlobalResponse = {
       global_weights_version: 3,
       weights,
@@ -275,10 +289,11 @@ describe('F4.3 - Model/version handling', () => {
 
     // Fetch and train
     await client.fetchGlobal();
-    const delta = await client.trainLocal(1);
+    const trained = await client.trainLocal(1);
+    assert(trained);
 
     // Submit
-    await client.submit(delta, 0.5, 10);
+    await client.submit(trained.delta, 0.5, 10);
 
     // Verify submission payload has exactly 5 fields and NO version
     assert.strictEqual(mockSubmitCallCount, 1);
@@ -300,10 +315,11 @@ describe('F4.3 - Model/version handling', () => {
       isEnabled: () => true,
       clientId: 'test-client-9',
       serverUrl: 'http://localhost:3000',
+      store,
     });
 
     // Round 1
-    let weights = Buffer.from(new Float32Array([0.1]).buffer).toString('base64');
+    let weights = Buffer.from(new Float32Array([0.1, 0.2, 0.3]).buffer).toString('base64');
     mockGlobalResponse = {
       global_weights_version: 1,
       weights,
@@ -313,12 +329,13 @@ describe('F4.3 - Model/version handling', () => {
     assert.strictEqual(client.globalWeightsVersion, 1);
 
     const delta1 = await client.trainLocal(1);
+    assert(delta1);
     assert.strictEqual(client.trainedAgainstVersion, 1);
 
-    await client.submit(delta1, 0.4, 5);
+    await client.submit(delta1.delta, 0.4, 5);
 
     // Round 2: New version available
-    weights = Buffer.from(new Float32Array([0.2]).buffer).toString('base64');
+    weights = Buffer.from(new Float32Array([0.2, 0.3, 0.4]).buffer).toString('base64');
     mockGlobalResponse = {
       global_weights_version: 2,
       weights,
@@ -330,9 +347,10 @@ describe('F4.3 - Model/version handling', () => {
     assert.strictEqual(client.trainedAgainstVersion, 1);
 
     const delta2 = await client.trainLocal(1);
+    assert(delta2);
     assert.strictEqual(client.trainedAgainstVersion, 2, 'After re-training, trainedAgainstVersion is 2');
 
-    await client.submit(delta2, 0.3, 6);
+    await client.submit(delta2.delta, 0.3, 6);
   });
 
   it('trainedAgainstVersion is undefined until first training', async () => {
@@ -340,10 +358,11 @@ describe('F4.3 - Model/version handling', () => {
       isEnabled: () => true,
       clientId: 'test-client-10',
       serverUrl: 'http://localhost:3000',
+      store,
     });
 
     // Even after fetching, trainedAgainstVersion is undefined
-    const weights = Buffer.from(new Float32Array([0.1]).buffer).toString('base64');
+    const weights = Buffer.from(new Float32Array([0.1, 0.2, 0.3]).buffer).toString('base64');
     mockGlobalResponse = {
       global_weights_version: 5,
       weights,

@@ -26,6 +26,7 @@
 // MapScreen reads safe-area insets for the header and camera padding.
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+  SafeAreaInsetsContext: require('react').createContext(null),
 }));
 
 // Stateful appStore mock: callable zustand hook shape + getState/setState.

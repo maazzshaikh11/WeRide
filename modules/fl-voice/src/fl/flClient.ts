@@ -8,13 +8,22 @@
  * FedProx: loss = local_loss(w) + (mu/2) * ||w - w_global||^2
  *
  * Ported from fl_client.dart.
- *
- * TODO: wire to TFLite for actual model training. For now: stub the training step.
  */
 
 import { DpMasking } from './dpMasking';
+import { DeltaGenerator } from './delta';
+import { FedProxTrainer } from './fedprox';
+import { FlDataStore, FlSample } from './flDataStore';
+import { LinearModel } from './linearModel';
 import { authedFetch, getIdToken, TokenSource } from '@app/services/idToken';
 import { MMKV } from 'react-native-mmkv';
+
+/** Result of one local training round: the DP-masked delta plus the honest numbers behind it. */
+export interface TrainLocalResult {
+  delta: Float32Array;
+  localLoss: number;
+  sampleCount: number;
+}
 
 export interface FlClientParams {
   clientId: string;
@@ -30,6 +39,11 @@ export interface FlClientParams {
   getToken?: TokenSource;
   /** F4.4: max retry attempts for an offline-queued submission before it is dropped. */
   maxRetries?: number;
+  /**
+   * Local training samples. Defaults to the on-device `fl_data` buffer; injected in tests so training runs on
+   * known samples. An empty source means there is nothing to train on, and the round is skipped.
+   */
+  store?: { getBatch: () => FlSample[] };
 }
 
 /**
@@ -71,15 +85,19 @@ export class FlClient {
   readonly maxRetries: number;
   private readonly _isEnabled: () => boolean;
   private readonly _getToken: TokenSource;
+  private readonly _store: { getBatch: () => FlSample[] };
 
   private _globalWeights?: Float32Array;
   private _globalWeightsVersion = 0;
   private _trainedAgainstVersion?: number; // F4.3
+  private _skipReason?: string; // why the last trainLocal returned null, for runRound's one honest warning
   private _round = 0;
 
   // F4.4: offline retry queue in MMKV (payload only — already contract-valid)
   private readonly _mmkv: MMKV;
   private static readonly _pendingQueueKey = 'fl_pending_submissions';
+  /** Upper bound on samples per round, so a long-lived buffer cannot make training unbounded. */
+  private static readonly _maxTrainSamples = 256;
 
   constructor(params: FlClientParams) {
     this.clientId = params.clientId;
@@ -89,6 +107,8 @@ export class FlClient {
     this.maxRetries = params.maxRetries ?? 3;
     this._isEnabled = params.isEnabled ?? (() => false);
     this._getToken = params.getToken ?? getIdToken;
+    const dataStore = params.store ? null : new FlDataStore();
+    this._store = params.store ?? { getBatch: () => dataStore!.getBatch(FlClient._maxTrainSamples) };
     this._mmkv = new MMKV({ id: `fl_client_${this.clientId}` });
   }
 
@@ -161,15 +181,45 @@ export class FlClient {
     throw new Error(`Invalid weights: expected base64 string or array, got ${typeof raw}`);
   }
 
-  /** Train locally for E epochs on MMKV 'fl_data'. Returns the masked weight delta. */
-  async trainLocal(epochs: number): Promise<Float32Array> {
-    if (!this.enabled) return new Float32Array(0);
+  /**
+   * Train locally for `epochs` on the on-device samples. Returns the DP-masked delta with its real loss and sample
+   * count, or null when consent is off or the local buffer is empty (nothing honest to train on).
+   */
+  async trainLocal(epochs: number): Promise<TrainLocalResult | null> {
+    if (!this.enabled) {
+      this._skipReason = 'learning consent off';
+      return null;
+    }
+    const samples = this._store.getBatch();
+    if (samples.length === 0) {
+      this._skipReason = 'no local samples to train on';
+      return null;
+    }
     if (!this._globalWeights) await this.fetchGlobal();
+    const globalWeights = this._globalWeights;
+    if (!globalWeights) {
+      this._skipReason = 'learning consent off';
+      return null; // consent revoked while fetching
+    }
+    // A fresh aggregator has no model yet: `length - 1` would be -1 and throw inside LinearModel.
+    if (globalWeights.length < 2) {
+      this._skipReason = 'aggregator model unset';
+      return null;
+    }
     // F4.3: capture the version THIS training is based on
     this._trainedAgainstVersion = this._globalWeightsVersion;
-    // TODO: TFLite training loop with FedProx proximal term
-    const delta = new Float32Array(this._globalWeights?.length ?? 10);
-    return this.masking.apply(delta);
+    // The server's weight vector decides the model shape: [w1..wN, bias]. A feature-count mismatch against the
+    // stored samples is the trainer's to throw — fail loud rather than train on garbage.
+    const model = new LinearModel({ featureCount: globalWeights.length - 1 });
+    model.setWeights(globalWeights);
+    const trained = new FedProxTrainer({ epochs, mu: this.mu }).train(model, globalWeights, samples);
+    const delta = DeltaGenerator.compute(trained.weights, globalWeights);
+    // DP masking happens exactly once, here: submit() only encodes what it is handed.
+    return {
+      delta: this.masking.apply(delta),
+      localLoss: trained.localLoss,
+      sampleCount: trained.sampleCount,
+    };
   }
 
   /** Validate that the payload contains ONLY the 5 contract fields (no raw data drifts in). */
@@ -221,6 +271,7 @@ export class FlClient {
    * Drops submissions past maxRetries; increments attempts on failures.
    */
   async retryQueuedSubmissions(): Promise<number> {
+    if (!this.enabled) return 0; // consent withdrawn: queued deltas must not leave the device
     const queue = this._loadPendingQueue();
     let successCount = 0;
     let i = 0;
@@ -298,11 +349,15 @@ export class FlClient {
     }
   }
 
-  /** Full round: fetch global → train → submit. */
+  /** Full round: fetch global → train → submit. Skipped (no submit, no round advance) when there is nothing to train on. */
   async runRound(epochs = 3): Promise<void> {
     if (!this.enabled) return;
     await this.fetchGlobal();
-    const masked = await this.trainLocal(epochs);
-    await this.submit(masked, 0.0, 0);
+    const trained = await this.trainLocal(epochs);
+    if (!trained) {
+      console.warn(`FL round skipped: ${this._skipReason}`);
+      return;
+    }
+    await this.submit(trained.delta, trained.localLoss, trained.sampleCount);
   }
 }

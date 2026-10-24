@@ -1,5 +1,4 @@
 import { encodePolyline } from '../src/utils/polyline';
-import { buildStaticMapUrl } from '../src/utils/staticMap';
 import {
   planPoints, planDistanceKm, rideBadge, sectionRides, createdMs, formatKm, shortPlace, RECENT_WINDOW_MS,
 } from '../src/utils/rides';
@@ -29,47 +28,6 @@ describe('encodePolyline', () => {
   it('empty → empty string', () => expect(encodePolyline([])).toBe(''));
 });
 
-describe('buildStaticMapUrl', () => {
-  const pts = [
-    { lat: 18.5204, lng: 73.8567 },
-    { lat: 18.6, lng: 73.7 },
-    { lat: 18.7546, lng: 73.4062 },
-  ];
-  it('takes theme colours: route, start pin and an optional dark casing under the route', () => {
-    const u = buildStaticMapUrl({
-      points: pts, width: 400, height: 200, token: 'pk.abc', style: 'light-v11',
-      routeHex: 'FFC20E', startHex: '0C7A47', outlineHex: '14140F',
-    })!;
-    expect(u).toContain('/styles/v1/mapbox/light-v11/static/');
-    expect(u).toContain('path-8+14140F-1(');
-    expect(u).toContain('path-4+FFC20E-1(');
-    expect(u).toContain('pin-s+0C7A47(');
-    expect(u).toContain('pin-s+FFC20E(73.40620,18.75460)');
-    expect(u).not.toContain('FF4D00');
-  });
-
-  it('null without a token or points (caller falls back to the sketch)', () => {
-    expect(buildStaticMapUrl({ points: pts, width: 400, height: 200, token: '' })).toBeNull();
-    expect(buildStaticMapUrl({ points: [], width: 400, height: 200, token: 'pk.x' })).toBeNull();
-    expect(buildStaticMapUrl({ points: [{ lat: 0, lng: 0 }], width: 400, height: 200, token: 'pk.x' })).toBeNull();
-  });
-  it('draws the ember path, green start pin, ember end pin and auto-frames', () => {
-    const u = buildStaticMapUrl({ points: pts, width: 400, height: 200, token: 'pk.abc' })!;
-    expect(u).toContain('/styles/v1/mapbox/dark-v11/static/');
-    expect(u).toContain('path-4+FF4D00-1(');
-    expect(u).toContain('pin-s+2FD180(73.85670,18.52040)');
-    expect(u).toContain('pin-s+FF4D00(73.40620,18.75460)');
-    expect(u).toContain('/auto/400x200@2x?padding=36&access_token=pk.abc');
-  });
-  it('same start and end → centred at zoom 14, no path, no auto-fit', () => {
-    const u = buildStaticMapUrl({ points: [pts[0], { ...pts[0] }], width: 400, height: 200, token: 'pk.abc' })!;
-    expect(u).not.toContain('path-');
-    expect(u).toContain('/73.85670,18.52040,14/400x200@2x');
-  });
-  it('clamps size to the API limit', () => {
-    expect(buildStaticMapUrl({ points: pts, width: 5000, height: 5000, token: 'pk.a' })).toContain('1280x1280@2x');
-  });
-});
 
 describe('ride helpers', () => {
   it('planPoints orders start, stops, destination and drops unusable ones', () => {

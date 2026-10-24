@@ -22,9 +22,7 @@ jest.mock('../src/utils/geocode', () => ({
   ...jest.requireActual('../src/utils/geocode'),
   geocodeSearchStrict: (...a: any[]) => mockGeocode(...a),
   reverseGeocode: (...a: any[]) => mockReverse(...a),
-  geocodingAvailable: () => mockHasToken,
 }));
-let mockHasToken = true;
 const mockPosition = jest.fn();
 jest.mock('../src/utils/myPosition', () => ({ ...jest.requireActual('../src/utils/myPosition'), getMyPosition: (...a: any[]) => mockPosition(...a) }));
 const mockRequestRoute = jest.fn();
@@ -43,6 +41,11 @@ jest.mock('../src/services/rideService', () => ({
   ...jest.requireActual('../src/services/rideService'),
   createRide: (...a: any[]) => mockCreateRide(...a),
   subscribeRide: jest.fn((_id: string, on: (r: Ride | null) => void, onErr?: () => void) => { if (mockRideErr) onErr?.(); else on(mockRideDoc); return jest.fn(); }),
+}));
+
+const mockSend = jest.fn();
+jest.mock('../src/services/rideRequestService', () => ({
+  sendRideRequests: (...a: any[]) => mockSend(...a),
 }));
 
 import PlanWhereScreen from '../src/screens/garage/PlanWhereScreen';
@@ -76,13 +79,13 @@ afterEach(() => {
 });
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
-  mockHasToken = true;
   mockGeocode.mockReset().mockResolvedValue([]);
   mockReverse.mockReset().mockResolvedValue('Bandra West');
   mockPosition.mockReset().mockResolvedValue({ lat: 19.06, lng: 72.83 });
   mockRequestRoute.mockReset().mockResolvedValue({ route_id: 'a', path_points: THREE[0].path_points, distance_km: 84, eta_minutes: 125, safety_score: 0.78, recalculated_at_hlc: 'x', alternatives: THREE });
   mockClientCtor.mockClear();
   mockCreateRide.mockReset().mockResolvedValue('new-ride');
+  mockSend.mockReset().mockResolvedValue(undefined);
   mockClusters = [];
   mockRideDoc = null;
   mockRideErr = false;
@@ -230,13 +233,13 @@ describe('PlanWhere', () => {
       await flush(450);
       expect(has(t, 'Lonavala')).toBe(true);
     });
-    it('without a map token it says search is unavailable instead of failing', async () => {
-      mockHasToken = false;
+    it('search runs without a Google key too (the OSM sources need no key)', async () => {
+      mockGeocode.mockResolvedValue([{ label: 'Lonavala', lat: 18.75, lng: 73.4 }]);
       const { t } = await mount(PlanWhereScreen);
       type(t, 'lonavala');
       await flush(500);
-      expect(has(t, 'Place search isn’t available in this build.')).toBe(true);
-      expect(mockGeocode).not.toHaveBeenCalled();
+      expect(mockGeocode).toHaveBeenCalled();
+      expect(has(t, 'Place search isn’t available in this build.')).toBe(false);
     });
     it('the start can be changed to a searched place (and does not leave the screen)', async () => {
       mockGeocode.mockResolvedValue([{ label: 'Dadar, Mumbai', lat: 19.02, lng: 72.84 }]);
@@ -544,11 +547,10 @@ describe('PlanWhen', () => {
       await act(async () => pressId(t, 'add-stop'));
       expect(navigation.navigate).toHaveBeenCalledWith('PlanStop');
     });
-    it('the stops section is hidden without a map token', async () => {
-      mockHasToken = false;
+    it('the stops section is always available (no map token needed)', async () => {
       ready();
       const { t } = await mount(PlanWhenScreen);
-      expect(has(t, 'Add a stop')).toBe(false);
+      expect(has(t, 'Add a stop')).toBe(true);
     });
   });
 
@@ -589,6 +591,17 @@ describe('PlanWhen', () => {
       act(() => usePlanDraftStore.setState({ invitees: ['u2', 'stranger'] }));
       await act(async () => pressId(t, 'create-ride'));
       expect(mockCreateRide.mock.calls[0][0].invitedIds).toEqual(['u2']);
+    });
+    it('a failed invite send warns the creator instead of disappearing', async () => {
+      ready();
+      mockSend.mockRejectedValueOnce(new Error('offline'));
+      act(() => usePlanDraftStore.getState().toggleAddedMember('u9', 'Zoya Khan'));
+      const { t, navigation } = await mount(PlanWhenScreen);
+      await act(async () => pressId(t, 'create-ride'));
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      expect(useToastStore.getState().toasts.some((x) => x.message.includes('not invited'))).toBe(true);
+      // The ride is still created: the toast is the recovery hint, not a rollback.
+      expect(navigation.replace).toHaveBeenCalledWith('PlanDone', { rideId: 'new-ride' });
     });
     it('a failed write shows an error, tells the rider and stays on the screen (can retry)', async () => {
       ready();

@@ -48,6 +48,9 @@
 -keep class com.sensors.** { *; }
 -keep class com.agontuk.RNFusedLocation.** { *; }
 -keep class com.rnmlkit.textrecognition.** { *; }
+
+# --- This app's own native modules (Sms = SOS texts, WeRideAudio = crew voice routing): ---
+-keep class com.weride.** { *; }
 -keep class com.reactnativecommunity.** { *; }
 -keep class com.swmansion.** { *; }
 -keep class com.th3rdwave.safeareacontext.** { *; }

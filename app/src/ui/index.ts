@@ -25,7 +25,7 @@ export { default as Sheet } from './Sheet';
 export type { SheetProps } from './Sheet';
 export { TopBar, Stepper, Screen, KV, Ring, Bars, Rail, TAB_BAR_HEIGHT } from './Layout';
 export type { RailTone } from './Layout';
-export { CodeBoxes, Keypad, LetterKeypad } from './Input';
+export { CodeBoxes, Keypad } from './Input';
 export { Ticket } from './Ticket';
 export { RiderTile } from './RiderTile';
 export { MapSketch, pointsFromFlat } from './MapSketch';

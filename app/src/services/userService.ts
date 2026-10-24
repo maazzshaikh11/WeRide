@@ -93,11 +93,88 @@ export async function getProfiles(uids: string[]): Promise<Record<string, UserPr
   return out;
 }
 
-export async function saveProfile(uid: string, p: { name: string; bike: string; style: RidingStyle }): Promise<void> {
+export async function saveProfile(uid: string, p: { name: string; bike: string; style: RidingStyle }, previousName?: string): Promise<void> {
+  const name = p.name.trim().slice(0, 24) || 'Rider';
+  // A name belongs to one rider: claim it before the profile is written.
+  await claimUsername(uid, name);
+  // A rename frees the old name, so it can be taken again.
+  if (previousName && previousName.trim() && previousName.trim() !== name) {
+    await releaseUsername(uid, previousName);
+  }
   await db().doc(P.user(uid)).set(
-    { name: p.name.trim().slice(0, 24) || 'Rider', bike: p.bike, style: p.style, created_ms: Date.now() },
+    { name, bike: p.bike, style: p.style, created_ms: Date.now() },
     { merge: true },
   );
+}
+
+/**
+ * The key a display name is claimed under: comparable, case-insensitive and
+ * safe as a Firestore document id (no slashes).
+ */
+export function usernameKey(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+}
+
+/** Thrown when the name is already taken by another rider. */
+export class UsernameTakenError extends Error {
+  constructor(readonly takenName: string) {
+    super('username already taken');
+    this.name = 'UsernameTakenError';
+  }
+}
+
+/**
+ * Claims a display name for this rider. One name per rider, enforced by the
+ * Firestore rules (the claim document can only be created once); the check
+ * here is only there to give a clear message.
+ */
+export async function claimUsername(uid: string, name: string): Promise<void> {
+  const key = usernameKey(name);
+  if (!key) throw new Error('invalid name');
+  const ref = db().collection(P.usernames).doc(key);
+  const existing = await ref.get();
+  if (existing.exists && existing.data()?.uid !== uid) {
+    // A rider who already carries this name keeps it: older accounts may share
+    // a name, and a name somebody already rides under is not taken from them.
+    const mine = await getProfile(uid);
+    if (mine && usernameKey(mine.name) === key) return;
+    throw new UsernameTakenError(name.trim());
+  }
+  try {
+    await ref.set({ uid, name: name.trim(), created_ms: Date.now() });
+  } catch {
+    // The rules refuse a second claim on the same name (another rider won the race).
+    throw new UsernameTakenError(name.trim());
+  }
+}
+
+/** Frees a name this rider no longer uses (a rename). */
+export async function releaseUsername(uid: string, name: string): Promise<void> {
+  const key = usernameKey(name);
+  if (!key) return;
+  try {
+    const ref = db().collection(P.usernames).doc(key);
+    const existing = await ref.get();
+    if (existing.exists && existing.data()?.uid === uid) await ref.delete();
+  } catch {
+    /* not ours, or offline — the name stays taken */
+  }
+}
+
+/** The rider who holds a display name (null when nobody has it). */
+export async function findByUsername(name: string): Promise<{ uid: string; name: string } | null> {
+  const key = usernameKey(name);
+  if (!key) return null;
+  const snap = await db().collection(P.usernames).doc(key).get();
+  if (!snap.exists) return null;
+  const data = snap.data() as { uid?: string; name?: string } | undefined;
+  if (!data?.uid) return null;
+  return { uid: data.uid, name: data.name ?? name.trim() };
 }
 
 export function subscribeProfile(uid: string, onData: (p: UserProfile | null) => void, onError?: (e: unknown) => void): () => void {

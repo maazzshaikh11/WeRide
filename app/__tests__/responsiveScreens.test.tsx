@@ -22,8 +22,7 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { act, create, ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 import { ThemeContext, buildTheme } from '../src/theme/ThemeProvider';
 import { THEMES } from '../src/theme/palettes';
-import { Button, Chip, LetterKeypad, Pill, Plate, Screen, Segmented, Sheet } from '../src/ui';
-import { LETTER_KEY_MIN_W, letterKeypadPlan } from '../src/ui/Input';
+import { Button, Chip, Pill, Plate, Screen, Segmented, Sheet } from '../src/ui';
 import { GarageTabBar } from '../src/navigation/GarageTabBar';
 import { ControlKey, SideButton, SpeedCluster } from '../src/screens/map/live/LiveChrome';
 import OverlayFrame from '../src/overlays/OverlayFrame';
@@ -146,36 +145,6 @@ describe('Garage tab bar', () => {
   });
 });
 
-describe('letter keypad', () => {
-  const rowsOf = (t: ReactTestRenderer) => t.root.findAll((n) => typeof n.type === 'string' && flat(n).flexDirection === 'row' && flat(n).justifyContent === 'center');
-  it('keeps every key at least 28 pt wide on all widths (QWERTY, or 8-key rows when QWERTY would not fit)', () => {
-    for (const w of [320, 340, 360, 375, 390, 412, 430, 560]) {
-      const plan = letterKeypadPlan(w - 2 * (w < 360 ? 16 : 20));
-      expect(plan.keyW).toBeGreaterThanOrEqual(LETTER_KEY_MIN_W);
-    }
-    expect(letterKeypadPlan(360 - 40).compact).toBe(false); // common 360 phones keep QWERTY (gap tightened to 4)
-    expect(letterKeypadPlan(360 - 40).gap).toBe(4);
-    expect(letterKeypadPlan(320 - 32).compact).toBe(true);
-  });
-  it('renders 8-key rows with every usable letter once on a 320 pt phone', () => {
-    setDevice(...DEVICES.xs);
-    const t = mount(<LetterKeypad onKey={() => {}} onBackspace={() => {}} />);
-    const keys = t.root.findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('letter-key-') && typeof n.props.onPress === 'function').map((n) => n.props.testID.slice(11));
-    const unique = Array.from(new Set(keys));
-    expect(unique.filter((k) => /^[A-Z]$/.test(k)).sort().join('')).toBe('ABCDEFGHJKMNPQRSTUVWXYZ');
-    expect(unique.filter((k) => /^[2-9]$/.test(k)).join('')).toBe('23456789');
-    expect(unique).toContain('delete');
-    rowsOf(t).forEach((r) => expect(r.children.length).toBeLessThanOrEqual(9)); // 8 keys + delete on the last row only
-  });
-  it('is QWERTY on a 390 pt phone and still calls back', () => {
-    setDevice(...DEVICES.phone);
-    const onKey = jest.fn();
-    const t = mount(<LetterKeypad onKey={onKey} onBackspace={() => {}} />);
-    const q = t.root.findAll((n) => n.props.testID === 'letter-key-Q' && typeof n.props.onPress === 'function')[0];
-    act(() => q.props.onPress({}));
-    expect(onKey).toHaveBeenCalledWith('Q');
-  });
-});
 
 describe('control sizing and text caps', () => {
   it('buttons, pills, segments and chips cap their text at the HUD multiplier; touch targets are at least 44', () => {

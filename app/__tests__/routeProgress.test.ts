@@ -235,3 +235,30 @@ describe('createOffRouteWatcher', () => {
     expect(w.update(null, offRoad, 9000)).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// The crash the ride test found: a maneuver at the END of the path has no
+// outgoing segment, and reading it ran off the end of the array (the app died
+// with "Cannot read property 'lat' of undefined" on the turn banner).
+// ---------------------------------------------------------------------------
+
+describe('a maneuver at the end of the path', () => {
+  const path = [[0, 0], [0.01, 0], [0.01, 0.01]];
+
+  it('never reads past the end of the path (the ride-test crash)', () => {
+    // The last joint of the path (0.01, 0.01): no outgoing segment.
+    expect(() => turnAngleAt(path.map(([lat, lng]) => ({ lat, lng })), { lat: 0.01, lng: 0.01 })).not.toThrow();
+    expect(turnAngleAt(path.map(([lat, lng]) => ({ lat, lng })), { lat: 0.01, lng: 0.01 })).toBeNull();
+  });
+
+  it('the turn guide does not crash when the last step sits at the path end', () => {
+    const steps = [
+      { lat: 0.01, lng: 0.01, instruction: 'Arrive', distance: 10, driveTime: 5, maneuverType: 'arrive' },
+    ];
+    expect(() => nextTurn(path, { lat: 0.005, lng: 0 }, steps, 0)).not.toThrow();
+    // The step is still ahead of the rider, so it is shown — but with no angle
+    // (there is no outgoing segment), so the icon falls back to the provider text.
+    const guide = nextTurn(path, { lat: 0.005, lng: 0 }, steps, 0)!;
+    expect(guide.angleDeg).toBeNull();
+  });
+});

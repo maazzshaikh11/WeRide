@@ -143,8 +143,10 @@ export function turnAngleAt(path: LatLng[] | null | undefined, p: { lat: number;
   if (!path || path.length < 3 || !p) return null;
   const i = nearestSegment(path, p);
   // The maneuver sits at the joint between the incoming and the outgoing segment.
+  // The joint needs BOTH neighbours: the last joint of the path has no outgoing
+  // segment, and reading it would run off the end of the array.
   const joint = i + 1;
-  if (joint < 1 || joint > path.length - 1) return null;
+  if (joint < 1 || joint > path.length - 2) return null;
   const incoming = bearingOf(path[joint - 1], path[joint]);
   const outgoing = bearingOf(path[joint], path[joint + 1]);
   let delta = outgoing - incoming;
@@ -190,7 +192,8 @@ export function nextTurn(
     const angleDeg = turnAngleAt(path, { lat: s.lat, lng: s.lng });
     if (heading != null && angleDeg != null) {
       const joint = nearestSegment(path, { lat: s.lat, lng: s.lng }) + 1;
-      if (joint >= 1 && joint <= path.length - 1) {
+      // The joint needs an incoming AND an outgoing segment (the path's last joint has none).
+      if (joint >= 1 && joint <= path.length - 2) {
         const incoming = bearingOf(path[joint - 1], path[joint]);
         const outgoing = bearingOf(path[joint], path[joint + 1]);
         const toIncoming = Math.abs(angleBetween(heading, incoming));

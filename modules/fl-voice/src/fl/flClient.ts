@@ -90,6 +90,7 @@ export class FlClient {
   private _globalWeights?: Float32Array;
   private _globalWeightsVersion = 0;
   private _trainedAgainstVersion?: number; // F4.3
+  private _skipReason?: string; // why the last trainLocal returned null, for runRound's one honest warning
   private _round = 0;
 
   // F4.4: offline retry queue in MMKV (payload only — already contract-valid)
@@ -185,12 +186,26 @@ export class FlClient {
    * count, or null when consent is off or the local buffer is empty (nothing honest to train on).
    */
   async trainLocal(epochs: number): Promise<TrainLocalResult | null> {
-    if (!this.enabled) return null;
+    if (!this.enabled) {
+      this._skipReason = 'learning consent off';
+      return null;
+    }
     const samples = this._store.getBatch();
-    if (samples.length === 0) return null;
+    if (samples.length === 0) {
+      this._skipReason = 'no local samples to train on';
+      return null;
+    }
     if (!this._globalWeights) await this.fetchGlobal();
     const globalWeights = this._globalWeights;
-    if (!globalWeights) return null; // consent revoked while fetching
+    if (!globalWeights) {
+      this._skipReason = 'learning consent off';
+      return null; // consent revoked while fetching
+    }
+    // A fresh aggregator has no model yet: `length - 1` would be -1 and throw inside LinearModel.
+    if (globalWeights.length < 2) {
+      this._skipReason = 'aggregator model unset';
+      return null;
+    }
     // F4.3: capture the version THIS training is based on
     this._trainedAgainstVersion = this._globalWeightsVersion;
     // The server's weight vector decides the model shape: [w1..wN, bias]. A feature-count mismatch against the
@@ -256,6 +271,7 @@ export class FlClient {
    * Drops submissions past maxRetries; increments attempts on failures.
    */
   async retryQueuedSubmissions(): Promise<number> {
+    if (!this.enabled) return 0; // consent withdrawn: queued deltas must not leave the device
     const queue = this._loadPendingQueue();
     let successCount = 0;
     let i = 0;
@@ -339,7 +355,7 @@ export class FlClient {
     await this.fetchGlobal();
     const trained = await this.trainLocal(epochs);
     if (!trained) {
-      console.warn('FL round skipped: no local samples to train on');
+      console.warn(`FL round skipped: ${this._skipReason}`);
       return;
     }
     await this.submit(trained.delta, trained.localLoss, trained.sampleCount);

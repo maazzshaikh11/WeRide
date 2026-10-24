@@ -2183,6 +2183,25 @@ describe('FlClient.trainLocal trains for real', () => {
     }
   });
 
+  it('skips honestly while the aggregator model is unset (no LinearModel(-1) throw)', async () => {
+    // Fresh server: /fl/global answers with empty weights, so length - 1 = -1 would throw inside LinearModel.
+    global.fetch = jest.fn(() =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ global_weights_version: 0, weights: '' }) })
+    ) as jest.Mock;
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const c = new FlClient({ clientId: 'c', serverUrl: 'http://s', isEnabled: () => true, store: store12 });
+      expect(await c.trainLocal(1)).toBeNull();
+      await c.runRound();
+      // GET only (trainLocal fetched once, runRound re-fetched), no submit, and the warning names the real reason
+      const urls = (global.fetch as jest.Mock).mock.calls.map((x) => x[0]);
+      expect(urls.every((u) => u === 'http://s/fl/global')).toBe(true);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('aggregator model unset'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('throws on featureCount mismatch', async () => {
     const bad = { getBatch: () => FlDataStore.generateSynthetic(4, 42, 7) };
     await expect(new FlClient({ clientId: 'c', serverUrl: 'http://s', isEnabled: () => true, store: bad }).trainLocal(1))

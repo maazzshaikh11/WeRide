@@ -11,7 +11,7 @@
 import assert from 'assert';
 
 describe('F4.4 - Offline/Failure Handling', () => {
-  it('offline submit queues the masked payload', () => {
+  it('offline submit queues the masked payload', async () => {
     const { FlClient } = require('../src/fl/flClient');
     
     // Mock global.fetch to fail
@@ -29,16 +29,10 @@ describe('F4.4 - Offline/Failure Handling', () => {
 
       const delta = Float32Array.from([0.1, 0.2, 0.3]);
       
-      // This will fail due to network error
-      client.submit(delta, 0.5, 10).catch(() => {
-        // Expected to fail
-      });
+      // This will fail due to network error and queue the payload before it rejects
+      await client.submit(delta, 0.5, 10).catch(() => {});
 
-      // Give the promise time to settle
-      setTimeout(() => {
-        // Verify queue has the submission
-        assert.strictEqual(client.pendingQueueSize, 1, 'Should have queued the failed submission');
-      }, 10);
+      assert.strictEqual(client.pendingQueueSize, 1, 'Should have queued the failed submission');
     } finally {
       global.fetch = originalFetch;
     }
@@ -122,6 +116,41 @@ describe('F4.4 - Offline/Failure Handling', () => {
 
       // Both should be queued  with round_id 0 and 1 (not skipping)
       assert(client.pendingQueueSize >= 1);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('retry queue honours consent: nothing leaves the device once learning is off', async () => {
+    const { FlClient } = require('../src/fl/flClient');
+
+    const originalFetch = global.fetch;
+    let consent = true;
+    let submitCalls = 0;
+
+    (global as any).fetch = async (url: string) => {
+      if (url.includes('/fl/submit')) {
+        submitCalls++;
+        if (submitCalls === 1) throw new Error('Offline');
+        return { ok: true, json: async () => ({ status: 'received' }) };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    try {
+      const client = new FlClient({
+        isEnabled: () => consent,
+        clientId: 'offline-consent-1',
+        serverUrl: 'http://localhost:3000',
+      });
+
+      await client.submit(Float32Array.from([0.2]), 0.1, 4).catch(() => {});
+      assert.strictEqual(client.pendingQueueSize, 1, 'failed submit is queued');
+
+      consent = false; // rider turns "Improve ETAs for everyone" off
+      assert.strictEqual(await client.retryQueuedSubmissions(), 0, 'no submissions sent without consent');
+      assert.strictEqual(submitCalls, 1, 'only the original attempt reached the network');
+      assert.strictEqual(client.pendingQueueSize, 1, 'queue is kept, not drained or dropped');
     } finally {
       global.fetch = originalFetch;
     }

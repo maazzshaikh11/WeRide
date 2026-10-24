@@ -1,10 +1,11 @@
 import { validateMapboxToken } from '../src/services/mapboxConfig';
 
 describe('validateMapboxToken', () => {
-  it('accepts a real-shaped public token and rejects empty/missing/malformed', () => {
-    expect(validateMapboxToken('pk.eyJ1IjoiZXhhbXBsZWluc2hpZGVyaW5nIjoiMjt0IjoidGVzdCJ9')).toBe(true);
+  it('accepts the two-dot public token shape and rejects empty/missing/malformed', () => {
+    expect(validateMapboxToken('pk.synthetic_mapbox_public_format_checks.ProductPLKSAZG2xqQvoYWLa')).toBe(true);
     expect(validateMapboxToken(undefined)).toBe(false);
     expect(validateMapboxToken('')).toBe(false);
     expect(validateMapboxToken('sk.private-shaped-token-xxxxxxxxxxxx')).toBe(false);
+    expect(validateMapboxToken('pk.abc')).toBe(false);
   });
 });

@@ -38,7 +38,7 @@
 
 **Files:**
 - Modify: `modules/fl-voice/src/fl/flClient.ts` (trainLocal L164–173, runRound L302–307, FlClientParams L19–33)
-- Modify: `modules/fl-voice/src/fl/flVoice.test.ts` (add a describe for the new API)
+- Modify: `modules/fl-voice/test/flVoice.test.ts` (add a describe for the new API)
 - Modify: `modules/fl-voice/test/flClientAuth.test.ts` (recalc what runRound does with no samples)
 - Modify: `app/__tests__/flGating.test.tsx` (L37–66 expectations) and `app/src/services/flService.ts` (pass-through `store` param)
 
@@ -51,7 +51,7 @@ Semantics pinned by the spec (audit + answers):
 - Model sized by the server payload: `featureCount = globalWeights.length - 1` (last weight is the bias); a mismatch with stored sample features propagates the trainer's throw (fail loud).
 - `runRound`: fetch global → train → **skip** (warn once, no submit, round not advanced) when `null`.
 
-- [ ] **Step 1: Write the failing tests** in `modules/fl-voice/src/fl/flVoice.test.ts` (new `describe('FlClient.trainLocal trains for real', …)`, reuse the existing fetch/MMKV mock style at the top of that file):
+- [ ] **Step 1: Write the failing tests** in `modules/fl-voice/test/flVoice.test.ts` (new `describe('FlClient.trainLocal trains for real', …)`, reuse the existing fetch/MMKV mock style at the top of that file; AGENTS.md testMatch puts all module tests under `test/`):
 
 ```ts
 const store12 = { getBatch: () => FlDataStore.generateSynthetic(12, 42, 2) };
@@ -79,7 +79,7 @@ it('throws on featureCount mismatch', async () => {
     .rejects.toThrow(/feature count|Weight count|mismatch/i);
 });
 ```
-Run: `cd modules/fl-voice && npx jest src/fl/flVoice.test.ts -t 'trains for real'`
+Run: `cd modules/fl-voice && npx jest test/flVoice.test.ts -t 'trains for real'`
 Expected: FAIL (trainLocal returns zeros / length, runRound still submits)
 
 - [ ] **Step 2: Implement** in `flClient.ts` per the Interfaces/Semantics blocks (imports: `FedProxTrainer`, `LinearModel`, `DeltaGenerator`, `FlSample` are all already exported from this package). Remove both `TODO` comments (file header L12 and L170).
@@ -119,15 +119,16 @@ Run: `cd modules/routing-eta/server && node --test test/route_providers.test.js`
 - Test: `app/__tests__/mapboxConfig.test.ts`
 
 **Interfaces:**
-- Produces: `export function validateMapboxToken(token: string | undefined | null): boolean` — exactly `/^pk\.[A-Za-z0-9_-]{20,}$/` (Mapbox public-token shape; empty/undefined/false are false).
+- Produces: `export function validateMapboxToken(token: string | undefined | null): boolean` — exactly `/^pk\.[A-Za-z0-9_.-]{20,}$/` (Mapbox public-token shape, which has a second dot before the signature; empty/undefined/false are false).
 
 - [ ] **Step 1: Write the failing test**:
 ```ts
-it('accepts a real-shaped public token and rejects empty/missing/malformed', () => {
-  expect(validateMapboxToken('pk.eyJ1IjoiZXhhbXBsZWluc2hpZGVyaW5nIjoiMjt0IjoidGVzdCJ9')).toBe(true);
+it('accepts the two-dot public token shape and rejects empty/missing/malformed', () => {
+  expect(validateMapboxToken('pk.synthetic_mapbox_public_format_checks.ProductPLKSAZG2xqQvoYWLa')).toBe(true);
   expect(validateMapboxToken(undefined)).toBe(false);
   expect(validateMapboxToken('')).toBe(false);
   expect(validateMapboxToken('sk.private-shaped-token-xxxxxxxxxxxx')).toBe(false);
+  expect(validateMapboxToken('pk.abc')).toBe(false);
 });
 ```
 Run: `cd app && npx jest mapboxConfig` — Expected: FAIL (module missing).
@@ -142,25 +143,27 @@ if (!tokenOk) console.warn('[map] MAPBOX_TOKEN missing or malformed — tiles/tu
 - [ ] **Step 4: Run** `cd app && npm run lint && npm run typecheck && npm test` — Expected: PASS.
 - [ ] **Step 5: Commit** `git add app/src/services/mapboxConfig.ts app/src/screens/map/MapScreen.tsx app/src/screens/garage/parts/TicketMap.tsx app/__tests__/mapboxConfig.test.ts && git commit -m "fix(map): never hand Mapbox an unvalidated token"`
 
-### Task 4: Background-geolocation license plumbing + single env-typing module (`app`, `modules/tracking`)
+### Task 4: Background-geolocation license via Android manifest + single env-typing module (`app`)
+
+**Discovery (pre-dispatch, verified at HEAD):** `react-native-background-geolocation` 4.16.0 has NO JS/TS license config field and no `register()` API — the license is a build-time AndroidManifest meta-data entry (`com.transistorsoft.locationmanager.license`); DEBUG builds work without it, RELEASE builds fail without it. So the fix is manifest + gradle plumbing, and `modules/tracking` is NOT touched here (a JS `licenseKey` option would be dead code — do not add one).
 
 **Files:**
-- Modify: `modules/tracking/src/sensorStream.ts` (SensorStreamOptions + `ready({...})` call L125–132)
-- Modify: `app/src/screens/map/MapScreen.tsx` (pass the option), `app/src/services/endpoints.ts` (no change — env moved to the consolidated typing)
+- Modify: `app/android/app/src/main/AndroidManifest.xml` (add the SDK's license meta-data under `<application>`)
+- Modify: `app/android/app/build.gradle` (inject the value via manifest placeholder, sourced from env/gradle property, never committed)
 - Delete: `app/.env.d.ts` (its content merges into `app/env.d.ts`; both currently re-declare `@env` — keep the one at `app/env.d.ts`)
-- Modify: `app/env.d.ts` (single source: add `BGEO_LICENSE_KEY`, drop TURN_* in Task 6's step — coordinate there; at this task only add BGEO + merge)
-- Modify: `app/.env.example` (document `BGEO_LICENSE_KEY=` with "Transistorsoft license for release background tracking")
+- Modify: `app/env.d.ts` (merge to this single source; keep only MAPBOX_TOKEN, SOCKET_URL, ROUTING_URL, GOOGLE_MAPS_API_KEY — do NOT add BGEO_LICENSE_KEY here, it is a gradle build-time value, not a JS `@env` value; drop TURN_* in Task 6's step — coordinate there)
+- Modify: `docs/SETUP_CREDENTIALS.md` (document `BGEO_LICENSE_KEY` for release builds)
 
 **Interfaces:**
-- Produces: `SensorStreamOptions` gains `licenseKey?: string`; `SensorStream.start(..., useBackground)` forwards it into `BackgroundGeolocation.ready({ ..., licenseKey })` **only if set** (never sends `undefined` fields). `MapScreen` passes `licenseKey: BGEO_LICENSE_KEY || undefined`.
+- Manifest: `<meta-data android:name="com.transistorsoft.locationmanager.license" android:value="${BGEO_LICENSE_KEY}" />` inside `<application>`.
+- `app/android/app/build.gradle` (defaultConfig): `manifestPlaceholders += [BGEO_LICENSE_KEY: (System.getenv("BGEO_LICENSE_KEY") ?: project.findProperty("BGEO_LICENSE_KEY") ?: "") as String]`.
+- Empty value keeps DEBUG behavior (SDK works debug unlicensed); RELEASE without a real key is the honest failure the SDK already raises, and docs now tell the owner where the key goes.
 
-- [ ] **Step 1: Inspect the installed API**: `grep -n -i "license" app/node_modules/react-native-background-geolocation/{index.d.ts,docs}` — record how this version accepts a license (config field vs `register()`).
-  - If a `license`/`licenseKey` config field exists → wire it (Step 2) and include it in `ready()` only when non-empty.
-  - If this version takes no license key → do not invent one: leave `ready()` unchanged, and instead log the SDK's own license/enable events visibly by extending the existing `onLocation` error callback to `console.warn('Background GPS unavailable (license or config):', err)`. Mark the audit finding resolved as "surfaced, not swallowed".
-- [ ] **Step 2: Write the failing test** in `modules/tracking/test/sensorStream.test.ts` (existing mock of BackgroundGeolocation): option passed → `ready` called with the license field; option absent → `ready` called without it. Run `cd modules/tracking && npx jest sensorStream` — FAIL, then implement, then PASS.
-- [ ] **Step 3: Env typing**: replace `app/.env.d.ts` + `app/env.d.ts` with one file `app/env.d.ts` declaring MAPBOX_TOKEN, SOCKET_URL, ROUTING_URL, GOOGLE_MAPS_API_KEY, BGEO_LICENSE_KEY. Run `cd app && npm run typecheck` to catch any import of the deleted file (none expected — grep first: nothing imports `.env.d.ts`).
-- [ ] **Step 4: Run both packages**: `cd modules/tracking && npm run lint && npm run typecheck && npm test`; `cd app && npm run lint && npm run typecheck && npm test`
-- [ ] **Step 5: Commit** `git add -A app/.env.d.ts app/.env.example app/env.d.ts modules/tracking/src/sensorStream.ts modules/tracking/test app/src && git commit -m "fix(tracking): plumb bg-geo license through SensorStream; single @env typing module"`
+- [ ] **Step 1: Manifest + gradle** per Interfaces. Match the surrounding manifest/gradle style exactly (indentation, where the existing deeplink meta-data sits).
+- [ ] **Step 2: Env typing merge**: delete `app/.env.d.ts`, move its still-relevant consts into `app/env.d.ts` (dedupe against `app/env.d.ts`'s existing entries). Run `cd app && npm run typecheck` (nothing imports `.env.d.ts` — grep first to confirm).
+- [ ] **Step 3: Docs** in `docs/SETUP_CREDENTIALS.md`: one section — what the key is, where it goes (env at gradle build time or gradle.properties, not committed), and the DEBUG-free/RELEASE-paid behavior.
+- [ ] **Step 4: Verify**: `cd app && npm run lint && npm run typecheck && npm test` (no TS behavior change expected — it must stay green); manifest validity is checked by the Task 9 device build (`./gradlew assembleDebug`), not here.
+- [ ] **Step 5: Commit** `git add app/.env.d.ts app/env.d.ts app/android docs/SETUP_CREDENTIALS.md && git commit -m "build(android): bg-geo license via manifest placeholder; single @env typing module"`
 
 ### Task 5: Minted TURN credentials, server side (`routing-eta/server`)
 

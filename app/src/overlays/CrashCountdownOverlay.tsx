@@ -5,7 +5,7 @@
  */
 /* eslint-disable no-console -- failures here are logged for diagnostics; the rider is told through the UI */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Plates } from '../theme/palettes';
 import { useTheme } from '../theme/ThemeProvider';
@@ -95,6 +95,7 @@ function Body() {
   const sosH = isShortHeight ? 56 : 64;
   return (
     <View style={st.root} testID="overlay-CrashCountdown" accessibilityViewIsModal>
+      <StatusBar barStyle="dark-content" />
       <HazardStripes style={[StyleSheet.absoluteFill, { opacity: 0.12 }]} />
       <OverlayFrame
         bg={YELLOW}

@@ -7,7 +7,7 @@
  */
 /* eslint-disable no-console -- failures here are logged for diagnostics; the rider is told through the UI */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, BackHandler, Linking, StyleSheet, Text, View } from 'react-native';
+import { Animated, BackHandler, Linking, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { queuePeek, SOS_QUEUE } from '@hazard/crdt/localQueue';
 import { useRouteStore } from '@routing/client/routeStore';
@@ -276,6 +276,7 @@ function Body({ state }: { state: SentState }) {
 
   return (
     <View style={st.root} testID="overlay-SosSent" accessibilityViewIsModal>
+      <StatusBar barStyle="light-content" />
       {drill ? (
         <View style={{ height: 34, marginTop: top + 6 }} testID="sos-drill-banner">
           <HazardStripes style={StyleSheet.absoluteFill} />

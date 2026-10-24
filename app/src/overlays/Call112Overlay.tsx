@@ -4,7 +4,7 @@
  * (`state.back`, e.g. the red SOS screen) or closes. A failure to open the dialler is said out loud, never silent.
  */
 import React, { useCallback, useEffect } from 'react';
-import { Linking, ScrollView, Text, View } from 'react-native';
+import { Linking, ScrollView, StatusBar, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouteStore } from '@routing/client/routeStore';
 import { Plates } from '../theme/palettes';
@@ -46,6 +46,7 @@ export default function Call112Overlay({ state }: { state: OverlayState }) {
 
   return (
     <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: Plates.black.bg }} testID="overlay-Call112" accessibilityViewIsModal>
+      <StatusBar barStyle="light-content" />
       <ScrollView
         contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: Math.max(insets.top, 24) + 16, paddingBottom: Math.max(insets.bottom, 24) + 16, gap: 16 }}
         showsVerticalScrollIndicator={false}

@@ -6,7 +6,7 @@
  */
 /* eslint-disable no-console -- failures here are logged for diagnostics; the rider is told through the UI */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouteStore } from '@routing/client/routeStore';
 import { Plates, THEMES, avatarColor } from '../theme/palettes';
@@ -155,6 +155,7 @@ function Body({ state }: { state: InState }) {
 
   return (
     <View style={st.root} testID="overlay-SosIncoming" accessibilityViewIsModal>
+      <StatusBar barStyle="light-content" />
       <OverlayFrame
         bg={RED}
         paddingTop={8}

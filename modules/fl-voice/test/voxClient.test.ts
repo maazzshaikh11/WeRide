@@ -191,6 +191,59 @@ describe('VoxClient lifecycle', () => {
   });
 });
 
+describe('VoxClient peer recovery (the ride test: the call kept dropping)', () => {
+  test('a failed peer connection gets a fresh ICE round and a new offer', async () => {
+    const { client, socket } = makeClient();
+    await client.start();
+    socket.trigger('peers', [{ riderId: 'rider-b', socketId: 'sock-b' }]);
+    await flush();
+    const pc = MockPC.instances[0];
+    const offersBefore = socket.emittedEvents('sdp').length;
+
+    // The connection dies for good (the phone changed network).
+    pc.connectionState = 'failed';
+    pc.onconnectionstatechange?.();
+    await flush();
+
+    expect(pc.iceRestarts).toBe(1);
+    expect(socket.emittedEvents('sdp').length).toBe(offersBefore + 1); // a fresh offer
+  });
+
+  test('a peer that is connected but delivers no audio is rescued by the watchdog', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const { client, socket } = makeClient();
+    await client.start();
+    socket.trigger('peers', [{ riderId: 'rider-b', socketId: 'sock-b' }]);
+    await flush();
+    const pc = MockPC.instances[0];
+    pc.connectionState = 'connected';
+    pc.onconnectionstatechange?.();
+    pc.ontrack?.({ streams: [{}] }); // media arrived once
+
+    // Then it goes silent for longer than the watchdog window.
+    await jest.advanceTimersByTimeAsync(25_000);
+
+    expect(pc.iceRestarts).toBeGreaterThanOrEqual(1);
+  });
+
+  test('the recovery is rate-limited — one attempt per window, not a storm', async () => {
+    const { client, socket } = makeClient();
+    await client.start();
+    socket.trigger('peers', [{ riderId: 'rider-b', socketId: 'sock-b' }]);
+    await flush();
+    const pc = MockPC.instances[0];
+    pc.connectionState = 'failed';
+    pc.onconnectionstatechange?.();
+    await flush();
+    expect(pc.iceRestarts).toBe(1);
+
+    // Another failure right away does not stack recoveries.
+    pc.onconnectionstatechange?.();
+    await flush();
+    expect(pc.iceRestarts).toBe(1);
+  });
+});
+
 describe('VoxClient mesh signaling', () => {
   test("joiner offers to existing peers from 'peers'", async () => {
     const { client, socket } = makeClient();

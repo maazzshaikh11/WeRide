@@ -14,6 +14,8 @@ export interface PermsSheetProps {
   onClose: () => void;
   /** Called after a permission was requested, so the caller can refresh what it shows. */
   onChanged?: () => void;
+  /** Why this sheet opened (e.g. "we can't track you with the screen off"). */
+  reason?: string;
 }
 
 const ROWS: Record<PermKind, { title: string; off: string }> = {
@@ -27,9 +29,9 @@ export function permissionLabel(kind: PermKind, status: PermStatus | undefined):
   return ROWS[kind].off;
 }
 
-export default function PermsSheet({ visible, onClose, onChanged }: PermsSheetProps) {
+export default function PermsSheet({ visible, onClose, onChanged, reason }: PermsSheetProps) {
   const { type } = useTheme();
-  const { statuses, refresh } = usePermissionStatuses(visible);
+  const { statuses, refresh, backgroundGranted } = usePermissionStatuses(visible);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -66,6 +68,11 @@ export default function PermsSheet({ visible, onClose, onChanged }: PermsSheetPr
   return (
     <Sheet visible={visible} onClose={onClose} testID="sheet-Perms" accessibilityLabel="Permissions">
       <Text style={type.h2} accessibilityRole="header">Permissions</Text>
+      {reason ? (
+        <Text style={[type.body, { marginTop: 8 }]} accessibilityLiveRegion="polite" testID="perm-reason">
+          {reason}
+        </Text>
+      ) : null}
       <List style={{ marginTop: 16 }}>
         {PERM_KINDS.map((kind, i) => {
           const status = statuses[kind];
@@ -87,6 +94,19 @@ export default function PermsSheet({ visible, onClose, onChanged }: PermsSheetPr
           );
         })}
       </List>
+      {/* Background location: its own row, because without it the ride cannot
+          be tracked with the screen off — and Android gives no dialog for it. */}
+      {backgroundGranted !== null ? (
+        <ListItem
+          icon={backgroundGranted ? 'check' : 'warn'}
+          accentIcon={backgroundGranted}
+          title="Background location"
+          subtitle={backgroundGranted ? 'Allowed' : 'Off ∙ we cannot track you with the screen off'}
+          onPress={backgroundGranted ? undefined : openSettings}
+          accessibilityLabel={`Background location. ${backgroundGranted ? 'Allowed' : 'Off. Double tap to open settings'}`}
+          testID="perm-background-location"
+        />
+      ) : null}
       <Button label="Open system settings" variant="soft" onPress={openSettings} style={{ marginTop: 16 }} testID="perm-open-settings" />
     </Sheet>
   );

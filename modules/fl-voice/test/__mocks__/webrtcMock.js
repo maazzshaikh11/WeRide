@@ -84,6 +84,11 @@ class MockRTCPeerConnection {
   // createOffer/createAnswer — no toJSON(), unlike the browser. Mocks must
   // match that (a client relying on offer.toJSON() must fail here, not only
   // on device).
+  // A fresh ICE round (the recovery path): count it so tests can see it happen.
+  restartIce() {
+    this.iceRestarts = (this.iceRestarts || 0) + 1;
+  }
+
   async createOffer() {
     return { type: 'offer', sdp: 'mock-offer-sdp' };
   }

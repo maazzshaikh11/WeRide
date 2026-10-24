@@ -31,6 +31,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MAPBOX_TOKEN } from '@env';
 import { Plate } from '../../ui';
 import RiderMarkerOverlay, { RiderInfoCard } from './overlays/RiderMarkerOverlay';
+import { extractHlcPhysical } from './overlays/riderMarkerState';
 import { HazardOverlayMapLayer, HazardOverlayInfoCard } from './overlays/HazardOverlay';
 import { SosOverlayMapLayer, SosOverlayInfoCards, ActiveSos } from './overlays/SosOverlay';
 import RouteOverlay from './overlays/RouteOverlay';
@@ -66,7 +67,9 @@ import { useStopsStore } from '../../store/stopsStore';
 import { Button, Icon, PressableScale, Sheet } from '../../ui';
 import { fitPadding, planFit } from '../../utils/mapFit';
 import { isStraightLineEstimate, routeProgress } from '../../utils/routeProgress';
-import { nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
+import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
+import { hasAlwaysLocation } from '../../services/permissionsService';
+import PermsSheet from '../../sheets/PermsSheet';
 import { fitPointsFor, fitSignature } from './rideGeometry';
 import { useRouteFit } from './useRouteFit';
 import LiveAvatar from './live/LiveAvatar';
@@ -79,7 +82,7 @@ import { HazardConfirmButtons, TalkPlate } from './live/LiveOverlays';
 import { useLiveFlow, FlowStop } from './live/useLiveFlow';
 import { endRideForEveryone, endRideForSelf, markStopVisited, startRecorderOnce } from '../../services/rideFlow';
 import { rideRecorder } from '../../services/rideRecorder';
-import { setPresence } from '../../services/rideService';
+import { lastPresenceState, setPresence } from '../../services/rideService';
 import { noteAnyFix, triggerSosFlow } from '../../services/sosFlowService';
 import { requestSmsPermission } from '../../services/sosSms';
 import { toggleMuted, startVoice, useVoiceChannel } from '../../hooks/useVoiceChannel';
@@ -192,6 +195,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const [sosEvents, setSosEvents] = useState<ActiveSos[]>([]);
   const [selectedHazard, setSelectedHazard] = useState<any>(null);
   const [networkBanner, setNetworkBanner] = useState<'lost' | 'recovered' | null>(null);
+  // Shown when the ride cannot be tracked with the screen off (background location off).
+  const [permsOpen, setPermsOpen] = useState(false);
   // Ride name for the header (demo shows "Lonavala Loop", not the group ID).
   const [rideName, setRideName] = useState<string | null>(null);
 
@@ -267,7 +272,17 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     service.start(true).then((started) => {
       if (started) return;
       warn('[MapScreen] Background tracking unavailable; falling back to foreground.');
-      push('Background location unavailable — using foreground tracking', 'warn');
+      // The usual reason is that Android's "Allow all the time" is off, and
+      // Android gives no dialog for it — so say so and open the settings.
+      hasAlwaysLocation()
+        .then((always) => {
+          if (!always) {
+            setPermsOpen(true);
+            return;
+          }
+          push('Background location unavailable — using foreground tracking', 'warn');
+        })
+        .catch(() => push('Background location unavailable — using foreground tracking', 'warn'));
       return service.start(false).then((fgStarted) => {
         if (!fgStarted) {
           logError('[MapScreen] TrackingService.start failed (foreground too).');
@@ -384,12 +399,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // stops when the rider leaves the ride or the ride ends.
 
   // Network banner: only after the socket was actually up and then dropped
-  // (the first connect after mount is not a recovery).
+  // (the first connect after mount is not a recovery) AND the rider's own
+  // position has stopped as well — a dropped socket with the position still
+  // flowing is a handover, not an outage.
   useEffect(() => {
-    const { tracker, banner } = nextNetworkBanner(networkRef.current, connected);
+    const fixAt = lastValidLocation ? extractHlcPhysical(lastValidLocation.timestamp_hlc) : null;
+    const positionFresh = fixAt != null && Date.now() - fixAt < LOCATION_STALE_MS;
+    const { tracker, banner } = nextNetworkBanner(networkRef.current, connected, positionFresh);
     networkRef.current = tracker;
     if (banner) setNetworkBanner(banner);
-  }, [connected]);
+  }, [connected, lastValidLocation]);
 
   const plan = useMemo(
     () => ({ start: planStart, stops: planStops, destination: planDestination }),
@@ -923,6 +942,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         }}
       />
       {/* End ride — the lead ends it for the crew, a rider for themselves. */}
+      <PermsSheet
+        visible={permsOpen}
+        onClose={() => setPermsOpen(false)}
+        reason="We cannot track this ride with the screen off until location is set to 'Allow all the time'. Open settings and pick Location → Allow all the time."
+      />
+
       <Sheet visible={endRideOpen} onClose={() => setEndRideOpen(false)} testID="sheet-EndRide" accessibilityLabel="End ride">
         <Text style={roadType.h2} accessibilityRole="header">{isRideLead ? 'End the ride for everyone?' : 'Leave the ride?'}</Text>
         <Text style={[roadType.sm, { marginTop: 8 }]}>

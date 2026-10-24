@@ -22,6 +22,10 @@ import { GAP_THRESHOLD_M } from '../live/liveGeometry';
 import { useInfoCardStyles, INFO_CARD_RADIUS } from './infoCardStyles';
 import { FadeIn, Pill, PressableCard } from '../../../ui';
 import type { PillTone } from '../../../ui';
+import { useThrottledValue } from '../../../hooks/useThrottledValue';
+
+/** How often the marker layer is fed (ms). The camera moves natively; the markers do not need more. */
+const MARKER_FEED_INTERVAL_MS = 250;
 
 const CIRCLE_RADIUS = 18; // demo .av is 36px
 const RING_WIDTH = 2.5; // demo .av ring: 2.5px in the page background
@@ -127,6 +131,9 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
     };
   }, [riders, colors, profiles, myUid, memberIds, own, sosRiderIds, speakingPeerIds]);
 
+  // The map is fed at a fixed rate: one rebuild per rider update makes it stutter.
+  const drawn = useThrottledValue(geojson, MARKER_FEED_INTERVAL_MS);
+
   const shapeSourceRef = useRef<MapboxGL.ShapeSource>(null);
 
   const onPress = useCallback(
@@ -162,7 +169,7 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
     <>
       <MapboxGL.ShapeSource
         id="rider-markers"
-        shape={geojson}
+        shape={drawn}
         ref={shapeSourceRef}
         onPress={onPress}
       >

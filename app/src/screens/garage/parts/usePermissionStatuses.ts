@@ -4,14 +4,19 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { PermKind, PermStatus, getPermissionStatus } from '../../../services/permissionsService';
+import { PermKind, PermStatus, getPermissionStatus, hasAlwaysLocation } from '../../../services/permissionsService';
 
 export const PERM_KINDS: readonly PermKind[] = ['location', 'notifications', 'microphone'];
 export type PermStatuses = Partial<Record<PermKind, PermStatus>>;
 
-export default function usePermissionStatuses(active = true): { statuses: PermStatuses; loaded: boolean; refresh: () => Promise<void> } {
+export default function usePermissionStatuses(
+  active = true,
+): { statuses: PermStatuses; loaded: boolean; backgroundGranted: boolean | null; refresh: () => Promise<void> } {
   const [statuses, setStatuses] = useState<PermStatuses>({});
   const [loaded, setLoaded] = useState(false);
+  // "Allow all the time" — without it the rider cannot be tracked with the
+  // screen off, so it is worth showing as its own row.
+  const [backgroundGranted, setBackgroundGranted] = useState<boolean | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -32,6 +37,11 @@ export default function usePermissionStatuses(active = true): { statuses: PermSt
     );
     if (!alive.current) return;
     setStatuses(Object.fromEntries(entries) as PermStatuses);
+    try {
+      setBackgroundGranted(await hasAlwaysLocation());
+    } catch {
+      setBackgroundGranted(null);
+    }
     setLoaded(true);
   }, []);
 
@@ -44,5 +54,5 @@ export default function usePermissionStatuses(active = true): { statuses: PermSt
     return () => sub.remove();
   }, [active, refresh]);
 
-  return { statuses, loaded, refresh };
+  return { statuses, loaded, backgroundGranted, refresh };
 }

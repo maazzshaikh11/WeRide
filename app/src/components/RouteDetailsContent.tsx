@@ -15,11 +15,13 @@ import { useRidersStore } from '@app/store/ridersStore';
 import { useAppStore } from '@app/store/appStore';
 import { useRidePlanStore } from '@app/store/ridePlanStore';
 import { useStopsStore } from '@app/store/stopsStore';
+import { useToastStore } from '@app/store/toastStore';
 import { useStyles, useTheme } from '../theme/ThemeProvider';
 import { Button, Icon, Skeleton, Toggle } from '../ui';
 import AvatarStack from './AvatarStack';
 import { EMPTY_STATE_COPY, routePanelMode } from './routePanelState';
 import { turnIcon } from '../screens/map/live/TurnGuide';
+import { alternativesOf, buildOptions } from '../utils/routeOptions';
 import { isStraightLineEstimate, routeProgress } from '../utils/routeProgress';
 
 export interface RouteDetailsContentProps {
@@ -48,6 +50,30 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
   const planStart = useRidePlanStore((st) => st.start);
   const planDestination = useRidePlanStore((st) => st.destination);
   const stops = useStopsStore((st) => st.stops);
+  const setRoute = useRouteStore((st) => st.setRoute);
+  const push = useToastStore((st) => st.push);
+
+  // The other routes the server offered for this ride (and which one is on screen).
+  const alts = route ? alternativesOf(route) : [];
+  const options = buildOptions(alts);
+  const currentIndex = route ? Math.max(0, alts.findIndex((a) => a.route_id === route.route_id)) : 0;
+
+  /** Switch the ride onto another route the server offered (its path AND its turns). */
+  const takeRoute = (index: number) => {
+    const alt = alts[index];
+    if (!route || !alt) return;
+    setRoute({
+      ...route,
+      route_id: alt.route_id,
+      path_points: alt.path_points,
+      distance_km: alt.distance_km,
+      eta_minutes: alt.eta_minutes,
+      safety_score: alt.safety_score,
+      ...(alt.turn_steps ? { turn_steps: alt.turn_steps } : {}),
+      recalculated_at_hlc: `${Date.now()}:0`,
+    });
+    push('Route updated', 'info');
+  };
 
   const riderNames = Array.from(riders.keys());
   // Riders actually reporting (not stale/grey) plus this device. Seeded
@@ -165,6 +191,44 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
           accessibilityLabel={avoidHazards ? 'Avoiding hazards: on. Tap to disable' : 'Avoiding hazards: off. Tap to enable'}
         />
       </View>
+
+      {/* The other roads the server offered — while riding, one tap switches to them. */}
+      {rideStartedAt && options.length > 1 ? (
+        <View style={{ marginTop: 24 }} testID="route-alternatives">
+          <Text style={type.label}>OTHER ROUTES</Text>
+          <View style={{ marginTop: 6 }}>
+            {options.map((o) => {
+              const current = o.index === currentIndex;
+              return (
+                <View
+                  key={o.index}
+                  style={{
+                    flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8,
+                    opacity: current ? 0.55 : 1,
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={type.bodyStrong}>{current ? 'Current route' : o.title}</Text>
+                    <Text style={[type.listSub, { marginTop: 2 }]}>
+                      {`${Math.round(o.durationMin)} min ∙ ${o.distanceKm.toFixed(1)} km ∙ ${o.note}`}
+                    </Text>
+                  </View>
+                  {!current ? (
+                    <Button
+                      label="Take it"
+                      variant="soft"
+                      size="sm"
+                      onPress={() => takeRoute(o.index)}
+                      accessibilityLabel={`Take the ${o.title} route, ${Math.round(o.durationMin)} minutes`}
+                      testID={`route-alt-${o.index}`}
+                    />
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
 
       {route?.turn_steps && route.turn_steps.length > 0 ? (
         <View style={{ marginTop: 24 }} testID="route-turns">

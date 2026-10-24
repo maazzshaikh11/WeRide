@@ -1,6 +1,7 @@
 import { DpMasking } from '../src/fl/dpMasking';
 import { Vad } from '../src/vox/vad';
 import { FlDataStore, FlSample } from '../src/fl/flDataStore';
+import { FlClient } from '../src/fl/flClient';
 
 describe('DpMasking', () => {
   test('clips to max L2 norm', () => {
@@ -1803,16 +1804,17 @@ describe('FlClient (F2.3 Global Weights Fetch)', () => {
       isEnabled: () => true,
       clientId: 'test',
       serverUrl: 'http://localhost:3000',
+      store: { getBatch: () => FlDataStore.generateSynthetic(6, 42, 2) },
     });
 
     // trainLocal should trigger fetchGlobal
-    const delta = await client.trainLocal(1);
+    const trained = await client.trainLocal(1);
 
     // Verify fetch was called
     expect(global.fetch).toHaveBeenCalledWith('http://localhost:3000/fl/global', expect.anything());
 
     // Verify delta has correct size (matches global weights)
-    expect(delta.length).toBe(3);
+    expect(trained!.delta.length).toBe(3);
   });
 
   test('integration: F2.3 global weights version tracking for F4.3 compatibility', async () => {
@@ -2133,5 +2135,57 @@ describe('F4.5 - Non-IID Client Simulation (FedProx Convergence)', () => {
     }
     demoWeightChange = Math.sqrt(demoWeightChange);
     expect(demoWeightChange).toBeGreaterThan(0.001);
+  });
+});
+
+describe('FlClient.trainLocal trains for real', () => {
+  const store12 = { getBatch: () => FlDataStore.generateSynthetic(12, 42, 2) };
+  const store0 = { getBatch: () => [] };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // Global weights [0.1, 0.2, 0.3] = 2 features + bias, so the model shape comes from the server payload.
+    global.fetch = jest.fn(() =>
+      Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            global_weights_version: 1,
+            weights: DpMasking.encode(Float32Array.from([0.1, 0.2, 0.3])),
+          }),
+      })
+    ) as jest.Mock;
+  });
+
+  it('trains on real samples and reports real numbers', async () => {
+    const c = new FlClient({ clientId: 'c', serverUrl: 'http://s', isEnabled: () => true, store: store12 });
+    const r = await c.trainLocal(2);
+    expect(r).not.toBeNull();
+    expect(r!.sampleCount).toBe(12);
+    expect(Number.isFinite(r!.localLoss)).toBe(true);
+    expect(r!.delta.length).toBe(3); // 2 features + bias (global [0.1,0.2,0.3])
+    expect(r!.delta.some((v) => Math.abs(v) > 1e-3)).toBe(true); // real gradient, not zeros
+    const l2 = Math.sqrt(r!.delta.reduce((s, v) => s + v * v, 0)); // inline: no L2 helper exists in the package
+    expect(l2).toBeLessThanOrEqual(1.5); // clipped to maxNorm 1.0 ± noise
+  });
+
+  it('skips the round when the store is empty', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const c = new FlClient({ clientId: 'c', serverUrl: 'http://s', isEnabled: () => true, store: store0 });
+      expect(await c.trainLocal(2)).toBeNull();
+      await c.runRound();
+      // only GET /fl/global happened — no submit, no fabricated loss
+      expect((global.fetch as jest.Mock).mock.calls.map((x) => x[0])).toEqual(['http://s/fl/global']);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('throws on featureCount mismatch', async () => {
+    const bad = { getBatch: () => FlDataStore.generateSynthetic(4, 42, 7) };
+    await expect(new FlClient({ clientId: 'c', serverUrl: 'http://s', isEnabled: () => true, store: bad }).trainLocal(1))
+      .rejects.toThrow(/feature count|Weight count|mismatch/i);
   });
 });

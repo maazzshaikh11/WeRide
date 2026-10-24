@@ -102,3 +102,17 @@ Release builds are no longer signed with the debug key and fail without credenti
 properties / environment variables `WERIDE_RELEASE_STORE_FILE`, `WERIDE_RELEASE_STORE_PASSWORD`,
 `WERIDE_RELEASE_KEY_ALIAS`, `WERIDE_RELEASE_KEY_PASSWORD`. The Mapbox download token is the Gradle property
 `MAPBOX_DOWNLOADS_TOKEN` (`~/.gradle/gradle.properties` or CI secret). See `docs/SECURITY.md`.
+
+## Background geolocation license (Transistorsoft, release only)
+
+`react-native-background-geolocation` is commercially licensed by Transistorsoft. **Debug builds run
+unlicensed; release builds do not** — without a key the SDK refuses to start in a release APK/AAB.
+
+Buy a key (one per app id) and put it where Gradle can read it at build time, never in git:
+
+- environment variable `BGEO_LICENSE_KEY=...` for one build / CI, or
+- the user-level `~/.gradle/gradle.properties` `BGEO_LICENSE_KEY=...` (outside the repo, so it cannot be committed).
+
+`app/android/app/build.gradle` turns it into the manifest placeholder consumed by
+`AndroidManifest.xml` (`com.transistorsoft.locationmanager.license`), so no per-build edit of the manifest is
+needed. Missing/empty key → empty placeholder → debug works, release fails with the SDK's own license error.

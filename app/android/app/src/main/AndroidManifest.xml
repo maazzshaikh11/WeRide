@@ -40,6 +40,12 @@
       android:dataExtractionRules="@xml/data_extraction_rules"
       android:networkSecurityConfig="@xml/network_security_config"
       android:theme="@style/AppTheme">
+      <!-- Transistorsoft background-geolocation license. DEBUG builds work unlicensed; RELEASE builds need a purchased
+           key. The value is injected by app/build.gradle from the BGEO_LICENSE_KEY env/Gradle property — never committed. -->
+      <meta-data
+        android:name="com.transistorsoft.locationmanager.license"
+        android:value="${BGEO_LICENSE_KEY}" />
+
       <!-- Ride tracking foreground service: keeps the ride alive (and the crew able to see the rider)
            while the app is in the background. -->
       <service

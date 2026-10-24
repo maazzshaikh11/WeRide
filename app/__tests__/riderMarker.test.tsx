@@ -197,6 +197,10 @@ describe('RiderMarkerOverlay', () => {
     const pal = buildTheme('ember', THEMES.ember.light).colors;
     expect(riderMarkerLook({ state: 'GREEN', avatar: '#7CC4FF' }, pal)).toEqual({ fill: '#7CC4FF', ring: pal.bg, text: '#10110E' });
     expect(riderMarkerLook({ state: 'GREEN', avatar: '#7CC4FF', far: true }, pal).ring).toBe(pal.pri);
+    // speaking on the crew channel: the green talk ring, same as the own avatar's
+    expect(riderMarkerLook({ state: 'GREEN', avatar: '#7CC4FF', speaking: true }, pal).ring).toBe(pal.ok);
+    // far AND speaking: talking wins (it is the live, present signal)
+    expect(riderMarkerLook({ state: 'GREEN', avatar: '#7CC4FF', far: true, speaking: true }, pal).ring).toBe(pal.ok);
     expect(riderMarkerLook({ state: 'GREY', avatar: '#7CC4FF' }, pal)).toEqual({ fill: pal.bg, ring: pal.ink3, text: pal.ink3 });
     expect(riderMarkerLook({ state: 'GREEN', avatar: '#7CC4FF', sos: true }, pal).fill).toBe(pal.bad);
   });

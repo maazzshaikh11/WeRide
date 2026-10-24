@@ -57,10 +57,13 @@ import { logError, warn } from '../../utils/log';
 import { resetRideSession } from '../../store/rideSession';
 import { useRidePlanStore } from '../../store/ridePlanStore';
 import { useRidesStore } from '../../store/ridesStore';
+import { useCrewsStore } from '../../store/crewsStore';
+import { leadUid } from '../road/parts/members';
+import { leaveRoadToRecap } from '../../navigation/rideLifecycle';
 import { riderName, useProfileStore } from '../../store/profileStore';
 import { usePrefsStore } from '../../store/prefsStore';
 import { useStopsStore } from '../../store/stopsStore';
-import { Icon, PressableScale } from '../../ui';
+import { Button, Icon, PressableScale, Sheet } from '../../ui';
 import { fitPadding, planFit } from '../../utils/mapFit';
 import { isStraightLineEstimate, routeProgress } from '../../utils/routeProgress';
 import { nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
@@ -74,11 +77,12 @@ import { hazardName } from './live/liveRide';
 import { formatGap, freshRiders, groupSpreadM, liveStatus, nearestRider, staleRider } from './live/liveGeometry';
 import { HazardConfirmButtons, TalkPlate } from './live/LiveOverlays';
 import { useLiveFlow, FlowStop } from './live/useLiveFlow';
-import { markStopVisited, startRecorderOnce } from '../../services/rideFlow';
+import { endRideForEveryone, endRideForSelf, markStopVisited, startRecorderOnce } from '../../services/rideFlow';
 import { rideRecorder } from '../../services/rideRecorder';
 import { setPresence } from '../../services/rideService';
 import { noteAnyFix, triggerSosFlow } from '../../services/sosFlowService';
-import { setTalking, startVoice, stopVoice, useVoiceChannel } from '../../hooks/useVoiceChannel';
+import { requestSmsPermission } from '../../services/sosSms';
+import { toggleMuted, startVoice, useVoiceChannel } from '../../hooks/useVoiceChannel';
 
 // Phase 6 — tracking service wiring (Person A, unchanged)
 import { Ekf } from '@tracking/ekf';
@@ -142,7 +146,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const profiles = useProfileStore((s) => s.byId);
   const push = useToastStore((s) => s.push);
   const insets = useSafeAreaInsets();
-  const { road, scheme } = useTheme();
+  const { road, scheme, roadType } = useTheme();
   const layout = useLiveLayout(glove);
   const hudX = layout.sideMargin + layout.gutter;
   // Height of the header + plate block as laid out (it grows if the plate wraps); the side column, banner and toasts hang off it.
@@ -206,6 +210,11 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     if (serviceRef.current) {
       return;
     }
+
+    // The ride is starting: make sure the SOS text can actually be sent (SMS +
+    // the telephony grant the platform's SMS routine needs) before an emergency,
+    // so the red screen never has to open a permission dialog.
+    void requestSmsPermission();
 
     // Resume the EKF from persisted state when it is valid and fresh; a missing,
     // corrupt, out-of-range or stale state safely cold-starts instead of
@@ -354,32 +363,21 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     return () => clearInterval(id);
   }, [groupId, userId, navigation]);
 
-  // Crew voice channel (joins only when the microphone is already allowed) + push-to-talk.
+  // Crew voice channel (open mic from join; speaking detected from the track's audio level).
   const voice = useVoiceChannel(groupId, userId);
-  const talkHeld = useRef(false);
-  const onTalkIn = useCallback(() => {
+  const onTalkTap = useCallback(() => {
     if (!groupId || !userId) return;
     if (voice.status !== 'live') {
       push("Voice channel isn't live yet", 'warn');
-      // the first hold asks for the microphone / connects, so the next hold can work
+      // the first tap asks for the microphone / connects, so the next tap can work
       startVoice(groupId, userId, { prompt: true }).catch(() => undefined);
       return;
     }
-    if (setTalking(true)) talkHeld.current = true;
-    else push("Voice channel isn't live yet", 'warn');
+    toggleMuted();
   }, [groupId, userId, voice.status, push]);
-  const onTalkOut = useCallback(() => {
-    if (!talkHeld.current) return;
-    talkHeld.current = false;
-    setTalking(false);
-  }, []);
-  useEffect(
-    () => () => {
-      if (talkHeld.current) setTalking(false);
-      stopVoice().catch(() => undefined);
-    },
-    [],
-  );
+  // The crew voice belongs to the RIDE (RideLifecycleBridge), not to this
+  // screen: leaving the map must NOT cut the microphone or the speaker. It
+  // stops when the rider leaves the ride or the ride ends.
 
   // Network banner: only after the socket was actually up and then dropped
   // (the first connect after mount is not a recovery).
@@ -498,6 +496,34 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   useEffect(() => () => {
     if (groupTimer.current) clearTimeout(groupTimer.current);
   }, []);
+
+  // ---- End ride: the lead closes it for the crew, a rider leaves for themselves ----
+  const [endRideOpen, setEndRideOpen] = useState(false);
+  const [endingRide, setEndingRide] = useState(false);
+  const crews = useCrewsStore((s) => s.crews);
+  const crew = useMemo(() => crews.find((c) => c.id === ride?.crew_id) ?? null, [crews, ride?.crew_id]);
+  const isRideLead = userId != null && ride != null && leadUid(ride, crew) === userId;
+
+  const endRide = useCallback(async () => {
+    if (endingRide || !userId || !groupId) return;
+    setEndingRide(true);
+    setEndRideOpen(false);
+    try {
+      const riders = ride?.member_ids.length ?? 1;
+      if (isRideLead) {
+        await endRideForEveryone(userId, groupId, riders);
+        push('Ride ended — your log is saved', 'info');
+      } else {
+        await endRideForSelf(userId, groupId, riders);
+        push('You left the ride — the crew keeps riding', 'info');
+      }
+      leaveRoadToRecap(groupId);
+    } catch (e) {
+      warn('[MapScreen] end ride failed:', e);
+      push('Could not end the ride. Try again', 'error');
+      setEndingRide(false);
+    }
+  }, [endingRide, userId, groupId, ride?.member_ids.length, isRideLead, push]);
 
   // ---- live values: all from real data; null/empty when there is nothing to show ----
   const others = useMemo(() => freshRiders(riders, userId), [riders, userId]);
@@ -740,7 +766,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         <View style={[styles.bannerWrap, { top: topInset }]}>
           <NetworkBanner
             state={networkBanner}
-            riderName={userId ? `Rider ${userId.slice(-4)}` : 'A rider'}
             onDismiss={() => setNetworkBanner(null)}
           />
         </View>
@@ -845,13 +870,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             <ControlKey icon="haz" label="Hazard" glove={glove} onPress={() => setHazardOpen(true)} accessibilityLabel="Report a hazard" testID="key-hazard" />
             <ControlKey
               icon="mic"
-              label="Talk"
+              label={voice.muted ? 'Muted' : 'Talk'}
               glove={glove}
               active={voice.talking}
-              onPressIn={onTalkIn}
-              onPressOut={onTalkOut}
+              onPress={onTalkTap}
               accessibilityLabel="Talk to the crew"
-              accessibilityHint="Press and hold to talk, release to stop"
+              accessibilityHint={voice.muted ? 'Tap to unmute the crew mic' : 'Tap to mute the crew mic'}
               testID="key-talk"
             />
           </View>
@@ -868,6 +892,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             }
           }}
           onOpenInGoogleMaps={openGoogleMaps}
+          onEndRide={() => setEndRideOpen(true)}
         />
       </RouteBottomSheet>
 
@@ -893,6 +918,25 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           rideRecorder.addEvent('hazard', `Reported ${hazardName(type).toLowerCase()}`);
         }}
       />
+      {/* End ride — the lead ends it for the crew, a rider for themselves. */}
+      <Sheet visible={endRideOpen} onClose={() => setEndRideOpen(false)} testID="sheet-EndRide" accessibilityLabel="End ride">
+        <Text style={roadType.h2} accessibilityRole="header">{isRideLead ? 'End the ride for everyone?' : 'Leave the ride?'}</Text>
+        <Text style={[roadType.sm, { marginTop: 8 }]}>
+          {isRideLead
+            ? 'The whole crew is told the ride is ending and every phone saves its own log.'
+            : 'Your log is saved and you leave the ride. The crew keeps riding.'}
+        </Text>
+        <Button
+          label={isRideLead ? 'End ride for everyone' : 'Leave the ride'}
+          variant="danger"
+          style={{ marginTop: 16 }}
+          loading={endingRide}
+          onPress={() => void endRide()}
+          testID="end-ride-confirm"
+          accessibilityLabel={isRideLead ? 'End ride for everyone' : 'Leave the ride'}
+        />
+        <Button label="Keep riding" variant="soft" style={{ marginTop: 8 }} disabled={endingRide} onPress={() => setEndRideOpen(false)} testID="end-ride-cancel" />
+      </Sheet>
     </View>
   );
 }

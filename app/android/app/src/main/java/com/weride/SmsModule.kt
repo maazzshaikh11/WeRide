@@ -2,6 +2,7 @@ package com.weride
 
 import android.os.Build
 import android.telephony.SmsManager
+import android.util.Log
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -25,12 +26,21 @@ class SmsModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaMod
         @Suppress("DEPRECATION")
         SmsManager.getDefault()
       }
-      // Long or non-GSM-7 texts are split into valid parts; Unicode shortens the per-part limit.
+      // Short text (the SOS words are one GSM part): sendTextMessage. The multipart
+      // call makes Android read the SIM group id, which throws
+      // SecurityException(getGroupIdLevel1) when the app has no READ_PHONE_STATE —
+      // a real failure on a Pixel 7a. Long/Unicode texts still need the multipart API.
       val parts = sms.divideMessage(body)
-      sms.sendMultipartTextMessage(address, null, parts, null, null)
+      if (parts.size <= 1) {
+        sms.sendTextMessage(address, null, body, null, null)
+      } else {
+        sms.sendMultipartTextMessage(address, null, parts, null, null)
+      }
       promise.resolve(true)
     } catch (e: Exception) {
-      promise.reject("sms_failed", e)
+      // No address in the log: emergency contact numbers are PII.
+      Log.w("WeRideSms", "SOS text failed: ${e.javaClass.name}: ${e.message}", e)
+      promise.reject("sms_failed", "${e.javaClass.simpleName}: ${e.message}")
     }
   }
 }

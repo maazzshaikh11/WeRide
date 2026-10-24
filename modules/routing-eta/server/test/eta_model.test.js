@@ -7,13 +7,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { beforeEach } from 'node:test';
 import { extractEtaFeatures, predictEta } from '../eta_model.js';
-import { handleRoute } from '../astar.js';
+import { handleRoute , __resetRouteCache } from '../astar.js';
 
 // ============================================================================
 // Feature Extraction Tests
 // ============================================================================
 
+beforeEach(() => { __resetRouteCache(); });
 test('extractEtaFeatures returns all six features', () => {
   const routeData = { distance_km: 10 };
   const time = new Date('2024-01-15T14:30:00Z'); // Monday 2 PM

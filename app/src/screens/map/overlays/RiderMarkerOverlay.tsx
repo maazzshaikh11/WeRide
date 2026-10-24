@@ -16,6 +16,7 @@ import { useAppStore } from '../../../store/appStore';
 import { useProfileStore, riderInitials, riderName } from '../../../store/profileStore';
 import { useRidesStore } from '../../../store/ridesStore';
 import { useRouteStore } from '@routing/client/routeStore';
+import { useVoiceStore } from '../../../hooks/useVoiceChannel';
 import { haversineMeters } from '../../../utils/geoUtils';
 import { GAP_THRESHOLD_M } from '../live/liveGeometry';
 import { useInfoCardStyles, INFO_CARD_RADIUS } from './infoCardStyles';
@@ -68,6 +69,8 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
   const refreshStaleStates = useRidersStore((state) => state.refreshStaleStates);
   const selectedRiderId = useRidersStore((state) => state.selectedRiderId);
   const selectRider = useRidersStore((state) => state.selectRider);
+  // Who is talking on the crew voice channel right now.
+  const speakingPeerIds = useVoiceStore((state) => state.speakingPeerIds);
 
   // Stale sweep: re-evaluate marker states every 1 second
   useEffect(() => {
@@ -91,7 +94,7 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
       const sos = sosRiderIds?.includes(riderId) ?? false;
       const distM = own ? haversineMeters(own.lat, own.lng, entry.location.lat, entry.location.lng) : 0;
       const far = entry.markerState === 'GREEN' && own != null && distM > GAP_THRESHOLD_M;
-      const look = riderMarkerLook({ state: entry.markerState, avatar, sos, far }, colors);
+      const look = riderMarkerLook({ state: entry.markerState, avatar, sos, far, speaking: speakingPeerIds.includes(riderId) }, colors);
       const first = riderName(profiles, riderId, myUid).split(/\s+/)[0];
       features.push({
         type: 'Feature',
@@ -122,7 +125,7 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
       type: 'FeatureCollection' as const,
       features,
     };
-  }, [riders, colors, profiles, myUid, memberIds, own, sosRiderIds]);
+  }, [riders, colors, profiles, myUid, memberIds, own, sosRiderIds, speakingPeerIds]);
 
   const shapeSourceRef = useRef<MapboxGL.ShapeSource>(null);
 

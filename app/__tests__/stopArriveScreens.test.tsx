@@ -10,6 +10,7 @@ jest.mock('react-native-safe-area-context', () => ({
 const mockH: { ride?: (r: any) => void; presence?: (d: any[]) => void } = {};
 const mockSetPresence = jest.fn().mockResolvedValue(undefined);
 const mockSetStatus = jest.fn().mockResolvedValue(undefined);
+const mockRemoveMember = jest.fn().mockResolvedValue(undefined);
 const order: string[] = [];
 jest.mock('../src/services/rideService', () => ({
   subscribeRide: (_id: string, cb: (r: any) => void) => { mockH.ride = cb; return jest.fn(); },
@@ -17,6 +18,7 @@ jest.mock('../src/services/rideService', () => ({
   subscribePresence: (_id: string, cb: (d: any[]) => void) => { mockH.presence = cb; return jest.fn(); },
   setPresence: (...a: unknown[]) => mockSetPresence(...a),
   setRideStatus: (...a: unknown[]) => { order.push('status'); return mockSetStatus(...a); },
+  removeRideMember: (...a: unknown[]) => { order.push('remove'); return mockRemoveMember(...a); },
   setRollCall: jest.fn(),
 }));
 const mockTrigger = jest.fn().mockResolvedValue(undefined);
@@ -249,16 +251,31 @@ describe('ArriveScreen', () => {
     expect(useToastStore.getState().toasts.map((x) => x.message)).toContain('Hold to end the ride');
   });
 
-  it('holding 1 s: finish the recording -> save the log -> ride finished -> Garage + Recap, toast', async () => {
+  it('holding 1 s as a RIDER (not the lead): the log is saved, this rider leaves, the crew keeps riding', async () => {
     jest.useFakeTimers();
     const t = mount(arrive());
     act(() => endBtn(t).props.onPressIn({}));
     await act(async () => { jest.advanceTimersByTime(END_HOLD_MS + 5); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
-    expect(order).toEqual(['finish', 'save', 'status']);
-    expect(mockSetStatus).toHaveBeenCalledWith('r1', 'finished');
+    expect(order).toEqual(['finish', 'save', 'remove']);
+    expect(mockRemoveMember).toHaveBeenCalledWith('r1', 'me');
+    // the ride is NOT closed for the crew
+    expect(mockSetStatus).not.toHaveBeenCalled();
     expect(mockReset).toHaveBeenCalledWith({ index: 1, routes: [{ name: 'GarageTabs' }, { name: 'Recap', params: { rideId: 'r1' } }] });
     expect(useToastStore.getState().toasts.map((x) => x.message)).toContain('Ride saved to your log');
+  });
+
+  it('holding 1 s as the LEAD: the ride is finished for the whole crew', async () => {
+    jest.useFakeTimers();
+    const t = mount(arrive());
+    // this phone IS the ride's lead
+    act(() => { mockH.ride?.({ ...RIDE, created_by: 'me' }); });
+    act(() => endBtn(t).props.onPressIn({}));
+    await act(async () => { jest.advanceTimersByTime(END_HOLD_MS + 5); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(order).toEqual(['finish', 'save', 'status']);
+    expect(mockSetStatus).toHaveBeenCalledWith('r1', 'finished');
+    expect(mockRemoveMember).not.toHaveBeenCalled();
   });
 
   it('offline (save never resolves): still ends, the log stays queued and the toast says so', async () => {
@@ -269,7 +286,7 @@ describe('ArriveScreen', () => {
     act(() => endBtn(t).props.onPressIn({}));
     await act(async () => { jest.advanceTimersByTime(END_HOLD_MS + 5); });
     await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
-    expect(mockSetStatus).toHaveBeenCalledWith('r1', 'finished');
+    expect(mockRemoveMember).toHaveBeenCalledWith('r1', 'me');
     expect(mockReset).toHaveBeenCalled();
     expect(useToastStore.getState().toasts.map((x) => x.message).join('|')).toMatch(/saved on this phone/i);
   });

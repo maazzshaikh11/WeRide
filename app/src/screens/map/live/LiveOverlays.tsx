@@ -79,13 +79,13 @@ export function TalkPlate() {
     wave: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 30, width: 41, justifyContent: 'center' },
   }));
   return (
-    <View style={[s.plate, { minHeight: plateH }]} testID="talk-plate" accessible accessibilityLabel="Talking to crew. Release to stop." accessibilityLiveRegion="polite">
+    <View style={[s.plate, { minHeight: plateH }]} testID="talk-plate" accessible accessibilityLabel="Talking to crew" accessibilityLiveRegion="polite">
       <View style={s.wave}>
         {BAR_DELAYS.map((d) => <WaveBar key={d} delay={d} animate={!reduced} color={p.fg} />)}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[type.plateTitle, { color: p.fg, fontSize: 28, lineHeight: 28 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={CAP.fixed}>TALKING TO CREW</Text>
-        <Text style={[type.plateSub, { color: p.fg, opacity: 0.85, marginTop: 4 }]} maxFontSizeMultiplier={CAP.hud}>Release to stop</Text>
+        <Text style={[type.plateSub, { color: p.fg, opacity: 0.85, marginTop: 4 }]} maxFontSizeMultiplier={CAP.hud}>Open mic</Text>
       </View>
       <View pointerEvents="none" style={s.rim} />
     </View>

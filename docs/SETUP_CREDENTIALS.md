@@ -8,22 +8,24 @@ end-to-end on a device.
 
 | Variable | Where it comes from | Notes |
 |---|---|---|
-| `MAPBOX_ACCESS_TOKEN` (server env) / `MAPBOX_TOKEN` (`app/.env`) | Mapbox account → Tokens | Needs Directions + Maps SDK scopes. Public token is fine in the client; never use a secret token. |
-| `GOOGLE_MAPS_API_KEY` (`app/.env`) | Google Cloud console → Credentials (project `aifashionrecommendation-c5e15`) | Optional. When set, **place search** uses Google (Google-Maps-quality India place names); Mapbox/OSM remain the fallback. Map rendering stays Mapbox either way. Must be restricted — see below. Empty = current Mapbox/OSM search. |
+| `MAPBOX_TOKEN` (`app/.env`) | Mapbox account → Tokens | **Rendering only.** The app draws the map with `@rnmapbox/maps`, which needs a Mapbox token; no Mapbox *data* API is called any more (no Geocoding, no Static Images, no Directions). A public token is fine in the client; never use a secret token. |
+| `GOOGLE_MAPS_API_KEY` (`app/.env`) | Google Cloud console → Credentials (project `aifashionrecommendation-c5e15`) | **The place-search source** (Google-Maps-quality India place names). The keyless OSM sources (Photon / Nominatim / Overpass) are the fallback when Google is unreachable or over quota. Must be restricted — see below. |
 | `ROUTING_URL` | Base URL of the routing server (the app appends `/route`) | e.g. `https://<host>` — do NOT include `/route`. Unset: Android emulator → `http://10.0.2.2:3000`, iOS simulator → `http://localhost:3000`. Physical devices need your machine's LAN address. |
 | `SOCKET_URL` | Same server (Socket.io) | Same host rules as above. |
 | `ETA_SIDECAR_URL` | ETA model sidecar | If unset, the app falls back to server-side ETA. |
 
 ## Routing server — provider selection (`modules/routing-eta/server/.env`)
 
-The routing server gets road routes/geocoding from a provider. **Mapbox is the
-default**; Ola Maps is opt-in. See `docs/ROUTING_PROVIDERS.md` for the full guide.
+The routing server gets road routes/geocoding from a provider. **Production runs
+Ola Maps** (`ROUTING_PROVIDER=ola` on the deployed service); the Mapbox provider
+is kept as a switch but is not configured in production. See
+`docs/ROUTING_PROVIDERS.md` for the full guide.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ROUTING_PROVIDER` | `mapbox` | `mapbox` or `ola`. |
+| `ROUTING_PROVIDER` | `mapbox` (production sets `ola`) | `mapbox` or `ola`. |
 | `ROUTING_AB_TEST` | `false` | `true` attaches opt-in A/B diagnostics (both providers, same origin/destination). |
-| `MAPBOX_ACCESS_TOKEN` | – | Mapbox token. Needs Directions + Geocoding scopes (see the App table above). |
+| `MAPBOX_ACCESS_TOKEN` | – | Mapbox token — only needed to switch the server back to Mapbox. |
 | `OLA_MAPS_API_KEY` | – | Ola Maps API key from Krutrim Cloud (server-side only; never logged). |
 | `OLA_MAPS_BASE_URL` | `https://api.olamaps.io` | Override for a proxy/tests. |
 
@@ -60,9 +62,12 @@ as an absent Mapbox token always has.
   `users/{uid}/private/settings.fcm_token` on sign-in (accept the notification permission); the function pushes to
   every crew member's token except the sender's.
 
-### Google place search (optional, `app/.env`)
+### Google place search (the search source, `app/.env`)
 
-Search names otherwise come from Mapbox + OSM; Google matches the Google Maps app people compare against.
+Every place search (start point, destination, stops) goes to **Google Places**
+first — the names riders see in the Google Maps app — and falls back to the
+keyless OSM sources (Photon / Nominatim / Overpass) when Google is unreachable
+or out of quota. No Mapbox data API is used.
 
 1. Console → project `aifashionrecommendation-c5e15` → **APIs & Services** → enable **Places API (New)** and **Geocoding API**.
 2. **Credentials** → create an API key, then restrict it:
@@ -73,9 +78,10 @@ Search names otherwise come from Mapbox + OSM; Google matches the Google Maps ap
 3. Put the key in `app/.env` as `GOOGLE_MAPS_API_KEY=…` and rebuild (the value is inlined at build time; in dev, restart Metro).
    The app sends the Android identity headers itself (`app/src/utils/geocode.ts`).
 
-If the key is missing/blocked/search stays on Mapbox, the device log shows the reason:
-`[geocode] google search failed: HTTP 403: <Google's message>`. Maps Platform is covered by the same $300 trial
-credit; free monthly caps (map loads are free, 10k+ search/geocode calls) dwarf demo usage.
+If the key is missing or blocked, the device log shows the reason:
+`[geocode] google search failed: HTTP 403: <Google's message>` and search continues on the OSM fallback.
+Maps Platform is covered by the same $300 trial credit; free monthly caps (map loads are free, 10k+ search/geocode
+calls) dwarf demo usage.
 
 ## Fonts (already bundled — nothing to do)
 

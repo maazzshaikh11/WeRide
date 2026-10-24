@@ -2,8 +2,11 @@
 const mockUpdate = jest.fn().mockResolvedValue(undefined);
 const mockGet = jest.fn();
 jest.mock('@react-native-firebase/firestore', () => {
-  const firestore: any = jest.fn(() => ({ collection: jest.fn(() => ({ doc: jest.fn(() => ({ update: mockUpdate, get: mockGet })) })) }));
-  firestore.FieldValue = { arrayUnion: jest.fn((...a: unknown[]) => ({ union: a })) };
+  const firestore: any = jest.fn(() => ({
+    collection: jest.fn(() => ({ doc: jest.fn(() => ({ update: mockUpdate, get: mockGet })) })),
+    doc: jest.fn(() => ({ update: mockUpdate, get: mockGet })),
+  }));
+  firestore.FieldValue = { arrayUnion: jest.fn((...a: unknown[]) => ({ union: a })), arrayRemove: jest.fn((...a: unknown[]) => ({ remove: a })) };
   return { __esModule: true, default: firestore };
 });
 const mockResolve = jest.fn().mockResolvedValue(undefined);
@@ -30,7 +33,7 @@ jest.mock('react-native-mmkv', () => ({
 }));
 
 import { GONE_VOTES_TO_RESOLVE, confirmStillThere, distinctVotes, shouldResolve, voteGone } from '../src/services/hazardConfirmService';
-import { SAVE_GRACE_MS, finishOwnRide, isEndingOwnRide, markStopVisited, resetRideFlow, startRecorderOnce, visitedStopIds } from '../src/services/rideFlow';
+import { SAVE_GRACE_MS, endRideForEveryone, endRideForSelf, finishOwnRide, isEndingOwnRide, markStopVisited, resetRideFlow, startRecorderOnce, visitedStopIds } from '../src/services/rideFlow';
 import { flushPending, readPending } from '../src/services/pendingLogs';
 import { rideRecorder } from '../src/services/rideRecorder';
 
@@ -107,6 +110,31 @@ describe('finishOwnRide: finish -> save, offline-safe', () => {
     mockFinish.mockReturnValue(null);
     expect(await finishOwnRide('me', 'r1', 1)).toEqual({ log: null, saved: false });
     expect(mockSave).not.toHaveBeenCalled();
+  });
+});
+
+describe('end ride: the lead ends it for the crew, a rider for themselves', () => {
+  beforeEach(() => {
+    calls.length = 0; mockStore.v = undefined; resetRideFlow(); mockSave.mockReset(); mockFinish.mockReset();
+    mockUpdate.mockClear();
+    mockFinish.mockReturnValue(LOG);
+    mockSave.mockResolvedValue(undefined);
+  });
+
+  it('the lead: the log is saved and the ride is marked finished for everybody', async () => {
+    const r = await endRideForEveryone('me', 'r1', 3);
+    expect(calls).toEqual(['finish', 'save']);
+    expect(r).toEqual({ log: LOG, saved: true });
+    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'finished' }));
+  });
+
+  it('a rider: the log is saved and this rider leaves the ride; the crew keeps riding', async () => {
+    const r = await endRideForSelf('me', 'r1', 3);
+    expect(calls).toEqual(['finish', 'save']);
+    expect(r).toEqual({ log: LOG, saved: true });
+    // the rider is removed from the ride; the ride status is NOT touched
+    expect(mockUpdate).toHaveBeenCalledWith({ member_ids: { remove: ['me'] } });
+    expect(mockUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'finished' }));
   });
 });
 

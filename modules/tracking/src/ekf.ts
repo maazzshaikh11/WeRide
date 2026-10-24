@@ -29,6 +29,29 @@ const METERS_PER_DEGREE_LAT = 111320.0;
 const DEG_TO_RAD = Math.PI / 180.0;
 const RAD_TO_DEG = 180.0 / Math.PI;
 
+/**
+ * Measurement noise used when the platform reports no accuracy: 10 m, the
+ * 1-sigma of a good consumer GPS fix.
+ */
+export const DEFAULT_MEASUREMENT_SIGMA_M = 10;
+/** Below this the fix is suspiciously perfect — no real GPS is. */
+const MIN_MEASUREMENT_SIGMA_M = 3;
+/** Cap so one hopeless fix cannot flatten the filter. */
+const MAX_MEASUREMENT_SIGMA_M = 1000;
+/**
+ * The position uncertainty a filter starts with when the fix reports no
+ * accuracy: a cold GPS fix is good to ~50 m.
+ */
+export const DEFAULT_INITIAL_POSITION_SIGMA_M = 50;
+/**
+ * Initial position/speed and position/heading correlation. Without a non-zero
+ * cross-covariance the speed and heading rows of the Kalman gain are exactly
+ * zero (the gain *is* the cross-covariance), so those two states can never be
+ * corrected from the track and stay at their dead-reckoned values — which is
+ * what made a ride publish speed 0 and a heading of -732°.
+ */
+const INITIAL_POSITION_CORRELATION = 0.5;
+
 export interface EkfParams {
   lat: number;
   lng: number;
@@ -246,6 +269,7 @@ export class Ekf {
     this.P[5] = gpsUncertainty * gpsUncertainty; // lng variance
     this.P[10] = 25; // speed variance: (5 m/s)²
     this.P[15] = 32400; // heading variance: (180 deg)²
+    this._seedCorrelations();
 
     // Q: Process noise covariance (4x4 diagonal)
     // Derived from IMU noise assumptions:
@@ -281,6 +305,57 @@ export class Ekf {
 
   get spoofFlag(): boolean {
     return this._spoofDetector.isFlagged;
+  }
+
+  /**
+   * Seed a weak correlation between the position and the speed / heading
+   * states. The Kalman gain for a state is its cross-covariance with the
+   * measured quantity, so with a diagonal covariance the speed and heading
+   * rows of the gain stay at zero and those states are never corrected from
+   * the track — they only ever accumulate dead-reckoning error.
+   *
+   * Each pair follows the motion model's direction cosines: a step covers
+   * speed·cos(heading) north and speed·sin(heading) east (and a heading error
+   * rotates that step by ±sin/cos). Seeding only (lat,speed) and
+   * (lng,heading) — the north-only case — left an eastbound ride, whose fixes
+   * move in lng, unable to correct the speed at all.
+   */
+  private _seedCorrelations(): void {
+    const posSigma = Math.sqrt(Math.max(this.P[0], 0)); // degrees
+    const speedSigma = Math.sqrt(Math.max(this.P[10], 0)); // m/s
+    const headingSigma = Math.sqrt(Math.max(this.P[15], 0)); // degrees
+    const posSpeed = posSigma * speedSigma * INITIAL_POSITION_CORRELATION;
+    const posHeading = posSigma * headingSigma * INITIAL_POSITION_CORRELATION;
+    const headingRad = this.heading * DEG_TO_RAD;
+    const cosH = Math.cos(headingRad);
+    const sinH = Math.sin(headingRad);
+    this.P[0 * 4 + 2] = posSpeed * cosH;
+    this.P[2 * 4 + 0] = posSpeed * cosH;
+    this.P[1 * 4 + 3] = posHeading * cosH;
+    this.P[3 * 4 + 1] = posHeading * cosH;
+    this.P[0 * 4 + 3] = -posHeading * sinH;
+    this.P[3 * 4 + 0] = -posHeading * sinH;
+    this.P[1 * 4 + 2] = posSpeed * sinH;
+    this.P[2 * 4 + 1] = posSpeed * sinH;
+  }
+
+  /**
+   * The 1-sigma measurement noise of a fix, from the accuracy the platform
+   * reported. A fix that admits it is 500 m accurate must not be judged
+   * against a 10 m measurement noise: that is what made a cell/wifi fix look
+   * like a spoof and froze the filter.
+   */
+  private _measurementSigma(accuracyM?: number): number {
+    if (accuracyM == null || !Number.isFinite(accuracyM) || accuracyM <= 0) {
+      return DEFAULT_MEASUREMENT_SIGMA_M;
+    }
+    return Math.min(Math.max(accuracyM, MIN_MEASUREMENT_SIGMA_M), MAX_MEASUREMENT_SIGMA_M);
+  }
+
+  /** Keep the heading inside [0, 360) and the speed non-negative. */
+  private _normaliseState(): void {
+    this.heading = ((this.heading % 360) + 360) % 360;
+    if (this.speed < 0) this.speed = 0;
   }
 
   /**
@@ -331,8 +406,13 @@ export class Ekf {
    * Resets covariance to the cold-start prior, clears NIS, and re-arms the
    * spoof detector (a fresh fix is not a spoof). Heading is optional and, when
    * supplied, normalised into [0, 360).
+   *
+   * @param accuracyM The accuracy the fix reported. It sets the initial
+   *   position uncertainty: a fix that admits it is 8 m accurate must not be
+   *   given a 50 m prior, or the filter lags behind the rider for several
+   *   seconds and every one of those innovations looks like a spoof.
    */
-  initialize(lat: number, lng: number, heading?: number): void {
+  initialize(lat: number, lng: number, heading?: number, accuracyM?: number): void {
     this.lat = lat;
     this.lng = lng;
     this.speed = 0;
@@ -340,11 +420,16 @@ export class Ekf {
       heading != null && Number.isFinite(heading) ? ((heading % 360) + 360) % 360 : 0;
 
     this.P = new Array(16).fill(0);
-    const gpsUncertainty = 50 / METERS_PER_DEGREE_LAT; // ~50 m cold-start
+    const sigmaM = Math.min(
+      Math.max(accuracyM != null && Number.isFinite(accuracyM) ? accuracyM : DEFAULT_INITIAL_POSITION_SIGMA_M, 5),
+      100,
+    );
+    const gpsUncertainty = sigmaM / METERS_PER_DEGREE_LAT; // ~the fix's own accuracy
     this.P[0] = gpsUncertainty * gpsUncertainty;
     this.P[5] = gpsUncertainty * gpsUncertainty;
     this.P[10] = 25; // (5 m/s)²
     this.P[15] = 32400; // (180°)²
+    this._seedCorrelations();
 
     this.nisScore = 0;
     this.lastUpdateRejected = false;
@@ -353,6 +438,19 @@ export class Ekf {
       triggerTicks: this.spoofTriggerTicks,
       recoveryTicks: this.spoofRecoveryTicks,
     });
+  }
+
+  /**
+   * Re-seed the filter at a position it has lost, without throwing away the
+   * speed and heading it already estimated: the position is what got lost,
+   * not the motion. A plain initialize() would drop the speed back to 0 and
+   * make the rider look stationary again.
+   */
+  reacquire(lat: number, lng: number, heading?: number, accuracyM?: number): void {
+    const speed = this.speed;
+    const keepHeading = heading == null && Number.isFinite(this.heading) ? this.heading : heading;
+    this.initialize(lat, lng, keepHeading, accuracyM);
+    this.speed = speed;
   }
 
   /**
@@ -382,6 +480,7 @@ export class Ekf {
     this.lng += (this.speed * dt * sinHeading) / (METERS_PER_DEGREE_LAT * cosLat);
     this.speed += accelForward * dt;
     this.heading += headingRate * dt;
+    this._normaliseState();
 
     this._ensurePValid();
   }
@@ -434,12 +533,50 @@ export class Ekf {
     return F;
   }
 
-  update(gpsLat: number, gpsLng: number): number {
+  /**
+   * Fuse a speed measurement (the platform's Doppler speed).
+   *
+   * A position-only filter can only infer the speed from the track, and it
+   * infers it slowly and noisily. The platform's Doppler speed is far better,
+   * so it is fused as a 1-D measurement on the speed state (speed aiding).
+   */
+  updateSpeed(speedMps: number, sigmaM = 1): void {
+    if (!Number.isFinite(speedMps)) return;
+    const S = this.P[10] + sigmaM * sigmaM;
+    if (!Number.isFinite(S) || S <= 0) return;
+    const K = this.P[10] / S;
+    this.speed += K * (speedMps - this.speed);
+    // The speed row of the covariance shrinks; its correlation with the other
+    // states is kept (scaled by the same factor).
+    for (let j = 0; j < 4; j++) {
+      this.P[2 * 4 + j] = (1 - K) * this.P[2 * 4 + j];
+      if (j !== 2) this.P[j * 4 + 2] = (1 - K) * this.P[j * 4 + 2];
+    }
+    this._normaliseState();
+    this._ensurePValid();
+  }
+
+  /**
+   * Fuse a GPS fix.
+   * @param accuracyM The accuracy the platform reported for this fix (metres).
+   *   It sets the measurement noise: judging a 500 m-accurate fix against a
+   *   10 m noise makes every real measurement look like a spoof.
+   */
+  update(gpsLat: number, gpsLng: number, accuracyM?: number): number {
     const innovLat = gpsLat - this.lat;
     const innovLng = gpsLng - this.lng;
 
     // H: Measurement Jacobian (2x4)
     const H = [1, 0, 0, 0, 0, 1, 0, 0];
+
+    // R: this fix's own measurement noise (1-sigma from the reported accuracy).
+    // Without a reported accuracy the configured noise (default 10 m) is used.
+    const sigmaDeg =
+      accuracyM == null ? null : this._measurementSigma(accuracyM) / METERS_PER_DEGREE_LAT;
+    const R =
+      sigmaDeg == null
+        ? this._R
+        : [sigmaDeg * sigmaDeg, 0, 0, sigmaDeg * sigmaDeg];
 
     // S = H P H^T + R (2x2, full matrix)
     const HP = mat2x4Multiply(H, this.P);
@@ -453,10 +590,10 @@ export class Ekf {
       }
     }
     const S = [
-      HPHt[0] + this._R[0],
-      HPHt[1] + this._R[1],
-      HPHt[2] + this._R[2],
-      HPHt[3] + this._R[3],
+      HPHt[0] + R[0],
+      HPHt[1] + R[1],
+      HPHt[2] + R[2],
+      HPHt[3] + R[3],
     ];
 
     // Attempt to invert S. If S is degenerate (zero scale or irreversibly
@@ -505,6 +642,7 @@ export class Ekf {
     this.lng += K[2] * innovLat + K[3] * innovLng;
     this.speed += K[4] * innovLat + K[5] * innovLng;
     this.heading += K[6] * innovLat + K[7] * innovLng;
+    this._normaliseState();
 
     // Joseph form covariance update: P = (I-KH)P(I-KH)^T + KRK^T
     const KH = new Array(16).fill(0);
@@ -531,7 +669,7 @@ export class Ekf {
     for (let i = 0; i < 4; i++) {
       for (let j = 0; j < 2; j++) {
         for (let k = 0; k < 2; k++) {
-          KR[i * 2 + j] += K[i * 2 + k] * this._R[k * 2 + j];
+          KR[i * 2 + j] += K[i * 2 + k] * R[k * 2 + j];
         }
       }
     }

@@ -26,9 +26,11 @@ export interface RouteDetailsContentProps {
   avoidHazards?: boolean;
   onToggleAvoidHazards?: () => void;
   onOpenInGoogleMaps?: () => void;
+  /** Shown when the rider can end the ride from here (the map's draggable sheet). */
+  onEndRide?: () => void;
 }
 
-export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoidHazards, onOpenInGoogleMaps }: RouteDetailsContentProps) {
+export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoidHazards, onOpenInGoogleMaps, onEndRide }: RouteDetailsContentProps) {
   const { colors, type } = useTheme();
   const s = useStyles(({ colors: c }) => ({
     stats: { flexDirection: 'row', marginTop: 4 },
@@ -190,6 +192,18 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
       <Text style={[type.sm, { textAlign: 'center', marginTop: 16 }]} testID="route-guide-note">
         In-app turn-by-turn guides this route. Open in Google Maps for voice step-by-step directions.
       </Text>
+
+      {onEndRide ? (
+        <Button
+          label="End ride"
+          accessibilityLabel="End ride"
+          haptic="tap"
+          variant="soft"
+          onPress={onEndRide}
+          style={{ marginTop: 16 }}
+          testID="btn-end-ride"
+        />
+      ) : null}
     </>
   );
 }

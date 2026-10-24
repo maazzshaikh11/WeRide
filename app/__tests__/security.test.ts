@@ -81,12 +81,12 @@ describe('Android manifest', () => {
     expect(mainManifest()).toMatch(/<action android:name="android.intent.action.MAIN"/);
   });
 
-  it('permissions are limited to the reviewed set (SMS only for the SOS text; no storage, contacts, phone, camera, accounts)', () => {
+  it('permissions are limited to the reviewed set (SMS + telephony state only for the SOS text; no storage, contacts, camera, accounts)', () => {
     const perms = [...mainManifest().matchAll(/<uses-permission android:name="([^"]+)"(?![^>]*tools:node="remove")/g)].map((m) => m[1].replace('android.permission.', ''));
     expect(perms.sort()).toEqual(
       [
         'ACCESS_BACKGROUND_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION',
-        'HIGH_SAMPLING_RATE_SENSORS', 'INTERNET', 'POST_NOTIFICATIONS', 'RECORD_AUDIO', 'SEND_SMS', 'VIBRATE', 'WAKE_LOCK',
+        'HIGH_SAMPLING_RATE_SENSORS', 'INTERNET', 'POST_NOTIFICATIONS', 'READ_PHONE_STATE', 'RECORD_AUDIO', 'SEND_SMS', 'VIBRATE', 'WAKE_LOCK',
       ].sort(),
     );
     expect(mainManifest()).toMatch(/USE_BIOMETRIC"[^>]*tools:node="remove"/);

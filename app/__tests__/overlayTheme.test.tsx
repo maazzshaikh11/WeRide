@@ -128,11 +128,11 @@ describe('SosOverlayInfoCards', () => {
 
 describe('NetworkBanner', () => {
   it.each(CASES)('is a yellow (lost) / green (recovered) Plate in every theme (%s %s)', (id, scheme) => {
-    const lost = render(id, scheme, <NetworkBanner state="lost" riderName="Asha" />);
+    const lost = render(id, scheme, <NetworkBanner state="lost" />);
     expect(hostStyles(lost.t).some((s) => s.backgroundColor === Plates.yellow.bg)).toBe(true);
-    const ok = render(id, scheme, <NetworkBanner state="recovered" riderName="Asha" onDismiss={jest.fn()} />);
+    const ok = render(id, scheme, <NetworkBanner state="recovered" onDismiss={jest.fn()} />);
     expect(hostStyles(ok.t).some((s) => s.backgroundColor === Plates.green.bg)).toBe(true);
-    expect(ok.t.root.findAllByType(Text).map((n) => n.props.children)).toContain('Asha is active again');
+    expect(ok.t.root.findAllByType(Text).map((n) => n.props.children)).toContain('Back online');
   });
 });
 

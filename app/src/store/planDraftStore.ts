@@ -32,6 +32,8 @@ export interface PlanDraft {
   /** Roll-out time, minutes after midnight. */
   timeMin: number;
   invitees: string[];
+  /** Riders added by name (not from a crew): they get an invitation to approve. */
+  addedMembers: { uid: string; name: string }[];
   pace: RidingStyle;
   stops: PlanStop[];
 }
@@ -45,6 +47,8 @@ interface PlanDraftActions {
   setDay: (dayOffset: number) => void;
   stepTime: (deltaMin: number) => void;
   toggleInvitee: (uid: string) => void;
+  /** Adds a rider by name (or removes one that was added). */
+  toggleAddedMember: (uid: string, name: string) => void;
   setPace: (pace: RidingStyle) => void;
   /** Add a stop (searched place) or replace one with the same id. */
   addStop: (stop: PlanStop) => void;
@@ -65,6 +69,7 @@ export const INITIAL_DRAFT: PlanDraft = {
   dayOffset: 1,
   timeMin: DEFAULT_TIME_MIN,
   invitees: [],
+  addedMembers: [],
   pace: 'Steady',
   stops: [],
 };
@@ -85,6 +90,12 @@ export const usePlanDraftStore = create<PlanDraft & PlanDraftActions>((set) => (
     set((s) => (dayOffset === 0 ? { dayOffset, timeMin: Math.max(s.timeMin, nextSlotMin(new Date())) } : { dayOffset })),
   stepTime: (deltaMin) => set((s) => ({ timeMin: clampTime(s.timeMin + deltaMin) })),
   toggleInvitee: (uid) => set((s) => ({ invitees: s.invitees.includes(uid) ? s.invitees.filter((u) => u !== uid) : [...s.invitees, uid] })),
+  toggleAddedMember: (uid, name) =>
+    set((s) => ({
+      addedMembers: s.addedMembers.some((m) => m.uid === uid)
+        ? s.addedMembers.filter((m) => m.uid !== uid)
+        : [...s.addedMembers, { uid, name }],
+    })),
   setPace: (pace) => set({ pace }),
   addStop: (stop) => set((s) => ({ stops: [...s.stops.filter((x) => x.id !== stop.id), stop] })),
   removeStop: (id) => set((s) => ({ stops: s.stops.filter((x) => x.id !== id) })),

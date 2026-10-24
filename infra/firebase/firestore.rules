@@ -72,6 +72,37 @@ service cloud.firestore {
       }
     }
 
+    // Display names are unique: one claim per name, held by the rider who owns it. The claim document is
+    // created once (create is refused when it exists) and only its owner may change or release it.
+    match /usernames/{nameKey} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == me();
+      allow update: if signedIn() && resource.data.uid == me() && request.resource.data.uid == me();
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+
+    // Ride invitations: the rider who was invited approves or declines one, and only then may join the ride.
+    // The id is "<rideId>_<invitee uid>", so the rules can find the invitation for the caller.
+    match /ride_requests/{requestId} {
+      allow get: if signedIn() && (resource.data.invitee == me() || resource.data.from_uid == me());
+      allow list: if signedIn() && resource.data.invitee == me();
+      allow create: if signedIn()
+        && request.resource.data.from_uid == me()
+        && request.resource.data.state == 'pending'
+        && request.resource.data.keys().hasOnly(['ride_id', 'invitee', 'from_uid', 'from_name', 'ride_name', 'state', 'created_ms'])
+        // only a rider who is actually in the ride may invite: a stranger cannot mint an invitation
+        // for someone else's ride, nor send one in another rider's name.
+        && exists(groupPath(request.resource.data.ride_id))
+        && me() in get(groupPath(request.resource.data.ride_id)).data.member_ids
+        && request.resource.data.invitee != me();
+      allow update: if signedIn()
+        && resource.data.invitee == me()
+        && changed().hasOnly(['state'])
+        && request.resource.data.state in ['pending', 'approved', 'declined'];
+      allow delete: if signedIn()
+        && (resource.data.invitee == me() || resource.data.from_uid == me());
+    }
+
     // ------------------------------------------------------------- join codes
 
     // join_codes/{CODE} = { kind: 'crew' | 'ride', target_id }. A code can be looked up only by someone who already
@@ -134,6 +165,27 @@ service cloud.firestore {
         && request.resource.data.member_ids.hasOnly(resource.data.member_ids)
         && resource.data.member_ids.toSet().difference(request.resource.data.member_ids.toSet()).hasOnly([me()]);
     }
+
+    // Is the caller the crew's lead? (the crew doc may not exist — then nobody is.)
+    function isCrewLead(crewId) {
+      return crewId is string
+        && exists(crewPath(crewId))
+        && get(crewPath(crewId)).data.get('roles', {}).get(me(), null) == 'lead';
+    }
+
+    // The ride's lead (its creator, or the crew's lead) removes ONE rider who is
+    // not coming, so a single absent rider cannot block the roll call for ever.
+    // Everybody else stays in the ride and the lead stays in it too.
+    function leadRemovedMember() {
+      let crewId = resource.data.get('crew_id', null);
+      let crewLead = isCrewLead(crewId);
+      return (me() == resource.data.created_by || crewLead)
+        && me() in request.resource.data.member_ids
+        && request.resource.data.member_ids.hasOnly(resource.data.member_ids)
+        && resource.data.member_ids.toSet().difference(request.resource.data.member_ids.toSet()).size() == 1
+        && !(me() in resource.data.member_ids.toSet().difference(request.resource.data.member_ids.toSet()));
+    }
+
 
     // Crews: the persistent set of people. Members only.
     match /crews/{crewId} {
@@ -210,6 +262,18 @@ service cloud.firestore {
     // Rides: members read (plus the members of the ride's crew). The ride-status flow is a member write, but only
     // one step forward and only status / started_ms / finished_ms.
     match /groups/{groupId} {
+      // The rider accepts an invitation and joins the ride themselves: exactly
+      // themselves is added, and only when their invitation says "approved".
+      function acceptedInvitation() {
+        let reqPath = /databases/$(database)/documents/ride_requests/$(groupId + '_' + me());
+        return changed().hasOnly(['member_ids'])
+          && !me() in resource.data.member_ids
+          && me() in request.resource.data.member_ids
+          && request.resource.data.member_ids.hasAll(resource.data.member_ids)
+          && request.resource.data.member_ids.size() == resource.data.member_ids.size() + 1
+          && exists(reqPath)
+          && get(reqPath).data.state == 'approved';
+      }
       allow get, list: if signedIn()
         && (me() in resource.data.member_ids
             || (resource.data.get('crew_id', null) is string && isCrewMember(resource.data.crew_id)));
@@ -229,6 +293,10 @@ service cloud.firestore {
         joinOk()
         // leave
         || (leftAlone() && changed().hasOnly(['member_ids']))
+        // the lead removes a rider who is not coming (the roll call must not block the ride)
+        || (leadRemovedMember() && changed().hasOnly(['member_ids']))
+        // a rider who accepted an invitation joins the ride themselves
+        || (acceptedInvitation() && changed().hasOnly(['member_ids']))
         // advance the ride status one step
         || (me() in resource.data.member_ids
             && changed().hasOnly(['status', 'started_ms', 'finished_ms'])

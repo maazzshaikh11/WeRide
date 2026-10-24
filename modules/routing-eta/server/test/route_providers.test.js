@@ -8,7 +8,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import { handleRoute, validateRouteResponse } from '../astar.js';
+import { handleRoute, validateRouteResponse , __resetRouteCache } from '../astar.js';
 import { decodePolyline, normalizeOlaDirections } from '../providers/ola_route_provider.js';
 import { getRouteProvider, getGeocoder, routeProviderNames } from '../providers/index.js';
 
@@ -119,6 +119,7 @@ function runRoute(body) {
 }
 
 beforeEach(() => {
+  __resetRouteCache();
   delete process.env.MAPBOX_ACCESS_TOKEN;
   delete process.env.OLA_MAPS_API_KEY;
   delete process.env.ROUTING_PROVIDER;

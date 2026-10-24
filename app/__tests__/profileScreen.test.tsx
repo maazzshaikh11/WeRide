@@ -104,7 +104,7 @@ describe('ProfileScreen', () => {
     await press(t, 'Meteor 350');
     await press(t, 'Relaxed');
     await pressId(t, 'profile-continue');
-    expect(mockSaveProfile).toHaveBeenCalledWith('u1', { name: 'Meera Iyer', bike: 'Meteor 350', style: 'Relaxed' });
+    expect(mockSaveProfile).toHaveBeenCalledWith('u1', { name: 'Meera Iyer', bike: 'Meteor 350', style: 'Relaxed' }, undefined);
     expect(n.navigate).toHaveBeenCalledWith('Perms');
   });
 
@@ -116,6 +116,17 @@ describe('ProfileScreen', () => {
     await pressId(t, 'profile-continue');
     expect(byTestId(t, 'profile-error').props.accessibilityLiveRegion).toBe('polite');
     expect(hasText(t, 'Could not save your profile.')).toBe(true);
+    expect(n.navigate).not.toHaveBeenCalled();
+  });
+
+  it('a name that is already taken says so, and does not move on', async () => {
+    const { UsernameTakenError } = jest.requireActual('../src/services/userService');
+    mockSaveProfile.mockRejectedValue(new UsernameTakenError('Meera'));
+    const n = nav();
+    const t = mount(<ProfileScreen navigation={n} />);
+    typeInto(t, 'Name input', 'Meera');
+    await pressId(t, 'profile-continue');
+    expect(hasText(t, 'already taken')).toBe(true);
     expect(n.navigate).not.toHaveBeenCalled();
   });
 

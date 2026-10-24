@@ -10,17 +10,25 @@ import { Text, View } from 'react-native';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useStyles, useTheme } from '../../../theme/ThemeProvider';
 import { Icon, IconName } from '../../../ui';
-import { formatTurnDistance, nextTurn } from '../../../utils/routeProgress';
+import { formatTurnDistance, nextTurn, turnIconForAngle } from '../../../utils/routeProgress';
 import type { TurnStep } from '../../../models/routeResponse';
 import { CAP } from '../../../theme/textPolicy';
 
-/** The arrow glyph for a maneuver (modifier wins; roundabouts/arrivals have their own marks). */
-export function turnIcon(step: TurnStep): IconName {
+/**
+ * The arrow glyph for a maneuver.
+ *
+ * The live banner decides the arrow from the GEOMETRY of the drawn route (the
+ * signed turn angle) — a provider's maneuver string cannot say "right"
+ * reliably, and only the geometry matches the line on screen. The route sheet
+ * (no live position) falls back to the modifier text.
+ */
+export function turnIcon(step: TurnStep, angleDeg?: number | null): IconName {
   const t = step.maneuverType;
   const m = step.modifier ?? '';
   if (t === 'arrive') return 'pin';
   if (t === 'roundabout' || t === 'rotary' || t === 'exit roundabout' || t === 'roundabout turn' || m.includes('roundabout')) return 'aroundb';
   if (t === 'uturn' || m.includes('u-turn') || m.includes('reverse')) return 'auturn';
+  if (angleDeg != null) return turnIconForAngle(angleDeg);
   if (m.includes('left')) return 'aleft';
   if (m.includes('right')) return 'aright';
   return 'aup'; // straight / continue / merge / fork / ramps, and depart (which nextTurn skips)
@@ -57,13 +65,13 @@ export default function TurnGuide() {
     chip: { ...t.smStrong, color: c.pri, marginTop: 2, fontSize: 13.5, lineHeight: 18 },
   }));
 
-  const guide = nextTurn(route?.path_points, pos, route?.turn_steps);
+  const guide = nextTurn(route?.path_points, pos, route?.turn_steps, pos?.heading_deg);
   if (!guide) return null;
 
   return (
     <View style={styles.wrap} pointerEvents="none" accessibilityLiveRegion="polite" testID="turn-guide">
       <View style={styles.disk}>
-        <Icon name={turnIcon(guide.step)} size={26} color={road.pri} />
+        <Icon name={turnIcon(guide.step, guide.angleDeg)} size={26} color={road.pri} />
       </View>
       <View style={styles.text}>
         <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={CAP.hud} style={styles.instruction}>

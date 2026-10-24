@@ -92,6 +92,7 @@ describe('RouteOverlay live route', () => {
     act(() => { jest.advanceTimersByTime(600); });
     expect(mockClient.scheduleRecalculation).toHaveBeenCalledWith(
       expect.objectContaining({ destination: expect.objectContaining({ lat: 19.26, lng: 72.96 }) }),
+      { force: true }, // a new destination must not wait for the request budget
     );
     const dests = mockClient.scheduleRecalculation.mock.calls.map((c) => (c[0] as { destination: { label: string } }).destination);
     expect(dests.some((d) => d.label === 'Lonavala')).toBe(false);
@@ -107,6 +108,51 @@ describe('RouteOverlay live route', () => {
     expect(mockClient.scheduleOriginRecalcIfMoved).not.toHaveBeenCalled();
     // The saved route stays instead of being poisoned.
     expect(useRouteStore.getState().route?.route_id).toBe('g1#saved');
+  });
+
+  it('re-routes when the rider LEAVES the road (sustained), not on every fix', () => {
+    // A drawn road along the equator; the rider is ~1 km north of it.
+    const road = [[0, 0], [0, 0.01]] as number[][];
+    const drawnRoute = {
+      route_id: 'r1', path_points: road, distance_km: 1, eta_minutes: 5,
+      safety_score: 1, recalculated_at_hlc: '1:0',
+    };
+    useRouteStore.setState({ lastValidLocation: fix(0.01, 0.005) as never });
+    useRidesStore.setState({ rides: [rideDoc() as never], loaded: true });
+    mount();
+    const afterMount = mockClient.scheduleRecalculation.mock.calls.length;
+
+    // The route arrives (the overlay drops the old one while the destination changed).
+    act(() => { useRouteStore.setState({ route: drawnRoute as never }); });
+
+    // The first off-road fix only starts the streak — nothing is requested yet.
+    act(() => { useRouteStore.setState({ lastValidLocation: fix(0.0101, 0.005) as never }); });
+    expect(mockClient.scheduleRecalculation.mock.calls.length).toBe(afterMount);
+
+    // Still off the road five seconds later → re-route.
+    act(() => { jest.advanceTimersByTime(6000); });
+    act(() => { useRouteStore.setState({ lastValidLocation: fix(0.0102, 0.005) as never }); });
+    expect(mockClient.scheduleRecalculation.mock.calls.length).toBe(afterMount + 1);
+
+    // And it re-routes from where the rider IS, not from the old origin.
+    const req = mockClient.scheduleRecalculation.mock.calls[afterMount][0] as { origin: { lat: number } };
+    expect(req.origin.lat).toBeCloseTo(0.0102, 5);
+  });
+
+  it('a rider still on the road does not trigger a re-route', () => {
+    const road = [[0, 0], [0, 0.01]] as number[][];
+    const drawnRoute = {
+      route_id: 'r1', path_points: road, distance_km: 1, eta_minutes: 5,
+      safety_score: 1, recalculated_at_hlc: '1:0',
+    };
+    useRouteStore.setState({ lastValidLocation: fix(0, 0.005) as never });
+    useRidesStore.setState({ rides: [rideDoc() as never], loaded: true });
+    mount();
+    const afterMount = mockClient.scheduleRecalculation.mock.calls.length;
+    act(() => { useRouteStore.setState({ route: drawnRoute as never }); });
+    act(() => { jest.advanceTimersByTime(9000); });
+    act(() => { useRouteStore.setState({ lastValidLocation: fix(0, 0.0051) as never }); });
+    expect(mockClient.scheduleRecalculation.mock.calls.length).toBe(afterMount);
   });
 
   it('drops the previous group route on group change', () => {

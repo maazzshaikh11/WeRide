@@ -43,10 +43,35 @@ describe('sosSms', () => {
 
   it('permission refused: nothing is sent and every contact is "blocked"', async () => {
     (PermissionsAndroid.check as jest.Mock).mockResolvedValue(false);
-    (PermissionsAndroid.request as jest.Mock).mockResolvedValue(PermissionsAndroid.RESULTS.DENIED);
+    jest.spyOn(PermissionsAndroid, 'requestMultiple').mockResolvedValue({
+      [PermissionsAndroid.PERMISSIONS.SEND_SMS]: PermissionsAndroid.RESULTS.DENIED,
+    } as any);
     const out = await sendSosSms(contacts, 'Arjun', FIX);
     expect(out).toEqual([{ id: 'c1', status: 'blocked' }, { id: 'c2', status: 'blocked' }]);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('asks for READ_PHONE_STATE too — Android 13+ reads the SIM group id while sending (getGroupIdLevel1)', async () => {
+    (PermissionsAndroid.check as jest.Mock).mockResolvedValue(false);
+    const multi = jest.spyOn(PermissionsAndroid, 'requestMultiple').mockResolvedValue({
+      [PermissionsAndroid.PERMISSIONS.SEND_SMS]: PermissionsAndroid.RESULTS.GRANTED,
+      [PermissionsAndroid.PERMISSIONS.READ_PHONE_STATE]: PermissionsAndroid.RESULTS.GRANTED,
+    } as any);
+    expect(await requestSmsPermission()).toBe(true);
+    expect(multi).toHaveBeenCalledWith([
+      PermissionsAndroid.PERMISSIONS.SEND_SMS,
+      PermissionsAndroid.PERMISSIONS.READ_PHONE_STATE,
+    ]);
+  });
+
+  it('SEND_SMS alone is still enough: telephony permission denied never blocks the text', async () => {
+    (PermissionsAndroid.check as jest.Mock).mockImplementation(async (p: any) =>
+      p === PermissionsAndroid.PERMISSIONS.SEND_SMS,
+    );
+    const phone = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue(PermissionsAndroid.RESULTS.DENIED);
+    const out = await sendSosSms(contacts, 'Arjun', FIX);
+    expect(out).toEqual([{ id: 'c1', status: 'sent' }, { id: 'c2', status: 'sent' }]);
+    expect(phone).toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.READ_PHONE_STATE);
   });
 
   it('one contact failing does not stop the others', async () => {

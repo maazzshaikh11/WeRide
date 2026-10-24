@@ -151,6 +151,59 @@ test('ride: leave', async () => {
   await assertSucceeds(updateDoc(doc(as('b'), 'groups/g1'), { member_ids: arrayRemove('b') }));
 });
 
+test('ride: the lead can take one rider out of the ride (a rider who is not coming)', async () => {
+  await world(h);
+  await assertSucceeds(updateDoc(doc(as('a'), 'groups/g1'), { member_ids: arrayRemove('b') }));
+  const after = (await getDoc(doc(as('a'), 'groups/g1'))).data().member_ids;
+  if (after.length !== 1 || after[0] !== 'a') throw new Error(`member_ids ${JSON.stringify(after)}`);
+});
+
+test('display names are unique: one claim per name, owned by the rider who holds it', async () => {
+  await assertSucceeds(setDoc(doc(as('a'), 'usernames/maaz'), { uid: 'a', name: 'Maaz', created_ms: 1 }));
+  // the same rider may re-claim their own name, and may release it
+  await assertSucceeds(setDoc(doc(as('a'), 'usernames/maaz'), { uid: 'a', name: 'Maaz', created_ms: 2 }));
+  await assertSucceeds(deleteDoc(doc(as('a'), 'usernames/maaz')));
+});
+
+test('ride request: the leader invites, the invited rider accepts, then joins the ride', async () => {
+  await world(h);
+  // the leader of g1 sends an invitation to a rider who is not in the ride yet (c is not in g1)
+  await assertSucceeds(setDoc(doc(as('a'), 'ride_requests/g1_c'), {
+    ride_id: 'g1', invitee: 'c', from_uid: 'a', from_name: 'A', ride_name: 'Run', state: 'pending', created_ms: 1,
+  }));
+  // the invited rider answers it
+  await assertSucceeds(updateDoc(doc(as('c'), 'ride_requests/g1_c'), { state: 'approved' }));
+  // and only then may join the ride
+  await assertSucceeds(updateDoc(doc(as('c'), 'groups/g1'), { member_ids: arrayUnion('c') }));
+});
+
+test('ride request: the invitee can put the request back to pending when the join failed', async () => {
+  await world(h);
+  await assertSucceeds(setDoc(doc(as('a'), 'ride_requests/g1_b'), {
+    ride_id: 'g1', invitee: 'b', from_uid: 'a', from_name: 'A', ride_name: 'Run', state: 'pending', created_ms: 1,
+  }));
+  await assertSucceeds(updateDoc(doc(as('b'), 'ride_requests/g1_b'), { state: 'approved' }));
+  // the join failed (offline): the app reverts so the card comes back and the rider can retry
+  await assertSucceeds(updateDoc(doc(as('b'), 'ride_requests/g1_b'), { state: 'pending' }));
+});
+
+test('ride request: the invitee deletes their own request once it is answered', async () => {
+  await world(h);
+  await assertSucceeds(setDoc(doc(as('a'), 'ride_requests/g1_b'), {
+    ride_id: 'g1', invitee: 'b', from_uid: 'a', from_name: 'A', ride_name: 'Run', state: 'pending', created_ms: 1,
+  }));
+  await assertSucceeds(updateDoc(doc(as('b'), 'ride_requests/g1_b'), { state: 'approved' }));
+  await assertSucceeds(deleteDoc(doc(as('b'), 'ride_requests/g1_b')));
+});
+
+test('ride request: a third rider cannot delete somebody else\'s request', async () => {
+  await world(h);
+  await seed((db) => setDoc(doc(db, 'ride_requests/g1_b'), {
+    ride_id: 'g1', invitee: 'b', from_uid: 'a', from_name: 'A', ride_name: 'Run', state: 'approved', created_ms: 1,
+  }));
+  await assertFails(deleteDoc(doc(as('z'), 'ride_requests/g1_b')));
+});
+
 test('ride: the creator edits the plan', async () => {
   await world(h);
   await assertSucceeds(updateDoc(doc(as('a'), 'groups/g1'), { name: 'Renamed', pace: 'Relaxed', start_time_ms: 5 }));

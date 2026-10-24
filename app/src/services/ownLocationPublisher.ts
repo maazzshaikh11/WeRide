@@ -15,9 +15,15 @@ import {
   VerifiedLocationPayload,
 } from '@tracking/locationPublisher';
 import { VerifiedLocation } from '../models/verifiedLocation';
+import { MAX_USABLE_ACCURACY_M } from '@tracking/fixConsensus';
 
-// Same gates the route origin has always used (Phase 6 T-16).
-export const ACCEPTABLE_ACCURACY_M = 50;
+/**
+ * The same limit the tracking filter applies: a fix the filter accepted is
+ * usable, a worse one is not. (It used to be 50 m, which silently threw away
+ * every urban fix — the rider then had no position at all: no marker, no
+ * speed, no ETA and no hazard reports.)
+ */
+export const ACCEPTABLE_ACCURACY_M = MAX_USABLE_ACCURACY_M;
 
 /** True when a fix may be used as the rider's position for routing/reporting. */
 export function isUsableOwnFix(fix: VerifiedLocation): boolean {

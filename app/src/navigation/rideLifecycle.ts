@@ -73,3 +73,26 @@ export function leaveRoadToRecap(rideId: string): void {
   resetRideSession();
   resetRideFlow();
 }
+
+/** Kicked/unsubscribed phone lands on the Garage: session cleared, no Recap (the ride is no longer readable). */
+export function leaveRoadToGarage(): void {
+  if (navigationRef.isReady()) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the generic overload is awkward to satisfy here
+    (navigationRef as any).reset({ index: 0, routes: [{ name: 'GarageTabs' }] });
+  }
+  useAppStore.getState().setGroupId(null);
+  resetRideSession();
+  resetRideFlow();
+}
+
+/** The uid that vanished from the ride's member list (exactly one, and not me), else null. Names resolve in the caller. */
+export function leftMember(
+  prev: readonly string[] | undefined,
+  next: readonly string[] | undefined,
+  me: string | null,
+): string | null {
+  if (!prev || !next) return null;
+  const gone = prev.filter((u) => !next.includes(u));
+  if (gone.length !== 1 || gone[0] === me) return null;
+  return gone[0];
+}

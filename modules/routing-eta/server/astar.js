@@ -299,6 +299,16 @@ const isGeoPoint = (p) =>
   typeof p.lat === 'number' && Number.isFinite(p.lat) && p.lat >= -90 && p.lat <= 90 &&
   typeof p.lng === 'number' && Number.isFinite(p.lng) && p.lng >= -180 && p.lng <= 180;
 
+/** How long a route answer is reused (the client's own budget is 30 s). */
+export const ROUTE_CACHE_TTL_MS = 60_000;
+/** The route cache (origin+destination → the answer). Small and short-lived. */
+const ROUTE_CACHE = new Map();
+
+/** Test hook: forget every cached route (the cache is module-level). */
+export function __resetRouteCache() {
+  ROUTE_CACHE.clear();
+}
+
 export async function handleRoute(req, res) {
   try {
     // Validate required request fields (T-04.2)
@@ -340,6 +350,29 @@ export async function handleRoute(req, res) {
     const hazardsToAvoid = validHazards.filter((h) =>
       avoid_hazard_types.includes(h.hazard_type)
     );
+
+    // --- request cache -------------------------------------------------------
+    // Every /route call is a provider Directions request (Ola in production:
+    // 100k calls/month, shared by the whole crew). Two phones asking for the
+    // same origin/destination at the same time, or a client retrying, must not
+    // burn that quota. The cache is only used when there is no hazard to avoid —
+    // a hazard-aware route must never be served stale.
+    // (Diagnostics mode is never cached: the A/B block is attached after the
+    // cached answer, and it must be present on every response.)
+    const cacheKey = hazardsToAvoid.length === 0 && !isAbTestEnabled()
+      ? `${origin.lat.toFixed(5)},${origin.lng.toFixed(5)}>${destination.lat.toFixed(5)},${destination.lng.toFixed(5)}`
+      : null;
+    if (cacheKey) {
+      const hit = ROUTE_CACHE.get(cacheKey);
+      if (hit && hit.expiresAt > Date.now()) {
+        res.json({ ...hit.value, recalculated_at_hlc: `${Date.now()}:0`, route_cache: 'hit' });
+        return;
+      }
+      if (hit) ROUTE_CACHE.delete(cacheKey);
+    }
+    const rememberRoute = (value) => {
+      if (cacheKey) ROUTE_CACHE.set(cacheKey, { value, expiresAt: Date.now() + ROUTE_CACHE_TTL_MS });
+    };
 
     const now = new Date();
     let pathPoints; // [[lat, lng], ...] — contract order
@@ -487,6 +520,7 @@ export async function handleRoute(req, res) {
         `distance_km=${distanceKm.toFixed(2)} eta_min=${Math.round(eta_minutes)} eta_source=${eta.eta_source}`
     );
 
+    rememberRoute(response);
     res.json(response);
   } catch (e) {
     // Never echo internals (messages can carry paths, URLs with tokens, ...).

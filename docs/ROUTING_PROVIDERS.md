@@ -1,8 +1,14 @@
-# Routing & Geocoding Providers (Mapbox default, Ola opt-in)
+# Routing & Geocoding Providers (Ola in production, Mapbox kept as a switch)
 
 The routing server can obtain road routes and geocoding from more than one
-vendor behind a small interface. **Mapbox remains the default** — nothing
-changes unless you set an environment variable.
+vendor behind a small interface. **Production runs Ola Maps**
+(`ROUTING_PROVIDER=ola` on the deployed Cloud Run service); Mapbox stays in the
+code as a one-env-var switch, but the service has **no `MAPBOX_ACCESS_TOKEN`**, so
+the Mapbox provider is dormant and nothing calls it.
+
+The team's rule: **two data providers only** — Ola Maps for the roads, Google
+Places for every place search (on the app). The app's Mapbox token only renders
+the map; no Mapbox data API is called any more.
 
 > Scope: this is an incremental server-side integration. It does **not** migrate
 > the React Native map renderer (`@rnmapbox/maps` is untouched) and does **not**
@@ -31,10 +37,10 @@ geometry rather than invented.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ROUTING_PROVIDER` | `mapbox` | Primary road-routing + geocoding provider: `mapbox` or `ola`. Any other value falls back to `mapbox`. |
+| `ROUTING_PROVIDER` | `mapbox` (production sets `ola`) | Primary road-routing + geocoding provider: `mapbox` or `ola`. Any other value falls back to `mapbox`. |
 | `ROUTING_AB_TEST` | `false` | When `true`, also query the *other* provider for the same origin/destination and attach diagnostics. |
-| `MAPBOX_ACCESS_TOKEN` | – | Mapbox token (already required for the default provider). |
-| `OLA_MAPS_API_KEY` | – | Ola Maps API key. Required to select or compare against Ola. Never logged, never committed. |
+| `MAPBOX_ACCESS_TOKEN` | – | Mapbox token — **only needed to switch the server back to Mapbox**; the deployed service does not set it. |
+| `OLA_MAPS_API_KEY` | – | Ola Maps API key. Set in production. Never logged, never committed. |
 | `OLA_MAPS_BASE_URL` | `https://api.olamaps.io` | Override for tests / a proxy. |
 | `ETA_PRIORITY` | `model` | **Separate concern.** Chooses ETA between the ML model and the road duration; unrelated to which routing provider is used. |
 

@@ -10,7 +10,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import { strict as assert } from 'node:assert';
 import http from 'node:http';
 import { predictEta, predictEtaWithSource } from '../eta_model.js';
-import { handleRoute } from '../astar.js';
+import { handleRoute , __resetRouteCache } from '../astar.js';
 
 const realFetch = global.fetch;
 const realSidecarUrl = process.env.ETA_SIDECAR_URL;
@@ -51,6 +51,7 @@ afterEach(() => {
 // predictEtaWithSource: genuine model round-trip
 // ---------------------------------------------------------------------------
 
+beforeEach(() => { __resetRouteCache(); });
 test('reaches a live sidecar and reports source=model with the returned ETA', async () => {
   const { server, url } = await startFakeSidecar(() => ({ status: 200, body: { eta: 42 } }));
   process.env.ETA_SIDECAR_URL = url;

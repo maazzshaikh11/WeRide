@@ -211,12 +211,12 @@ describe('NetworkBanner', () => {
   it('recovered auto-dismisses after 2.5 s once, even when the parent re-renders', () => {
     jest.useFakeTimers();
     const onDismiss = jest.fn();
-    const t = render(<NetworkBanner state="recovered" riderName="Rider 1" onDismiss={() => onDismiss()} />);
+    const t = render(<NetworkBanner state="recovered" onDismiss={() => onDismiss()} />);
     act(() => {
       jest.advanceTimersByTime(2000);
     });
     // New onDismiss identity (parent re-render) must not restart the timer.
-    act(() => t.update(<NetworkBanner state="recovered" riderName="Rider 1" onDismiss={() => onDismiss()} />));
+    act(() => t.update(<NetworkBanner state="recovered" onDismiss={() => onDismiss()} />));
     act(() => {
       jest.advanceTimersByTime(600);
     });
@@ -224,13 +224,13 @@ describe('NetworkBanner', () => {
   });
 
   it('lost stays up and has no dismiss button', () => {
-    const t = render(<NetworkBanner state="lost" riderName="Rider 1" />);
+    const t = render(<NetworkBanner state="lost" />);
     expect(t.root.findAll((n) => n.props.accessibilityLabel === 'Dismiss notification')).toHaveLength(0);
   });
 
   it('recovered dismiss button calls onDismiss', () => {
     const onDismiss = jest.fn();
-    const t = render(<NetworkBanner state="recovered" riderName="Rider 1" onDismiss={onDismiss} />);
+    const t = render(<NetworkBanner state="recovered" onDismiss={onDismiss} />);
     act(() => real(t, 'Dismiss notification').props.onPress({}));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });

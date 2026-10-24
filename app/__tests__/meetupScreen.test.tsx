@@ -9,12 +9,14 @@ jest.mock('react-native-safe-area-context', () => ({
 const mockHandlers: { ride?: (r: any) => void; rollCall?: (d: any[]) => void; presence?: (d: any[]) => void } = {};
 const mockSetStatus = jest.fn().mockResolvedValue(undefined);
 const mockSetRollCall = jest.fn().mockResolvedValue(undefined);
+const mockRemoveMember = jest.fn().mockResolvedValue(undefined);
 jest.mock('../src/services/rideService', () => ({
   subscribeRide: (_id: string, cb: (r: any) => void) => { mockHandlers.ride = cb; return jest.fn(); },
   subscribeRollCall: (_id: string, cb: (d: any[]) => void) => { mockHandlers.rollCall = cb; return jest.fn(); },
   subscribePresence: (_id: string, cb: (d: any[]) => void) => { mockHandlers.presence = cb; return jest.fn(); },
   setRideStatus: (...a: unknown[]) => mockSetStatus(...a),
   setRollCall: (...a: unknown[]) => mockSetRollCall(...a),
+  removeRideMember: (...a: unknown[]) => mockRemoveMember(...a),
   setPresence: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../src/services/permissionsService', () => ({ getPermissionStatus: jest.fn().mockResolvedValue('granted') }));
@@ -181,6 +183,35 @@ describe('MeetupScreen', () => {
     expect(enabled.props.disabled).toBeFalsy();
     act(() => enabled.props.onPress());
     expect(mockSetStatus).toHaveBeenCalledWith('r1', 'live');
+  });
+
+  it('the lead can take a rider who never turns up out of the ride (with a confirm step)', async () => {
+    useAppStore.setState({ userId: 'lead' });
+    const l = await mount();
+    emit(baseRide(), [{ uid: 'me', state: 'ready', updated_ms: 1 }]);
+
+    // The rider who is not ready is listed for the lead, with a remove button.
+    const remove = l.root.findAll((n) => n.props.accessibilityLabel === 'Remove Zoya Khan from the ride' && typeof n.props.onPress === 'function')[0];
+    expect(remove).toBeDefined();
+
+    // First tap only asks for confirmation.
+    act(() => remove.props.onPress());
+    expect(mockRemoveMember).not.toHaveBeenCalled();
+    const confirm = l.root.findAll((n) => n.props.accessibilityLabel === 'Yes, remove Zoya Khan from the ride' && typeof n.props.onPress === 'function')[0];
+    expect(confirm).toBeDefined();
+
+    await act(async () => {
+      confirm.props.onPress();
+      await Promise.resolve();
+    });
+    expect(mockRemoveMember).toHaveBeenCalledWith('r1', 'zoya');
+  });
+
+  it('a member who is not the lead cannot remove anybody', async () => {
+    useAppStore.setState({ userId: 'zoya' });
+    const m = await mount();
+    emit(baseRide(), [{ uid: 'me', state: 'ready', updated_ms: 1 }]);
+    expect(m.root.findAll((n) => n.props.accessibilityLabel === 'Remove Zoya Khan from the ride')).toHaveLength(0);
   });
 
   it('when every member is ready the LEAD’s phone starts the roll-out; a member’s phone does not', async () => {

@@ -56,6 +56,12 @@ export function isValidLocation(j: unknown): j is Record<string, any> {
  * Returns null if the string is malformed in any way. Never throws.
  */
 export function extractHlcPhysical(timestampHlc: string): number | null {
+  const parsed = parseHlc(timestampHlc);
+  return parsed ? parsed.physical : null;
+}
+
+/** The canonical "physical_ms:counter" pair, or null when the string is malformed. */
+function parseHlc(timestampHlc: string): { physical: number; counter: number } | null {
   if (typeof timestampHlc !== 'string') {
     return null;
   }
@@ -78,7 +84,28 @@ export function extractHlcPhysical(timestampHlc: string): number | null {
     return null;
   }
 
-  return physical;
+  return { physical, counter };
+}
+
+/**
+ * May the payload with HLC `a` replace the one with HLC `b`?
+ *
+ * The store uses this to keep the newest fix per rider: a late OLD payload (a
+ * Firestore seed of last-known positions, a packet replayed after a reconnect)
+ * must never move a crew avatar back to where the rider used to be.
+ *
+ * Order is by physical time, then by the counter within the same millisecond.
+ * The same HLC is the SAME event, so the incoming content wins (it is the
+ * freshest copy of it). An unparsable HLC is undatable: it may not displace a
+ * parsable fix, but with nothing parsable to compare against it is taken.
+ */
+export function hlcCanReplace(a: string, b: string): boolean {
+  const pa = parseHlc(a);
+  const pb = parseHlc(b);
+  if (!pb) return true; // nothing parsable to compare against — take the incoming one
+  if (!pa) return false; // undatable — keep the last good fix
+  if (pa.physical !== pb.physical) return pa.physical > pb.physical;
+  return pa.counter >= pb.counter;
 }
 
 /**
@@ -172,12 +199,13 @@ export const MARKER_INK_DARK = '#10110E';
  *  - stale (GREY): hollow dot — page colour fill, `ink3` ring and initials
  *  - SOS / spoofed (RED): `bad` fill, white initials
  *  - far (separated from the crew): crew colour with a `pri` ring
+ *  - speaking (crew voice): crew colour with an `ok` (green) ring
  */
 export function riderMarkerLook(
-  input: { state: MarkerState; avatar: string; sos?: boolean; far?: boolean },
+  input: { state: MarkerState; avatar: string; sos?: boolean; far?: boolean; speaking?: boolean },
   palette: MarkerLookPalette,
 ): MarkerLook {
   if (input.sos || input.state === 'RED') return { fill: palette.bad, ring: palette.bg, text: '#FFFFFF' };
   if (input.state === 'GREY') return { fill: palette.bg, ring: palette.ink3, text: palette.ink3 };
-  return { fill: input.avatar, ring: input.far ? palette.pri : palette.bg, text: MARKER_INK_DARK };
+  return { fill: input.avatar, ring: input.speaking ? palette.ok : input.far ? palette.pri : palette.bg, text: MARKER_INK_DARK };
 }

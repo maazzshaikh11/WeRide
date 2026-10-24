@@ -88,6 +88,8 @@ export interface VoxClientListener {
   onSessionState?(state: VoxSessionState): void;
   onPeersChanged?(peers: VoxPeerState[]): void;
   onPeerSpeaking?(riderId: string, speaking: boolean): void;
+  /** Local mic activity, detected from the outbound track's audio level. */
+  onLocalSpeaking?(speaking: boolean): void;
 }
 
 export interface VoxClientParams {
@@ -148,6 +150,7 @@ export class VoxClient {
   private _muted = true; // push-to-talk: the mic stays closed until the talk button is held
   private _sessionState: VoxSessionState = 'idle';
   private _started = false;
+  private _statsTimer?: ReturnType<typeof setInterval>;
 
   /** Dev diagnostics: report this client's WebRTC lifecycle to the server log. */
   private _dbg(msg: string): void {
@@ -184,6 +187,7 @@ export class VoxClient {
     this._localStream?.getTracks().forEach((t) => {
       (t as { enabled: boolean }).enabled = !muted;
     });
+    if (muted && this._voiceActive) this.setVoiceActive(false);
   }
 
   /** Live peer state for UI. Returns a fresh array each call. */
@@ -227,7 +231,12 @@ export class VoxClient {
     this.socket.on('reconnect', this._onReconnect);
 
     // Push-to-talk mode: the mic is closed until setMuted(false).
-    if (!this._audioSource) this.setMuted(true);
+    if (!this._audioSource) {
+      // Call-like channel: open mic from the moment we join; speaking is
+      // detected from the track's audio level and broadcast automatically.
+      this.setMuted(false);
+      this._startTalkDetection();
+    }
 
     if (!(await this._joinRoom())) {
       await this.stop();
@@ -259,8 +268,35 @@ export class VoxClient {
   setVoiceActive(active: boolean): void {
     if (this._voiceActive === active) return;
     this._voiceActive = active;
+    this._listener?.onLocalSpeaking?.(active);
     this.socket.emit('voice_active', active);
     this._emitPeers();
+  }
+
+  /** Room-level speaking detection: WebRTC reports the outbound track's audio
+   *  level (0..1 RMS) in getStats — no mic frames needed. Speech sits well
+   *  above room noise, and a lower drop-out threshold keeps the flag from
+   *  flickering between words. */
+  private _startTalkDetection(): void {
+    if (this._statsTimer) return;
+    this._statsTimer = setInterval(() => { void this._pollSpeaking(); }, 300);
+  }
+
+  private async _pollSpeaking(): Promise<void> {
+    if (!this._started) return;
+    if (this._muted) { this.setVoiceActive(false); return; }
+    let level = 0;
+    for (const entry of this._peers.values()) {
+      try {
+        (await (entry.pc as any).getStats())?.forEach?.((s: Record<string, unknown>) => {
+          const inbound = s.type === 'inbound-rtp' || s.type === 'remote-inbound-rtp' || s.type === 'track' || s.isRemote === true;
+          const a = s.audioLevel;
+          if (!inbound && typeof a === 'number' && Number.isFinite(a) && a > level) level = a;
+        });
+      } catch { /* peer closed mid-poll */ }
+    }
+    const active = this._voiceActive ? level > 0.03 : level > 0.05;
+    this.setVoiceActive(active);
   }
 
   /**
@@ -288,6 +324,10 @@ export class VoxClient {
   }
 
   async stop(): Promise<void> {
+    if (this._statsTimer) {
+      clearInterval(this._statsTimer);
+      this._statsTimer = undefined;
+    }
     this.socket.off('peers', this._onPeers);
     this.socket.off('peer-joined', this._onPeerJoined);
     this.socket.off('peer-left', this._onPeerLeft);

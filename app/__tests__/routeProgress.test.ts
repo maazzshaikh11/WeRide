@@ -1,4 +1,4 @@
-import { formatTurnDistance, isStraightLineEstimate, nextTurn, routeProgress } from '../src/utils/routeProgress';
+import { createOffRouteWatcher, deviationFromPath, formatTurnDistance, isStraightLineEstimate, nextTurn, routeProgress, turnAngleAt, turnIconForAngle } from '../src/utils/routeProgress';
 
 describe('isStraightLineEstimate', () => {
   it('flags exactly the degraded [origin, destination] signature', () => {
@@ -98,5 +98,140 @@ describe('nextTurn (turn-by-turn)', () => {
     expect(formatTurnDistance(30)).toBe('now');
     expect(formatTurnDistance(250)).toBe('in 250 m');
     expect(formatTurnDistance(1249)).toBe('in 1.2 km');
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// The turn arrow comes from the GEOMETRY of the drawn route, not from a text field
+// ---------------------------------------------------------------------------
+
+describe('turnIconForAngle', () => {
+  it('a straight road is straight', () => {
+    expect(turnIconForAngle(0)).toBe('aup');
+    expect(turnIconForAngle(15)).toBe('aup');
+    expect(turnIconForAngle(-18)).toBe('aup');
+  });
+  it('a positive angle is a right turn, a negative one a left turn', () => {
+    expect(turnIconForAngle(45)).toBe('aright');
+    expect(turnIconForAngle(90)).toBe('aright');
+    expect(turnIconForAngle(-45)).toBe('aleft');
+    expect(turnIconForAngle(-90)).toBe('aleft');
+  });
+  it('a half turn is a u-turn', () => {
+    expect(turnIconForAngle(170)).toBe('auturn');
+    expect(turnIconForAngle(-170)).toBe('auturn');
+  });
+});
+
+describe('turnAngleAt (geometry of the drawn route)', () => {
+  // North for 1 km, then east for 1 km. The joint is a RIGHT turn.
+  const rightPath = [{ lat: 0, lng: 0 }, { lat: 0.01, lng: 0 }, { lat: 0.01, lng: 0.01 }];
+  const leftPath = [{ lat: 0, lng: 0 }, { lat: 0.01, lng: 0 }, { lat: 0.01, lng: -0.01 }];
+  const straightPath = [{ lat: 0, lng: 0 }, { lat: 0.01, lng: 0 }, { lat: 0.02, lng: 0 }];
+
+  it('a right turn is positive', () => {
+    expect(turnAngleAt(rightPath, { lat: 0.01, lng: 0 })!).toBeCloseTo(90, 0);
+  });
+  it('a left turn is negative', () => {
+    expect(turnAngleAt(leftPath, { lat: 0.01, lng: 0 })!).toBeCloseTo(-90, 0);
+  });
+  it('a straight road has no turn', () => {
+    expect(turnAngleAt(straightPath, { lat: 0.01, lng: 0 })!).toBeCloseTo(0, 0);
+  });
+  it('no geometry, no angle', () => {
+    expect(turnAngleAt(null, { lat: 0, lng: 0 })).toBeNull();
+    expect(turnAngleAt([{ lat: 0, lng: 0 }, { lat: 0.01, lng: 0 }], { lat: 0, lng: 0 })).toBeNull();
+  });
+});
+
+describe('nextTurn with the rider heading (the "it says left when I must turn right" bug)', () => {
+  // North, then east. The maneuver at (0.01, 0) is a right turn.
+  const path = [[0, 0], [0.01, 0], [0.01, 0.01]];
+  const steps = () => [
+    { lat: 0.01, lng: 0, instruction: 'Turn right', distance: 100, driveTime: 20, maneuverType: 'turn', modifier: 'right' },
+  ];
+
+  it('a rider heading towards the turn gets it, with the geometric angle', () => {
+    const g = nextTurn(path, { lat: 0.005, lng: 0 }, steps(), 0)!;
+    expect(g).not.toBeNull();
+    expect(g.angleDeg!).toBeCloseTo(90, 0);
+    expect(turnIconForAngle(g.angleDeg!)).toBe('aright');
+  });
+
+  it('a rider who already took the turn (now heading east) is not shown it again', () => {
+    expect(nextTurn(path, { lat: 0.005, lng: 0 }, steps(), 90)).toBeNull();
+  });
+
+  it('a rider heading away from the route still gets the turn (the route has not changed)', () => {
+    const g = nextTurn(path, { lat: 0.005, lng: 0 }, steps(), 270)!;
+    expect(g).not.toBeNull();
+    expect(g.angleDeg!).toBeCloseTo(90, 0);
+  });
+
+  it('without a heading the turn is still shown (the geometry decides the arrow)', () => {
+    const g = nextTurn(path, { lat: 0.005, lng: 0 }, steps(), null)!;
+    expect(g.angleDeg!).toBeCloseTo(90, 0);
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Off-route detection: re-route when the rider LEAVES the road
+// ---------------------------------------------------------------------------
+
+describe('deviationFromPath', () => {
+  // A due-east road along the equator: (0,0) → (0, 0.01).
+  const path = [[0, 0], [0, 0.01]];
+
+  it('is zero on the road and grows away from it', () => {
+    expect(deviationFromPath(path, { lat: 0, lng: 0.005 })!).toBeLessThan(1);
+    // ~1.1 km north of the road (0.01° latitude).
+    expect(deviationFromPath(path, { lat: 0.01, lng: 0.005 })!).toBeGreaterThan(1000);
+  });
+
+  it('has nothing to say without a route or a position', () => {
+    expect(deviationFromPath(null, { lat: 0, lng: 0 })).toBeNull();
+    expect(deviationFromPath(path, null)).toBeNull();
+    expect(deviationFromPath([[0, 0]], { lat: 0, lng: 0 })).toBeNull();
+  });
+});
+
+describe('createOffRouteWatcher', () => {
+  const path = [[0, 0], [0, 0.01]];
+  const onRoad = { lat: 0, lng: 0.005 };
+  const offRoad = { lat: 0.01, lng: 0.005 }; // ~1.1 km away
+
+  it('says nothing while the rider is on the road', () => {
+    const w = createOffRouteWatcher();
+    expect(w.update(path, onRoad, 1000)).toBe(false);
+    expect(w.update(path, onRoad, 9000)).toBe(false);
+  });
+
+  it('a short deviation (a wrong lane) is not a detour', () => {
+    const w = createOffRouteWatcher();
+    expect(w.update(path, offRoad, 1000)).toBe(false); // the streak starts
+    expect(w.update(path, offRoad, 3000)).toBe(false); // still inside the hold window
+  });
+
+  it('a sustained deviation is a detour', () => {
+    const w = createOffRouteWatcher();
+    expect(w.update(path, offRoad, 1000)).toBe(false);
+    expect(w.update(path, offRoad, 6000)).toBe(true); // 5 s later
+    expect(w.update(path, offRoad, 7000)).toBe(true); // and it stays true
+  });
+
+  it('coming back onto the road clears the streak', () => {
+    const w = createOffRouteWatcher();
+    w.update(path, offRoad, 1000);
+    expect(w.update(path, onRoad, 2000)).toBe(false);
+    // A new deviation starts a new streak.
+    expect(w.update(path, offRoad, 3000)).toBe(false);
+  });
+
+  it('without a route it never claims the rider is off it', () => {
+    const w = createOffRouteWatcher();
+    expect(w.update(null, offRoad, 1000)).toBe(false);
+    expect(w.update(null, offRoad, 9000)).toBe(false);
   });
 });

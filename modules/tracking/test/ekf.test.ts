@@ -108,6 +108,110 @@ describe('EKF cold-start initialize (device-found divergence fix)', () => {
   });
 });
 
+describe('EKF rides a real track (device-found fusion bugs)', () => {
+  /** A straight 8 m/s track north, one fix per second, 10 m accuracy. */
+  function ride(ekf: Ekf, seconds: number, mps: number, accuracyM = 10, aided = true): void {
+    let lat = ekf.lat;
+    for (let t = 0; t < seconds; t++) {
+      lat += mps / Ekf.METERS_PER_DEGREE_LAT;
+      if (aided) ekf.updateSpeed(mps, 0.5);
+      ekf.update(lat, ekf.lng, accuracyM);
+    }
+  }
+
+  test('the speed state converges to the ridden speed instead of staying 0', () => {
+    // The device published speed_mps = 0 for a whole ride: with a diagonal
+    // initial covariance the speed row of the Kalman gain is exactly the
+    // position/speed cross-covariance, which is 0, so the speed is never
+    // corrected from the track and stays at its dead-reckoned value.
+    const ekf = new Ekf({ lat: 19.0, lng: 72.0 });
+    ekf.initialize(19.0, 72.0, 0);
+
+    ride(ekf, 60, 8);
+
+    expect(ekf.speed).toBeGreaterThan(5);
+    expect(ekf.speed).toBeLessThan(11);
+  });
+
+  test('even without speed aiding the track corrects the speed (it used to stay 0)', () => {
+    const ekf = new Ekf({ lat: 19.0, lng: 72.0 });
+    ekf.initialize(19.0, 72.0, 0);
+
+    ride(ekf, 60, 8, 10, false);
+
+    expect(ekf.speed).toBeGreaterThan(0.5);
+  });
+
+  test('even riding east, without speed aiding, the track corrects the speed', () => {
+    // The position/speed correlation was only seeded for the lat (north) axis
+    // and the position/heading one only for the lng (east) axis, so an
+    // eastbound ride with no Doppler aid left the speed uncorrected at 0.
+    const ekf = new Ekf({ lat: 19.0, lng: 72.0 });
+    ekf.initialize(19.0, 72.0, 90);
+    let lng = ekf.lng;
+    for (let t = 0; t < 60; t++) {
+      lng += 8 / Ekf.METERS_PER_DEGREE_LAT;
+      ekf.update(ekf.lat, lng, 10); // no speed aiding anywhere
+    }
+    expect(ekf.speed).toBeGreaterThan(0.5);
+    // The extra coupling must not drag the heading off east: a constant-rho
+    // seed on a due-east track drifts it to ~154 deg.
+    const heading = ((ekf.heading % 360) + 360) % 360;
+    expect(heading).toBeGreaterThan(45);
+    expect(heading).toBeLessThan(135);
+  });
+
+  test('the heading state converges to the direction of travel', () => {
+    const ekf = new Ekf({ lat: 19.0, lng: 72.0 });
+    ekf.initialize(19.0, 72.0, 0);
+
+    ride(ekf, 60, 8);
+
+    // Heading is degrees clockwise from north; the track runs north.
+    const heading = ((ekf.heading % 360) + 360) % 360;
+    expect(heading).toBeLessThan(45);
+  });
+
+  test('the heading stays normalised inside [0, 360) after updates', () => {
+    const ekf = new Ekf({ lat: 19.0, lng: 72.0 });
+    ekf.initialize(19.0, 72.0, 350);
+
+    for (let i = 0; i < 40; i++) {
+      ekf.predict(1.0, 0, 30); // a fast right turn drives the heading past 360
+      ekf.update(ekf.lat + 0.00001, ekf.lng, 10);
+    }
+
+    expect(ekf.heading).toBeGreaterThanOrEqual(0);
+    expect(ekf.heading).toBeLessThan(360);
+  });
+
+  test('a fix with a poor reported accuracy is not treated as a spoof', () => {
+    // A network (cell/wifi) fix can be a kilometre off but reports that
+    // accuracy. Judging it against a 10 m measurement noise made every such
+    // fix look like a spoof, which latched the detector and froze the filter.
+    const ekf = new Ekf({ lat: 19.0, lng: 72.0 });
+    ekf.initialize(19.0, 72.0, 0);
+
+    for (let i = 0; i < 5; i++) {
+      ekf.update(19.01, 72.01, 2000);
+    }
+
+    expect(ekf.spoofFlag).toBe(false);
+  });
+
+  test('a genuinely wild but precise fix is still flagged as a spoof', () => {
+    // The anti-spoof contract must survive the looser measurement noise.
+    const ekf = new Ekf({ lat: 19.0, lng: 72.0 });
+    ekf.initialize(19.0, 72.0, 0);
+
+    for (let i = 0; i < 5; i++) {
+      ekf.update(19.02, 72.02, 5); // 2.2 km away, claimed to be 5 m accurate
+    }
+
+    expect(ekf.spoofFlag).toBe(true);
+  });
+});
+
 describe('SpoofDetector', () => {
   test('triggers after N consecutive above-threshold', () => {
     const d = new SpoofDetector({ threshold: 5.0, triggerTicks: 3 });

@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- SOS: texts the rider's own emergency contacts from this phone's SIM (SmsManager) — works with no data. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- Android 13+ reads the SIM group id inside the SMS routine; without this the send fails with
+         SecurityException(getGroupIdLevel1) on some phones (seen on a Pixel 7a). Best effort, never a gate. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Ride tracking foreground service (type: location). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
@@ -37,6 +40,13 @@
       android:dataExtractionRules="@xml/data_extraction_rules"
       android:networkSecurityConfig="@xml/network_security_config"
       android:theme="@style/AppTheme">
+      <!-- Ride tracking foreground service: keeps the ride alive (and the crew able to see the rider)
+           while the app is in the background. -->
+      <service
+        android:name=".RideService"
+        android:exported="false"
+        android:foregroundServiceType="location" />
+
       <activity
         android:name=".MainActivity"
         android:label="@string/app_name"

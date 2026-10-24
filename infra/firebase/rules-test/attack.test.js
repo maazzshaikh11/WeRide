@@ -174,11 +174,46 @@ test('attack: a crew member adds a friend to member_ids without the friend going
   await assertFails(updateDoc(doc(as('b'), 'crews/c1'), { member_ids: arrayUnion('friend') }));
   await assertFails(updateDoc(doc(as('b'), 'groups/g1'), { member_ids: arrayUnion('friend') }));
 });
+test('attack: the lead takes out more than one rider, or takes out itself', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'groups/g3'), groupDoc({ created_by: 'a', member_ids: ['a', 'b', 'c'] })); });
+  // two riders at once
+  await assertFails(updateDoc(doc(as('a'), 'groups/g3'), { member_ids: ['a'] }));
+  // the lead cannot drop itself
+  await assertFails(updateDoc(doc(as('a'), 'groups/g3'), { member_ids: ['b', 'c'] }));
+  // and the removal must not smuggle other fields in
+  await assertFails(updateDoc(doc(as('a'), 'groups/g3'), { member_ids: ['a', 'c'], name: 'hijacked' }));
+});
+
 test('attack: a member removes ANOTHER member (leaving "as someone else")', async () => {
   await assertFails(updateDoc(doc(as('b'), 'crews/c1'), { member_ids: arrayRemove('a') }));
   await assertFails(updateDoc(doc(as('b'), 'groups/g1'), { member_ids: arrayRemove('a') }));
 });
-test('attack: a member "leaves" but smuggles another change into the same write', async () => {
+
+test('attack: taking over somebody else\'s display name, or answering somebody else\'s request', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'usernames/maaz'), { uid: 'a', name: 'Maaz', created_ms: 1 });
+    await setDoc(doc(db, 'ride_requests/g1_b'), { ride_id: 'g1', invitee: 'b', from_uid: 'a', from_name: 'A', ride_name: 'Run', state: 'pending', created_ms: 1 });
+  });
+  // a name that is taken cannot be taken over
+  await assertFails(setDoc(doc(as('b'), 'usernames/maaz'), { uid: 'b', name: 'Maaz' }));
+  await assertFails(updateDoc(doc(as('b'), 'usernames/maaz'), { uid: 'b' }));
+  await assertFails(deleteDoc(doc(as('b'), 'usernames/maaz')));
+  // a request addressed to somebody else cannot be answered, and a request cannot be forged as approved
+  await assertFails(updateDoc(doc(as('a'), 'ride_requests/g1_b'), { state: 'approved' }));
+  await assertFails(setDoc(doc(as('b'), 'ride_requests/g1_b'), { ride_id: 'g1', invitee: 'b', from_uid: 'b', state: 'approved' }));
+  // and a rider cannot join a ride without an approved request
+  await assertFails(updateDoc(doc(as('c'), 'groups/g1'), { member_ids: arrayUnion('c') }));
+});
+test('attack: a non-member forges an invitation into a ride, in someone else\'s name', async () => {
+  // 'z' is in no ride: the invitation would appear in the crew as "Ashok Bhati invited you"
+  await assertFails(setDoc(doc(as('z'), 'ride_requests/g1_c'), {
+    ride_id: 'g1', invitee: 'c', from_uid: 'z', from_name: 'Ashok Bhati', ride_name: 'Run', state: 'pending', created_ms: 1,
+  }));
+  // and no invitation can point at a ride that does not exist
+  await assertFails(setDoc(doc(as('a'), 'ride_requests/g9_c'), {
+    ride_id: 'g9', invitee: 'c', from_uid: 'a', from_name: 'A', ride_name: 'Run', state: 'pending', created_ms: 1,
+  }));
+});test('attack: a member "leaves" but smuggles another change into the same write', async () => {
   await assertFails(updateDoc(doc(as('b'), 'crews/c1'), { member_ids: arrayRemove('b'), name: 'x' }));
   await assertFails(updateDoc(doc(as('b'), 'groups/g1'), { member_ids: arrayRemove('b'), created_by: 'b' }));
   await assertFails(updateDoc(doc(as('b'), 'crews/c1'), { member_ids: arrayRemove('b'), 'roles.b': 'lead' }));

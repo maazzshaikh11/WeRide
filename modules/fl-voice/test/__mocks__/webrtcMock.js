@@ -64,7 +64,20 @@ class MockRTCPeerConnection {
     this.tracks = [];
     this.iceCandidates = [];
     this.closed = false;
+    /** Outbound mic level (0..1 RMS) — what getStats() reports as audioLevel. */
+    this.audioLevel = 0;
     MockRTCPeerConnection.instances.push(this);
+  }
+
+  // libwebrtc reports the local track's level on a media-source entry; inbound
+  // entries are excluded by the client's talk detection.
+  async getStats() {
+    const level = this.audioLevel;
+    return {
+      forEach(cb) {
+        cb({ type: 'media-source', audioLevel: level });
+      },
+    };
   }
 
   // react-native-webrtc v118+ returns a PLAIN { type, sdp } object from

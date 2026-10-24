@@ -31,13 +31,22 @@ const nativeSms = (): SmsNative | null => {
 /**
  * Ask for the SMS permission (Android; `true` when it was granted before). Asked when a contact is saved
  * (AddContactSheet) so an emergency never starts with a system dialog on top of the red screen.
+ * READ_PHONE_STATE rides along because Android 13+ reads the SIM group id inside the SMS routine and
+ * fails with SecurityException(getGroupIdLevel1) without it; SEND_SMS stays the only gate.
  */
 export async function requestSmsPermission(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
   try {
-    const perm = PermissionsAndroid.PERMISSIONS.SEND_SMS;
-    if (await PermissionsAndroid.check(perm)) return true;
-    return (await PermissionsAndroid.request(perm)) === PermissionsAndroid.RESULTS.GRANTED;
+    const sms = PermissionsAndroid.PERMISSIONS.SEND_SMS;
+    const phone = PermissionsAndroid.PERMISSIONS.READ_PHONE_STATE;
+    if (await PermissionsAndroid.check(sms)) {
+      // Await it: the SMS routine needs this grant to finish the send, so a
+      // dialog fired and forgotten would just produce a failed text.
+      if (!(await PermissionsAndroid.check(phone))) await PermissionsAndroid.request(phone);
+      return true;
+    }
+    const granted = await PermissionsAndroid.requestMultiple([sms, phone]);
+    return granted[sms] === PermissionsAndroid.RESULTS.GRANTED;
   } catch {
     return false;
   }

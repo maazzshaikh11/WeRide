@@ -1,4 +1,4 @@
-import { geocodeSearch, geocodeSearchStrict, geocodingAvailable, reverseGeocode, setGoogleMapsKey } from '../src/utils/geocode';
+import { geocodeSearch, geocodeSearchStrict, reverseGeocode, setGoogleMapsKey } from '../src/utils/geocode';
 
 const mockFetch = jest.fn();
 (globalThis as any).fetch = mockFetch;
@@ -8,21 +8,32 @@ const ok = (features: unknown[]) => ({ ok: true, status: 200, json: async () => 
 describe('geocode', () => {
   beforeEach(() => mockFetch.mockReset());
 
-  test('strict: maps Mapbox features', async () => {
-    mockFetch.mockResolvedValue(ok([{ place_name: 'Pune, India', center: [73.85, 18.52] }]));
-    await expect(geocodeSearchStrict('pune')).resolves.toEqual([{ label: 'Pune, India', lat: 18.52, lng: 73.85 }]);
-  });
-
-  test('strict: falls back to OSM (Photon) when Mapbox has no match', async () => {
+  test('strict: maps OSM Photon features', async () => {
     mockFetch.mockImplementation((url: string) => {
-      if (url.includes('mapbox')) return Promise.resolve(ok([]));
       if (url.includes('photon')) {
         return Promise.resolve({
           ok: true,
           status: 200,
           json: async () => ({
-            features: [{ properties: { name: 'AP shah Institute of Technology', city: 'Thane', country: 'India' }, geometry: { coordinates: [72.97, 19.22] } }],
+            features: [{ properties: { name: 'Pune', city: 'Maharashtra', country: 'India' }, geometry: { coordinates: [73.85, 18.52] } }],
           }),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => [] });
+    });
+    await expect(geocodeSearchStrict('pune')).resolves.toEqual([
+      { label: 'Pune, Maharashtra, India', lat: 18.52, lng: 73.85 },
+    ]);
+  });
+
+  test('strict: Nominatim answers when Photon has no match', async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes('photon')) return Promise.resolve(ok([]));
+      if (url.includes('nominatim')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => [{ display_name: 'AP shah Institute of Technology, Thane, India', lat: '19.22', lon: '72.97' }],
         });
       }
       return Promise.resolve({ ok: true, status: 200, json: async () => [] });
@@ -60,16 +71,31 @@ describe('geocode', () => {
   });
 
   test('strict: throws on network failure and on HTTP error', async () => {
-    mockFetch.mockRejectedValueOnce(new Error('offline'));
+    // Both OSM sources have to fail for the search to count as unavailable.
+    mockFetch.mockRejectedValue(new Error('offline'));
     await expect(geocodeSearchStrict('pune')).rejects.toThrow('offline');
-    mockFetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
+    mockFetch.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
     await expect(geocodeSearchStrict('pune')).rejects.toThrow(/500/);
   });
 
+  test('one OSM source failing still answers from the other', async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes('photon')) return Promise.reject(new Error('photon down'));
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => [{ display_name: 'Lonavala, Maharashtra, India', lat: '18.75', lon: '73.4' }],
+      });
+    });
+    await expect(geocodeSearchStrict('lonavala')).resolves.toEqual([
+      { label: 'Lonavala, Maharashtra, India', lat: 18.75, lng: 73.4 },
+    ]);
+  });
+
   test('geocodeSearch still swallows failures', async () => {
-    mockFetch.mockRejectedValueOnce(new Error('offline'));
+    mockFetch.mockRejectedValue(new Error('offline'));
     await expect(geocodeSearch('pune')).resolves.toEqual([]);
-    mockFetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
+    mockFetch.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
     await expect(geocodeSearch('pune')).resolves.toEqual([]);
   });
 });
@@ -130,12 +156,23 @@ describe('geocode with a Google Maps key', () => {
     ]);
   });
 
-  test('falls back to Mapbox when Google has no match', async () => {
+  test('falls back to OSM (Photon) when Google has no match', async () => {
     mockFetch.mockImplementation((url: string) => {
       if (url.includes('places.googleapis.com')) return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
-      return Promise.resolve(ok([{ place_name: 'Pune, India', center: [73.85, 18.52] }]));
+      if (url.includes('photon')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            features: [{ properties: { name: 'Pune', city: 'Maharashtra', country: 'India' }, geometry: { coordinates: [73.85, 18.52] } }],
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => [] });
     });
-    await expect(geocodeSearchStrict('pune')).resolves.toEqual([{ label: 'Pune, India', lat: 18.52, lng: 73.85 }]);
+    await expect(geocodeSearchStrict('pune')).resolves.toEqual([
+      { label: 'Pune, Maharashtra, India', lat: 18.52, lng: 73.85 },
+    ]);
   });
 
   test('along a route: only places on the way, ordered from the start, one call per anchor', async () => {
@@ -182,7 +219,7 @@ describe('geocode with a Google Maps key', () => {
     ).resolves.toEqual([{ label: 'On Route Pump', lat: 19.1, lng: 72.9 }]);
   });
 
-  test('a rejected Google key degrades to Mapbox instead of breaking search', async () => {
+  test('a rejected Google key degrades to OSM instead of breaking search', async () => {
     mockFetch.mockImplementation((url: string) => {
       if (url.includes('places.googleapis.com')) {
         return Promise.resolve({
@@ -191,9 +228,20 @@ describe('geocode with a Google Maps key', () => {
           json: async () => ({ error: { message: 'Requests from this Android client application com.weride are blocked.' } }),
         });
       }
-      return Promise.resolve(ok([{ place_name: 'Pune, India', center: [73.85, 18.52] }]));
+      if (url.includes('photon')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            features: [{ properties: { name: 'Pune', city: 'Maharashtra', country: 'India' }, geometry: { coordinates: [73.85, 18.52] } }],
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => [] });
     });
-    await expect(geocodeSearchStrict('pune')).resolves.toEqual([{ label: 'Pune, India', lat: 18.52, lng: 73.85 }]);
+    await expect(geocodeSearchStrict('pune')).resolves.toEqual([
+      { label: 'Pune, Maharashtra, India', lat: 18.52, lng: 73.85 },
+    ]);
   });
 
   test('reverse geocode uses the Google short place name', async () => {
@@ -215,15 +263,28 @@ describe('geocode with a Google Maps key', () => {
     expect(mockFetch.mock.calls[0][0]).toContain('maps.googleapis.com/maps/api/geocode');
   });
 
-  test('reverse geocode falls back to Mapbox when Google finds nothing', async () => {
+  test('reverse geocode falls back to Nominatim when Google finds nothing', async () => {
     mockFetch.mockImplementation((url: string) => {
       if (url.includes('googleapis')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ results: [] }) });
-      return Promise.resolve({ ok: true, status: 200, json: async () => ({ features: [{ text: 'Viman Nagar' }] }) });
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ name: 'Viman Nagar' }) });
     });
-    await expect(reverseGeocode(18.56, 73.91, 'mapbox-token')).resolves.toBe('Viman Nagar');
+    await expect(reverseGeocode(18.56, 73.91)).resolves.toBe('Viman Nagar');
   });
+});
 
-  test('geocoding counts as available with only a Google key', () => {
-    expect(geocodingAvailable(null)).toBe(true);
+describe('only two data providers', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+    setGoogleMapsKey('test-key');
+  });
+  afterAll(() => setGoogleMapsKey(null));
+
+  test('place search and reverse geocoding never call a Mapbox data API', async () => {
+    mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
+    await geocodeSearchStrict('pune').catch(() => undefined);
+    await reverseGeocode(19.06, 72.83).catch(() => undefined);
+    const urls = mockFetch.mock.calls.map((c) => String(c[0]));
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.some((u) => u.includes('api.mapbox.com'))).toBe(false);
   });
 });

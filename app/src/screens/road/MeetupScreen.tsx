@@ -22,7 +22,7 @@ import { usePrefsStore } from '../../store/prefsStore';
 import { useRidersStore } from '../../store/ridersStore';
 import { useToastStore } from '../../store/toastStore';
 import { resetRideSession } from '../../store/rideSession';
-import { setRideStatus, setRollCall } from '../../services/rideService';
+import { setRideStatus, setRollCall, removeRideMember } from '../../services/rideService';
 import { getPermissionStatus } from '../../services/permissionsService';
 import { useVoiceStore } from '../../hooks/useVoiceChannel';
 import { P } from '../../models/paths';
@@ -53,6 +53,8 @@ export default function MeetupScreen({ navigation, route }: Props) {
     mapPill: { position: 'absolute', left: 10, top: 10 },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     ctaRow: { flexDirection: 'row', gap: 10 },
+    memberRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1.5 },
+    memberDot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   }));
   const uid = useAppStore((st) => st.userId);
   const push = useToastStore((st) => st.push);
@@ -157,6 +159,24 @@ export default function MeetupScreen({ navigation, route }: Props) {
     });
   }, [groupId, uid, meReady, push]);
 
+  // The lead can take a rider who never turns up out of the ride, so one absent
+  // rider cannot block the roll call for everybody.
+  const notReady = useMemo(() => members.filter((m) => !m.me && !ready.has(m.uid)), [members, ready]);
+  const [removingUid, setRemovingUid] = useState<string | null>(null);
+  const removeMember = useCallback(
+    async (memberUid: string) => {
+      setRemovingUid(null);
+      try {
+        await removeRideMember(groupId, memberUid);
+        push('Removed from the ride', 'info');
+      } catch (e) {
+        warn('[Meetup] removing a rider failed:', e);
+        push('Could not remove that rider. Check your signal', 'error');
+      }
+    },
+    [groupId, push],
+  );
+
   const navigate = useCallback(() => {
     if (!meetup) {
       push('No meetup point set for this ride', 'warn');
@@ -259,6 +279,46 @@ export default function MeetupScreen({ navigation, route }: Props) {
             </View>
 
             <TileGrid tiles={tiles} style={{ marginTop: 16 }} testID="roll-tiles" />
+
+            {/* The lead's escape hatch: a rider who never turns up must not block the ride. */}
+            {isLead && notReady.length > 0 ? (
+              <View style={{ marginTop: 16 }} testID="lead-remove-riders">
+                <Text style={type.label}>{`WAITING ON ${notReady.length}`}</Text>
+                <Text style={[type.sm, { marginTop: 4 }]}>
+                  Not turning up? Take them out of the ride so everybody can roll out.
+                </Text>
+                {notReady.map((m) => (
+                  <View key={m.uid} style={[s.memberRow, { borderColor: colors.line }]}>
+                    <View style={[s.memberDot, { backgroundColor: m.color }]}>
+                      <Text style={[type.smStrong, { color: colors.bg }]}>{m.initials}</Text>
+                    </View>
+                    <Text style={[type.body, { flex: 1 }]} numberOfLines={1}>{m.name}</Text>
+                    {removingUid === m.uid ? (
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <Button
+                          label="Yes, remove"
+                          variant="danger"
+                          size="sm"
+                          onPress={() => void removeMember(m.uid)}
+                          accessibilityLabel={`Yes, remove ${m.name} from the ride`}
+                          testID={`confirm-remove-${m.uid}`}
+                        />
+                        <Button label="Cancel" variant="soft" size="sm" onPress={() => setRemovingUid(null)} testID={`cancel-remove-${m.uid}`} />
+                      </View>
+                    ) : (
+                      <Button
+                        label="Remove"
+                        variant="soft"
+                        size="sm"
+                        onPress={() => setRemovingUid(m.uid)}
+                        accessibilityLabel={`Remove ${m.name} from the ride`}
+                        testID={`remove-${m.uid}`}
+                      />
+                    )}
+                  </View>
+                ))}
+              </View>
+            ) : null}
 
             <Text style={[type.label, { marginTop: 24, marginBottom: 12 }]}>YOUR READY CHECK</Text>
             <View style={s.chips} testID="ready-checks">

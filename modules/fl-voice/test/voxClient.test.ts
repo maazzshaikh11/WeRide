@@ -36,7 +36,21 @@ const { MockSocket } = require('./__mocks__/socketMock') as {
 const webrtcMock = require('react-native-webrtc');
 const MockPC = webrtcMock.__mock.MockRTCPeerConnection;
 
-const flush = () => new Promise<void>((r) => setImmediate(r));
+/** Every client a test starts must be stopped afterwards: the talk-detection
+ *  interval keeps Jest from exiting. */
+const clients: VoxClient[] = [];
+afterEach(async () => {
+  jest.useRealTimers();
+  await Promise.allSettled(clients.splice(0).map((c) => c.stop()));
+  MockPC.reset();
+});
+
+/** Advance fake timers, then let the async talk-detection poll settle. */
+async function actFlush(ms: number): Promise<void> {
+  jest.advanceTimersByTime(ms);
+  await flush();
+  await flush();
+}
 
 function makeClient(opts: {
   listener?: VoxClientListener;
@@ -57,8 +71,11 @@ function makeClient(opts: {
     vad: opts.vad,
     audioSource: opts.audioSource,
   });
+  clients.push(client);
   return { client, socket };
 }
+
+const flush = () => new Promise<void>((r) => setImmediate(r));
 
 beforeEach(() => {
   MockPC.reset();
@@ -108,19 +125,55 @@ describe('VoxClient lifecycle', () => {
     expect(client.getPeers()).toEqual([]);
   });
 
-  test('push-to-talk keeps the outgoing mic closed until talking', async () => {
-    const { client } = makeClient();
+  test('open mic from join; muting disables the track and stops the broadcast', async () => {
+    const { client, socket } = makeClient();
     await client.start();
 
     const [track] = (client as any)._localStream.getTracks();
-    expect(client.isMuted).toBe(true);
-    expect(track.enabled).toBe(false);
-
-    client.setMuted(false);
+    expect(client.isMuted).toBe(false);
     expect(track.enabled).toBe(true);
+
+    // Speaking broadcasts; muting then stops it immediately.
+    socket.trigger('peer-joined', { riderId: 'rider-b', socketId: 'sock-b' });
+    MockPC.instances.forEach((pc: any) => { pc.audioLevel = 0.2; });
+    await (client as any)._pollSpeaking();
+    expect(client.isVoiceActive).toBe(true);
+    expect(socket.emittedEvents('voice_active')).toEqual([true]);
 
     client.setMuted(true);
     expect(track.enabled).toBe(false);
+    expect(client.isVoiceActive).toBe(false);
+    expect(socket.emittedEvents('voice_active')).toEqual([true, false]);
+  });
+
+  test('speaking is detected from the track level and broadcast automatically', async () => {
+    // setImmediate must stay real: the flush helper (and start()'s async
+    // boundaries) depend on it while the detection interval is faked.
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    try {
+      const { client, socket } = makeClient();
+      await client.start();
+      socket.trigger('peer-joined', { riderId: 'rider-b', socketId: 'sock-b' });
+
+      // Nobody speaking: quiet level.
+      MockPC.instances.forEach((pc: any) => { pc.audioLevel = 0; });
+      await actFlush(300);
+      expect(client.isVoiceActive).toBe(false);
+
+      // The rider starts talking: loud level → speaking + voice_active broadcast.
+      MockPC.instances.forEach((pc: any) => { pc.audioLevel = 0.2; });
+      await actFlush(300);
+      expect(client.isVoiceActive).toBe(true);
+      expect(socket.emittedEvents('voice_active')).toEqual([true]);
+
+      // Back to quiet: hysteresis drops the flag again.
+      MockPC.instances.forEach((pc: any) => { pc.audioLevel = 0; });
+      await actFlush(300);
+      expect(client.isVoiceActive).toBe(false);
+      expect(socket.emittedEvents('voice_active')).toEqual([true, false]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('stop() closes peers, releases mic, removes listeners, goes idle', async () => {

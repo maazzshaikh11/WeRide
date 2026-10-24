@@ -11,12 +11,14 @@ jest.mock('@app/services/socketService', () => ({
   disconnectSockets: jest.fn(),
 }));
 
-import { useRidersStore } from '@app/store/ridersStore';
+import { useRidersStore, CONNECTION_GRACE_MS } from '@app/store/ridersStore';
+import { getLocationSocket } from '@app/services/socketService';
 import {
   isValidLocation,
   extractHlcPhysical,
   getMarkerState,
   getMarkerStateForMissing,
+  hlcCanReplace,
   markerColorForState,
 } from '@app/screens/map/overlays/riderMarkerState';
 
@@ -178,6 +180,28 @@ describe('extractHlcPhysical', () => {
 
   test('handles large timestamps', () => {
     expect(extractHlcPhysical('9999999999999:99')).toBe(9999999999999);
+  });
+});
+
+describe('hlcCanReplace', () => {
+  test('a later physical time replaces', () => {
+    expect(hlcCanReplace('1700000001000:0', '1700000000000:0')).toBe(true);
+    expect(hlcCanReplace('1700000000000:0', '1700000001000:0')).toBe(false);
+  });
+  test('the same physical time is ordered by the counter', () => {
+    expect(hlcCanReplace('1700000000000:2', '1700000000000:1')).toBe(true);
+    expect(hlcCanReplace('1700000000000:1', '1700000000000:2')).toBe(false);
+  });
+  test('the same HLC is the same event — the freshest copy replaces', () => {
+    expect(hlcCanReplace('1700000000000:1', '1700000000000:1')).toBe(true);
+  });
+  test('an unparsable incoming HLC may not displace a parsable one', () => {
+    expect(hlcCanReplace('garbage', '1700000000000:0')).toBe(false);
+    expect(hlcCanReplace('', '1700000000000:0')).toBe(false);
+  });
+  test('with nothing parsable to compare against, the incoming one is taken', () => {
+    expect(hlcCanReplace('1700000000000:0', 'garbage')).toBe(true);
+    expect(hlcCanReplace('garbage', 'garbage')).toBe(true);
   });
 });
 
@@ -411,6 +435,68 @@ describe('ridersStore', () => {
     });
   });
 
+  // ---------------------------------------------------------------------------
+  // Newer wins: a late OLD fix (a Firestore seed, a replayed packet) must never
+  // move a crew avatar back to where the rider used to be.
+  // ---------------------------------------------------------------------------
+
+  describe('newer wins', () => {
+    test('an older location does not overwrite a newer one', () => {
+      const now = Date.now();
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.5, timestamp_hlc: `${now}:0` }));
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.0, timestamp_hlc: `${now - 5000}:0` }));
+
+      expect(useRidersStore.getState().riders.get('rider-1')!.location.lat).toBe(19.5);
+    });
+
+    test('a Firestore seed older than the live position is ignored', () => {
+      const now = Date.now();
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.5, timestamp_hlc: `${now}:0` }));
+      useRidersStore.getState().seedRiders([makePayload({ lat: 18.0, timestamp_hlc: `${now - 60000}:0` })]);
+
+      expect(useRidersStore.getState().riders.get('rider-1')!.location.lat).toBe(19.5);
+    });
+
+    test('a newer location still wins', () => {
+      const now = Date.now();
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.0, timestamp_hlc: `${now}:0` }));
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.6, timestamp_hlc: `${now + 1000}:0` }));
+
+      expect(useRidersStore.getState().riders.get('rider-1')!.location.lat).toBe(19.6);
+    });
+
+    test('the same physical time with a higher counter is newer', () => {
+      const now = Date.now();
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.0, timestamp_hlc: `${now}:1` }));
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.6, timestamp_hlc: `${now}:2` }));
+
+      expect(useRidersStore.getState().riders.get('rider-1')!.location.lat).toBe(19.6);
+    });
+
+    test('an unparsable HLC never replaces a parsable one', () => {
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.0, timestamp_hlc: `${Date.now()}:0` }));
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.7, timestamp_hlc: 'garbage' }));
+
+      expect(useRidersStore.getState().riders.get('rider-1')!.location.lat).toBe(19.0);
+    });
+
+    test('the same HLC replaces (same event, freshest copy)', () => {
+      const now = Date.now();
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.0, timestamp_hlc: `${now}:0` }));
+      useRidersStore.getState().upsertRider(makePayload({ lat: 19.7, timestamp_hlc: `${now}:0` }));
+
+      expect(useRidersStore.getState().riders.get('rider-1')!.location.lat).toBe(19.7);
+    });
+
+    test('riders are ordered independently', () => {
+      const now = Date.now();
+      useRidersStore.getState().upsertRider(makePayload({ rider_id: 'rider-a', lat: 1, timestamp_hlc: `${now}:0` }));
+      useRidersStore.getState().upsertRider(makePayload({ rider_id: 'rider-b', lat: 2, timestamp_hlc: `${now - 1000}:0` }));
+      // b is older than a's clock, but b has no entry yet → it lands.
+      expect(useRidersStore.getState().riders.get('rider-b')!.location.lat).toBe(2);
+    });
+  });
+
   describe('removeRider', () => {
     test('removes a rider from the store', () => {
       useRidersStore.getState().upsertRider(makePayload({ rider_id: 'rider-1' }));
@@ -503,6 +589,76 @@ describe('ridersStore', () => {
 
     test('unsubscribe when not subscribed does nothing', () => {
       useRidersStore.getState().unsubscribe();
+    });
+
+    describe('connection grace', () => {
+      const handlers: Record<string, () => void> = {};
+      const socket = {
+        on: jest.fn((event: string, fn: () => void) => {
+          handlers[event] = fn;
+        }),
+        off: jest.fn(),
+        emit: jest.fn(),
+        connected: true,
+      };
+
+      const socketMock = () =>
+        getLocationSocket as unknown as jest.Mock;
+
+      beforeEach(() => {
+        jest.useFakeTimers();
+        Object.keys(handlers).forEach((k) => delete handlers[k]);
+        socketMock().mockReturnValue(socket);
+        socket.on.mockClear();
+        useRidersStore.getState().subscribe('grace-group');
+      });
+
+      afterEach(() => {
+        useRidersStore.getState().unsubscribe();
+        jest.useRealTimers();
+      });
+
+      test('a blip shorter than the grace period is not a lost connection', () => {
+        expect(useRidersStore.getState().connected).toBe(true);
+
+        handlers.disconnect();
+        jest.advanceTimersByTime(CONNECTION_GRACE_MS - 1);
+        expect(useRidersStore.getState().connected).toBe(true);
+
+        handlers.connect();
+        jest.advanceTimersByTime(CONNECTION_GRACE_MS * 2);
+        expect(useRidersStore.getState().connected).toBe(true);
+      });
+
+      test('a five-second handover is not a lost connection (mobile networks drop for seconds)', () => {
+        handlers.disconnect();
+        jest.advanceTimersByTime(5000);
+        expect(useRidersStore.getState().connected).toBe(true);
+      });
+
+      test('a twenty-second silence IS a lost connection', () => {
+        handlers.disconnect();
+        jest.advanceTimersByTime(20000);
+        expect(useRidersStore.getState().connected).toBe(false);
+      });
+
+      test('a drop that outlasts the grace period flips connected off, reconnect restores it', () => {
+        handlers.disconnect();
+        jest.advanceTimersByTime(CONNECTION_GRACE_MS);
+        expect(useRidersStore.getState().connected).toBe(false);
+
+        handlers.connect();
+        expect(useRidersStore.getState().connected).toBe(true);
+      });
+
+      test("switching groups drops the previous group's riders", () => {
+        useRidersStore.getState().upsertRider(makePayload());
+        expect(useRidersStore.getState().riders.size).toBe(1);
+
+        useRidersStore.getState().subscribe('other-group');
+        expect(useRidersStore.getState().riders.size).toBe(0);
+        expect(useRidersStore.getState().groupId).toBe('other-group');
+      });
     });
   });
 

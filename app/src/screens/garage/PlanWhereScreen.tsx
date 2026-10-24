@@ -14,7 +14,7 @@ import { usePrefsStore } from '../../store/prefsStore';
 import { useRidesStore } from '../../store/ridesStore';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { Icon, List, ListItem, Pill, PressableScale, Screen, SectionLabel } from '../../ui';
-import { geocodingAvailable, geocodeSearchStrict, GeoResult, reverseGeocode } from '../../utils/geocode';
+import { geocodeSearchStrict, GeoResult, reverseGeocode } from '../../utils/geocode';
 import { getMyPosition, MY_LOCATION_FALLBACK } from '../../utils/myPosition';
 import { popularPlaces } from '../../utils/popularPlaces';
 import { formatDistance } from '../../utils/units';
@@ -55,7 +55,6 @@ export default function PlanWhereScreen({ navigation }: Props) {
   const [locating, setLocating] = useState(false);
   const [locFailed, setLocFailed] = useState(false);
   const inputRef = useRef<TextInput>(null);
-  const canSearch = geocodingAvailable();
 
   /** Start = where the rider is now, labelled with a real place name. */
   const locateMe = useCallback(async () => {
@@ -81,7 +80,7 @@ export default function PlanWhereScreen({ navigation }: Props) {
   // Debounced search.
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 3 || !canSearch) {
+    if (q.length < 3) {
       setResults([]);
       setSearch({ status: 'idle', query: q });
       return undefined;
@@ -107,7 +106,7 @@ export default function PlanWhereScreen({ navigation }: Props) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, retry, canSearch]);
+  }, [query, retry]);
 
   const popular = useMemo(() => popularPlaces(rides, crews, start), [rides, crews, start]);
 
@@ -183,11 +182,7 @@ export default function PlanWhereScreen({ navigation }: Props) {
         />
       </View>
 
-      {!canSearch && searching ? (
-        <Text style={styles.note} accessibilityLiveRegion="polite">Place search isn’t available in this build.</Text>
-      ) : null}
-
-      {searching && canSearch ? (
+      {searching ? (
         <>
           <SectionLabel>Results</SectionLabel>
           {search.status === 'loading' ? (

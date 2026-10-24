@@ -3,10 +3,15 @@
  *
  * Forward search is multi-source: Google Places first when a Maps API key is
  * configured (its India place names match the Google Maps app riders expect),
- * then Mapbox Geocoding (addresses / roads, needs the app token), then — only
- * when neither matched — OpenStreetMap's Photon and Nominatim, which carry far
- * better India POI coverage (colleges, hospitals, shops) and add fuzzy
- * matching. Every source is biased to a proximity point when the caller has one.
+ * then — only when it matched nothing — OpenStreetMap's Photon and Nominatim,
+ * which carry far better India POI coverage (colleges, hospitals, shops) and add
+ * fuzzy matching. Every source is biased to a proximity point when the caller
+ * has one.
+ *
+ * There is no Mapbox data API here: the app's Mapbox token only renders the map
+ * (see MapScreen). Roads come from Ola through the routing server, place names
+ * from Google, and the keyless OSM sources are the safety net when Google is
+ * unreachable or over quota.
  *
  * POI categories ("fuel station" / "cafe") that are asked for **along a route**
  * go to Overpass (OSM), the correct tool for "what is around here": it returns
@@ -16,7 +21,7 @@
  * results are cut to a corridor around the polyline, ordered from the start —
  * "add a stop" only offers places that are actually between the two ends.
  */
-import { GOOGLE_MAPS_API_KEY, MAPBOX_TOKEN } from '@env';
+import { GOOGLE_MAPS_API_KEY } from '@env';
 import { distanceAlongPathKm, distanceToPathM } from './routeGeo';
 
 export interface GeoResult {
@@ -33,11 +38,6 @@ export interface GeocodeOptions {
    * returned, ordered by how far along the route they sit from the start.
    */
   path?: { lat: number; lng: number }[];
-}
-
-/** True when a Mapbox token or a Google Maps key is configured. */
-export function geocodingAvailable(token: string | undefined | null = MAPBOX_TOKEN): boolean {
-  return Boolean(token) || Boolean(googleKey);
 }
 
 const OSM_HEADERS = { Accept: 'application/json', 'User-Agent': 'WeRide/1.0 (https://weride.app)' };
@@ -178,26 +178,6 @@ async function googleReverse(lat: number, lng: number): Promise<string | null> {
     }
   }
   return null;
-}
-
-// ---------------------------------------------------------------- Mapbox
-
-function mapboxUrl(q: string, limit: number, opts?: GeocodeOptions): string {
-  const prox = opts?.proximity && Number.isFinite(opts.proximity.lat) && Number.isFinite(opts.proximity.lng)
-    ? `&proximity=${opts.proximity.lng},${opts.proximity.lat}`
-    : '';
-  return (
-    `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(q)}.json` +
-    `?access_token=${MAPBOX_TOKEN}&limit=${limit}&types=place,locality,neighborhood,address,poi${prox}`
-  );
-}
-
-function parseMapbox(json: any, q: string): GeoResult[] {
-  return (json?.features ?? []).map((f: any) => ({
-    label: f.place_name ?? f.text ?? q,
-    lat: f.center?.[1] ?? 0,
-    lng: f.center?.[0] ?? 0,
-  }));
 }
 
 // ---------------------------------------------------------------- Photon (OSM)
@@ -344,7 +324,7 @@ export async function geocodeSearchStrict(query: string, limit = 5, opts?: Geoco
   const onRoute = (results: GeoResult[]) => (path ? alongRoute(results, path) : results);
 
   // Google first when configured: the names riders see in the Google Maps app.
-  // A failing key logs and degrades to Overpass/Mapbox/OSM instead of breaking search.
+  // A failing key logs and degrades to Overpass/OSM instead of breaking search.
   if (googleKey) {
     try {
       const hits = await (path ? googleAlongPath(q, limit, path) : googleForward(q, limit, opts?.proximity));
@@ -363,18 +343,20 @@ export async function geocodeSearchStrict(query: string, limit = 5, opts?: Geoco
     if (pois.length) return pois.slice(0, limit);
   }
 
-  // Mapbox next: best for addresses, roads and named places.
-  const json = await getJson(mapboxUrl(q, limit, opts));
-  const primary = onRoute(dedupe(parseMapbox(json, q)));
-  if (primary.length) return primary.slice(0, limit);
-
-  // Mapbox found nothing: ask OSM (Photon for fuzzy names, Nominatim as a second opinion).
+  // Google had nothing: ask OSM (Photon for fuzzy names, Nominatim as a second opinion).
+  // One of them failing is fine (the other answers); both failing means the search
+  // is UNAVAILABLE, not empty — the strict contract throws so callers can say so.
   const near = opts?.proximity;
-  const [photon, nominatim] = await Promise.all([
-    getJson(photonUrl(q, limit, near)).then((j) => parsePhoton(j, q)).catch(() => [] as GeoResult[]),
-    getJson(nominatimUrl(q, limit, near)).then((j) => parseNominatim(j, q)).catch(() => [] as GeoResult[]),
+  const [photon, nominatim] = await Promise.allSettled([
+    getJson(photonUrl(q, limit, near)).then((j) => parsePhoton(j, q)),
+    getJson(nominatimUrl(q, limit, near)).then((j) => parseNominatim(j, q)),
   ]);
-  return onRoute(dedupe([...photon, ...nominatim])).slice(0, limit);
+  if (photon.status === 'rejected' && nominatim.status === 'rejected') throw photon.reason;
+  const hits = [
+    ...(photon.status === 'fulfilled' ? photon.value : []),
+    ...(nominatim.status === 'fulfilled' ? nominatim.value : []),
+  ];
+  return onRoute(dedupe(hits)).slice(0, limit);
 }
 
 export async function geocodeSearch(query: string, limit = 5, opts?: GeocodeOptions): Promise<GeoResult[]> {
@@ -387,9 +369,12 @@ export async function geocodeSearch(query: string, limit = 5, opts?: GeocodeOpti
 
 /**
  * Reverse geocode a point to a short place name ("Bandra West"), or null when it cannot be resolved
- * (no token, offline, nothing there). Used to label "my current position" as a real place.
+ * (offline, nothing there). Used to label "my current position" as a real place.
+ *
+ * Google first (it knows the short neighbourhood name riders recognise), then
+ * Nominatim (keyless) — the same two sources the forward search uses.
  */
-export async function reverseGeocode(lat: number, lng: number, token: string | undefined | null = MAPBOX_TOKEN): Promise<string | null> {
+export async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   if (googleKey) {
     try {
@@ -399,16 +384,15 @@ export async function reverseGeocode(lat: number, lng: number, token: string | u
       console.warn(`[geocode] google reverse failed: ${e?.message ?? e}`);
     }
   }
-  if (!token) return null;
   try {
-    const res = await fetch(
-      `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json` +
-        `?access_token=${token}&limit=1&types=neighborhood,locality,place`,
+    const json = await getJson(
+      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=jsonv2&zoom=14&addressdetails=1`,
     );
-    if (!res.ok) return null;
-    const f = ((await res.json()).features ?? [])[0];
-    const label = f?.text ?? (typeof f?.place_name === 'string' ? f.place_name.split(',')[0] : null);
-    return typeof label === 'string' && label.trim() ? label.trim() : null;
+    const name = json?.name || json?.display_name;
+    if (typeof name !== 'string' || !name.trim()) return null;
+    // Nominatim repeats the full address; the leading part is the place name.
+    const short = name.split(',')[0].trim();
+    return short || null;
   } catch {
     return null;
   }

@@ -276,6 +276,18 @@ export async function setRideStatus(rideId: string, status: RideStatus): Promise
     .update({ status, ...(status === 'live' ? { started_ms: now } : status === 'finished' ? { finished_ms: now } : {}) });
 }
 
+/**
+ * Takes a rider out of the ride.
+ *
+ * A rider may remove themselves (leaving the ride while the crew keeps riding);
+ * the ride's lead may remove somebody else so that one rider who never turns up
+ * cannot block the roll call for ever. The Firestore rules decide who may write
+ * this — the app only asks.
+ */
+export async function removeRideMember(rideId: string, uid: string): Promise<void> {
+  await db().doc(P.ride(rideId)).update({ member_ids: firestore.FieldValue.arrayRemove(uid) });
+}
+
 // ── per-rider subcollections ────────────────────────────────────────────────────────
 
 export async function setRsvp(rideId: string, uid: string, status: RsvpStatus): Promise<void> {

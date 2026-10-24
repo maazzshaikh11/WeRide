@@ -11,13 +11,16 @@ import { useCrewsStore } from '../store/crewsStore';
 import { useOverlayStore } from '../store/overlayStore';
 import { useProfileStore } from '../store/profileStore';
 import { useRidesStore } from '../store/ridesStore';
+import { useToastStore } from '../store/toastStore';
 import { resetRideSession } from '../store/rideSession';
 import { finishOwnRide, isEndingOwnRide } from '../services/rideFlow';
+import { startVoice, stopVoice, useVoiceStore } from '../hooks/useVoiceChannel';
 import { flushPending } from '../services/pendingLogs';
+import { startRideService, stopRideService } from '../services/rideForegroundService';
 import { leadDisplayName, leadUid } from '../screens/road/parts/members';
 import { warn } from '../utils/log';
 import { navigationRef } from './navigationRef';
-import { StatusMemory, decideLifecycle, leaveRoadToRecap } from './rideLifecycle';
+import { StatusMemory, decideLifecycle, leaveRoadToRecap, leftMember } from './rideLifecycle';
 
 export default function RideLifecycleBridge() {
   const rides = useRidesStore((s) => s.rides);
@@ -29,6 +32,36 @@ export default function RideLifecycleBridge() {
   useEffect(() => {
     if (uid) flushPending(uid).catch((e) => warn('[Bridge] pending log retry failed:', e));
   }, [uid]);
+
+  // The ride service follows the RIDE: it runs while this phone is on a live ride
+  // (so the position keeps flowing with the screen off) and stops as soon as the
+  // ride is over or the rider leaves. One effect, so start and stop can never drift.
+  const liveRideId = rides.find((r) => r.id === groupId && r.status === 'live')?.id ?? null;
+  useEffect(() => {
+    if (liveRideId) startRideService();
+    else stopRideService();
+  }, [liveRideId]);
+
+  // The crew voice belongs to the RIDE, not to a screen: it must keep running
+  // when the rider leaves the map (and in the background) until they leave the
+  // ride or the ride ends. The map screen's back button must not cut it.
+  const voiceRide = rides.find((r) => r.id === groupId) ?? null;
+  const voiceActive = !!uid && !!groupId && !!voiceRide && (voiceRide.status === 'meetup' || voiceRide.status === 'live');
+  const voiceStatus = useVoiceStore((s) => s.status);
+  const voiceKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const key = groupId && uid ? `${groupId}:${uid}` : null;
+    if (!voiceActive || !key || !groupId || !uid) {
+      voiceKeyRef.current = null;
+      void stopVoice();
+      return;
+    }
+    // Already on this ride's channel (or joining): nothing to do. The status is
+    // a dependency so a channel that dropped is joined again.
+    if (voiceKeyRef.current === key && (voiceStatus === 'live' || voiceStatus === 'connecting')) return;
+    voiceKeyRef.current = key;
+    startVoice(groupId, uid).catch(() => undefined);
+  }, [voiceActive, groupId, uid, voiceStatus]);
 
   useEffect(() => {
     if (!uid) return;
@@ -70,12 +103,34 @@ export default function RideLifecycleBridge() {
         show();
       }
     } else {
-      // someone else ended the ride: finish and save OUR recording too, then show the recap
+      // Someone else ended the ride: tell the crew, finish and save OUR recording too,
+      // then show the recap.
+      const crew = useCrewsStore.getState().crews.find((c) => c.id === ride.crew_id) ?? null;
+      const lead = leadUid(ride, crew);
+      const leadName = leadDisplayName(lead, useProfileStore.getState().byId, uid);
+      useToastStore.getState().push(
+        leadName ? `${leadName} ended the ride` : 'The ride has ended',
+        'warn',
+      );
       finishOwnRide(uid, ride.id, ride.member_ids.length)
         .catch((e) => warn('[Bridge] could not finish own recording:', e))
         .then(() => leaveRoadToRecap(ride.id));
     }
   }, [rides, uid, groupId]);
+
+  // A crewmate ending THEIR ride (or the lead removing them) shrinks member_ids: tell the remaining crew.
+  const prevMembers = useRef<Record<string, readonly string[]>>({});
+  useEffect(() => {
+    for (const ride of rides) {
+      const prev = prevMembers.current[ride.id];
+      prevMembers.current[ride.id] = ride.member_ids;
+      if (ride.id !== groupId || !prev) continue;
+      const left = leftMember(prev, ride.member_ids, uid);
+      if (!left) continue;
+      const name = useProfileStore.getState().byId[left]?.name ?? 'A rider';
+      useToastStore.getState().push(`${name} has left the ride`, 'info');
+    }
+  }, [rides, groupId, uid]);
 
   return null;
 }

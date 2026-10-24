@@ -2,7 +2,7 @@ import type { Crew, Ride } from '../src/models/domain';
 import type { HazardCluster } from '../src/models/hazardCluster';
 import { routeResponseFromJson } from '../src/models/routeResponse';
 import { INITIAL_DRAFT, usePlanDraftStore } from '../src/store/planDraftStore';
-import { geocodeSearchStrict, geocodingAvailable, reverseGeocode } from '../src/utils/geocode';
+import { geocodeSearchStrict, reverseGeocode } from '../src/utils/geocode';
 import { hazardLabel, hlcMs, intelItems, intelSummary } from '../src/utils/intel';
 import { flattenPath, pairsToPoints, pathLengthM, pathMidpoint, unflattenPath, distanceAlongPathKm, distanceToPathM, hazardsNearPath } from '../src/utils/routeGeo';
 import { MAX_TIME_MIN, MIN_TIME_MIN, clampTime, clockLabel, clockParts, dayChips, headerLabel, nextSlotMin, startMsFor, ticketWhen, whenLabel, agoLabel } from '../src/utils/planWhen';
@@ -269,35 +269,27 @@ describe('planDraftStore', () => {
 describe('geocode additions', () => {
   const mockFetch = jest.fn();
   beforeEach(() => { mockFetch.mockReset(); (globalThis as any).fetch = mockFetch; });
-  it('knows whether a token is configured', () => {
-    expect(geocodingAvailable('pk.x')).toBe(true);
-    expect(geocodingAvailable('')).toBe(false);
-    expect(geocodingAvailable(null)).toBe(false);
-    // JS default-parameter semantics: an explicit `undefined` is the same call
-    // as no argument — it consults the env token. In jest the '@env' bindings
-    // are compile-time inlined from .env.test (empty/missing by design, see
-    // babel.config.js), so no token is configured here.
-    expect(geocodingAvailable()).toBe(false);
-    expect(geocodingAvailable(undefined)).toBe(false);
-  });
-  it('proximity biases results to a point (lng,lat order)', async () => {
+  it('proximity biases results to a point', async () => {
     mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ features: [] }) });
     await geocodeSearchStrict('fuel station', 5, { proximity: { lat: 18.9, lng: 73.1 } });
-    expect(mockFetch.mock.calls[0][0]).toContain('proximity=73.1,18.9');
+    // The first call is Photon (the OSM source), biased to the given point.
+    expect(mockFetch.mock.calls[0][0]).toContain('lat=18.9');
+    expect(mockFetch.mock.calls[0][0]).toContain('lon=73.1');
     await geocodeSearchStrict('fuel station');
-    expect(mockFetch.mock.calls[1][0]).not.toContain('proximity');
+    expect(mockFetch.mock.calls[2][0]).not.toContain('lat=18.9');
   });
   it('reverseGeocode returns a short place name, or null on failure', async () => {
-    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ features: [{ text: 'Bandra West', place_name: 'Bandra West, Mumbai' }] }) });
-    await expect(reverseGeocode(19.05, 72.83, 'pk.t')).resolves.toBe('Bandra West');
-    expect(mockFetch.mock.calls[0][0]).toContain('/72.83,19.05.json');
-    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ features: [] }) });
-    await expect(reverseGeocode(1, 2, 'pk.t')).resolves.toBeNull();
+    // No Google key here, so the keyless OSM reverse source answers.
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ name: 'Bandra West' }) });
+    await expect(reverseGeocode(19.05, 72.83)).resolves.toBe('Bandra West');
+    expect(mockFetch.mock.calls[0][0]).toContain('nominatim.openstreetmap.org/reverse');
+    expect(mockFetch.mock.calls[0][0]).toContain('lat=19.05');
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ name: '' }) });
+    await expect(reverseGeocode(1, 2)).resolves.toBeNull();
     mockFetch.mockRejectedValueOnce(new Error('offline'));
-    await expect(reverseGeocode(1, 2, 'pk.t')).resolves.toBeNull();
-    await expect(reverseGeocode(1, 2, '')).resolves.toBeNull(); // no token: no request
+    await expect(reverseGeocode(1, 2)).resolves.toBeNull();
     mockFetch.mockResolvedValueOnce({ ok: false, status: 500 });
-    await expect(reverseGeocode(1, 2, 'pk.t')).resolves.toBeNull();
+    await expect(reverseGeocode(1, 2)).resolves.toBeNull();
   });
 });
 
@@ -321,5 +313,37 @@ describe('RoutingClient + alternatives', () => {
     expect(f.mock.calls[0][0]).toBe('http://x/route');
     expect(r.route_id).toBe('a');
     expect(r.alternatives).toEqual([expect.objectContaining({ route_id: 'a', hazard_count: 1, label: 'Fastest' })]);
+  });
+
+  it('keeps a request budget: one recalculation per window unless it is forced', async () => {
+    jest.useFakeTimers();
+    const body = {
+      route_id: 'a', path_points: [[1, 2], [3, 4]], distance_km: 5, eta_minutes: 6, safety_score: 0.5, recalculated_at_hlc: '1:0',
+    };
+    const f = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body });
+    (globalThis as any).fetch = f;
+    const client = new RoutingClient({ baseUrl: 'http://x', debounceMs: 1, minRecalcIntervalMs: 30000 });
+
+    // The first recalculation goes out.
+    client.scheduleRecalculation({ group_id: 'g', origin: { lat: 1, lng: 2 }, destination: { lat: 3, lng: 4 } });
+    await jest.advanceTimersByTimeAsync(5);
+    expect(f).toHaveBeenCalledTimes(1);
+
+    // A second one right away is inside the budget → dropped.
+    client.scheduleRecalculation({ group_id: 'g', origin: { lat: 1.1, lng: 2.1 }, destination: { lat: 3, lng: 4 } });
+    await jest.advanceTimersByTimeAsync(5);
+    expect(f).toHaveBeenCalledTimes(1);
+
+    // Forced (new destination, new hazard) always goes out.
+    client.scheduleRecalculation({ group_id: 'g', origin: { lat: 1.2, lng: 2.2 }, destination: { lat: 9, lng: 9 } }, { force: true });
+    await jest.advanceTimersByTimeAsync(5);
+    expect(f).toHaveBeenCalledTimes(2);
+
+    // After the window, an ordinary recalculation is allowed again.
+    jest.advanceTimersByTime(31000);
+    client.scheduleRecalculation({ group_id: 'g', origin: { lat: 1.3, lng: 2.3 }, destination: { lat: 3, lng: 4 } });
+    await jest.advanceTimersByTimeAsync(5);
+    expect(f).toHaveBeenCalledTimes(3);
+    jest.useRealTimers();
   });
 });

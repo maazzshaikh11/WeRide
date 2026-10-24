@@ -40,6 +40,7 @@ import RideHero, { EmptyHero } from './parts/RideHero';
 import HeroButton from './parts/HeroButton';
 import WeatherCard from './parts/WeatherCard';
 import { useActiveClusters } from './parts/useActiveClusters';
+import RideRequestCard from './parts/RideRequestCard';
 import { useRideDocs } from './parts/useRideDocs';
 
 type Props = CompositeScreenProps<BottomTabScreenProps<GarageTabParamList, 'Ride'>, StackScreenProps<RootStackParamList>>;
@@ -212,6 +213,8 @@ export default function RideHomeScreen({ navigation }: Props) {
           <Avatar initials={myInitials} me size={56} ring={false} />
         </PressableScale>
       </View>
+
+      <RideRequestCard />
 
       {weather ? <WeatherCard weather={weather} units={units} /> : null}
 

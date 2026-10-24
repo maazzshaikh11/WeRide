@@ -17,7 +17,7 @@ import { useAppStore } from '../../store/appStore';
 import { useRidePlanStore } from '../../store/ridePlanStore';
 import { usePrefsStore } from '../../store/prefsStore';
 import { useToastStore } from '../../store/toastStore';
-import { setPresence, setRideStatus } from '../../services/rideService';
+import { removeRideMember, setPresence, setRideStatus } from '../../services/rideService';
 import { rideRecorder } from '../../services/rideRecorder';
 import { finishOwnRide } from '../../services/rideFlow';
 import { leaveRoadToRecap } from '../../navigation/rideLifecycle';
@@ -63,7 +63,8 @@ function ArriveBody({ route }: Props) {
   const units = usePrefsStore((st) => st.prefs.units);
   const planDestination = useRidePlanStore((st) => st.destination);
   const room = useRideRoom(groupId, uid);
-  const { ride, members } = room;
+  const { ride, members, lead } = room;
+  const isLead = uid != null && lead != null && lead === uid;
   const [now, setNow] = useState(() => Date.now());
   const arrivedAt = useRef(new Date());
   const ending = useRef(false);
@@ -105,13 +106,25 @@ function ArriveBody({ route }: Props) {
     } catch (e) {
       warn('[Arrive] finishing the recording failed:', e);
     }
-    // 2. the ride is over for everyone (a write that completes when there is signal; do not hold the rider here)
-    // (the rules let the status move forward one step only, so a second rider arriving must not write 'finished' again)
-    if (ride?.status !== 'finished') setRideStatus(groupId, 'finished').catch((e) => warn('[Arrive] could not mark the ride finished:', e));
+    // 2. the lead ends it for everybody; a rider ends it for themselves and the crew keeps riding
+    if (isLead) {
+      if (ride?.status !== 'finished') setRideStatus(groupId, 'finished').catch((e) => warn('[Arrive] could not mark the ride finished:', e));
+    } else {
+      removeRideMember(groupId, uid).catch((e) => warn('[Arrive] could not leave the ride:', e));
+    }
     // 3. Garage, with the Recap on top
     leaveRoadToRecap(groupId);
-    push(saved ? 'Ride saved to your log' : hadLog ? 'Ride saved on this phone. It syncs when you are online' : 'Ride ended', saved || !hadLog ? 'success' : 'warn');
-  }, [uid, groupId, ride, push]);
+    push(
+      saved
+        ? 'Ride saved to your log'
+        : hadLog
+          ? 'Ride saved on this phone. It syncs when you are online'
+          : isLead
+            ? 'Ride ended'
+            : 'You left the ride',
+      saved || !hadLog ? 'success' : 'warn',
+    );
+  }, [uid, groupId, ride, isLead, push]);
 
   return (
     <>

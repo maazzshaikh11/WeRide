@@ -21,7 +21,6 @@ import { riderName, useProfileStore } from '../store/profileStore';
 import { useRidersStore } from '../store/ridersStore';
 import { useRidesStore } from '../store/ridesStore';
 import { useSessionStore } from '../store/sessionStore';
-import { useToastStore } from '../store/toastStore';
 import { cancelSos, subscribeResponders, useSosSessionStore } from '../services/sosFlowService';
 import type { SosResponder } from '../services/sosFlowService';
 import { formatClock, formatFixLine, isRealPosition, nearestResponder, smsLink, Fix } from '../services/sosFormat';
@@ -208,7 +207,7 @@ function Body({ state }: { state: SentState }) {
       setEnded({ title: 'SOS cancelled', sub: queued ? 'Saved on this phone. Your crew is told when you have signal.' : 'Your crew was told: false alarm.' });
     } catch (e) {
       console.warn('[SosSentOverlay] cancel failed:', e);
-      useToastStore.getState().push('Couldn’t cancel the SOS. Try again.', 'error');
+      showToast('Couldn’t cancel SOS — hold “I’m OK” again.', 'yellow');
     }
   }, [drill, holdMs, sosId, groupId, queued]);
 

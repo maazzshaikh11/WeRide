@@ -87,8 +87,8 @@ export default function App() {
           <RideLifecycleBridge />
           <SosListener />
           <CrashWatcher />
-          <GlobalToasts />
           <OverlayHost />
+          <GlobalToasts />
         </ThemedNavigation>
       </ThemeProvider>
     </SafeAreaProvider>

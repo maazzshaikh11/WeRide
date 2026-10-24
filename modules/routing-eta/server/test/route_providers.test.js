@@ -78,6 +78,8 @@ const saved = {
   ab: process.env.ROUTING_AB_TEST,
   priority: process.env.ETA_PRIORITY,
   sidecar: process.env.ETA_SIDECAR_URL,
+  nodeEnv: process.env.NODE_ENV,
+  allowDegraded: process.env.ALLOW_DEGRADED_ROUTE,
 };
 
 /**
@@ -125,6 +127,8 @@ beforeEach(() => {
   delete process.env.ROUTING_PROVIDER;
   delete process.env.ROUTING_AB_TEST;
   delete process.env.ETA_PRIORITY;
+  delete process.env.NODE_ENV;
+  delete process.env.ALLOW_DEGRADED_ROUTE;
   process.env.ETA_SIDECAR_URL = 'http://127.0.0.1:1'; // nothing listens -> heuristic
 });
 
@@ -137,6 +141,8 @@ afterEach(() => {
   restore('ROUTING_AB_TEST', saved.ab);
   restore('ETA_PRIORITY', saved.priority);
   restore('ETA_SIDECAR_URL', saved.sidecar);
+  restore('NODE_ENV', saved.nodeEnv);
+  restore('ALLOW_DEGRADED_ROUTE', saved.allowDegraded);
 });
 
 // --- Ola normalisation (unit) ---------------------------------------------
@@ -370,6 +376,33 @@ test('Ola selected without a key: unavailable, degraded, no request made', async
   assert.equal(res.status_code, 200);
   assert.equal(res.data.path_points.length, 2);
   assert.ok(!calls.some((c) => c.url.includes('/routing/v1/directions')));
+});
+
+test('refuses to serve a straight-line route in production (and honours ALLOW_DEGRADED_ROUTE)', async () => {
+  // No provider credential in any case -> the degraded branch.
+  const straightLine = [[ORIGIN.lat, ORIGIN.lng], [DEST.lat, DEST.lng]];
+  installFetch({});
+
+  process.env.NODE_ENV = 'production';
+  delete process.env.ALLOW_DEGRADED_ROUTE;
+  __resetRouteCache();
+  const refused = await runRoute(base);
+  assert.equal(refused.status_code, 503);
+  assert.deepEqual(refused.data, { error: 'routing provider unavailable' });
+
+  process.env.ALLOW_DEGRADED_ROUTE = '1'; // explicit opt-out keeps today's behavior
+  __resetRouteCache();
+  const optedOut = await runRoute(base);
+  assert.equal(optedOut.status_code, 200);
+  assert.doesNotThrow(() => validateRouteResponse(optedOut.data));
+  assert.deepEqual(optedOut.data.path_points, straightLine);
+
+  process.env.NODE_ENV = 'development';
+  delete process.env.ALLOW_DEGRADED_ROUTE;
+  __resetRouteCache();
+  const dev = await runRoute(base);
+  assert.equal(dev.status_code, 200);
+  assert.deepEqual(dev.data.path_points, straightLine);
 });
 
 // --- ETA-model separation --------------------------------------------------

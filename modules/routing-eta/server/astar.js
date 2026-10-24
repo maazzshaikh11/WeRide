@@ -309,6 +309,14 @@ export function __resetRouteCache() {
   ROUTE_CACHE.clear();
 }
 
+/**
+ * In production a straight-line "route" is a fabricated answer, not a degraded
+ * one: refuse it unless the operator explicitly opts out (demos/incidents).
+ */
+export function refuseDegradedRouting(env = process.env) {
+  return env.NODE_ENV === 'production' && env.ALLOW_DEGRADED_ROUTE !== '1';
+}
+
 export async function handleRoute(req, res) {
   try {
     // Validate required request fields (T-04.2)
@@ -434,6 +442,9 @@ export async function handleRoute(req, res) {
           `[handleRoute] routing provider '${routeProvider.name}' has no credentials — ` +
             'degraded straight-line routing. See docs/SETUP_CREDENTIALS.md / docs/ROUTING_PROVIDERS.md.'
         );
+      }
+      if (refuseDegradedRouting()) {
+        return res.status(503).json({ error: 'routing provider unavailable' });
       }
       const distanceM = haversineMeters(origin.lat, origin.lng, destination.lat, destination.lng);
       distanceKm = distanceM / 1000;

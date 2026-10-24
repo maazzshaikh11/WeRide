@@ -24,6 +24,12 @@ jest.mock('../src/services/rideFlow', () => ({
 }));
 jest.mock('../src/services/pendingLogs', () => ({ flushPending: jest.fn().mockResolvedValue(0) }));
 
+jest.mock('../src/services/rideTracking', () => ({
+  startRideTracking: jest.fn().mockResolvedValue(undefined),
+  stopRideTracking: jest.fn(),
+  isRideTracking: jest.fn(() => false),
+}));
+
 import RideLifecycleBridge from '../src/navigation/RideLifecycleBridge';
 import { useAppStore } from '../src/store/appStore';
 import { useRidesStore } from '../src/store/ridesStore';
@@ -108,6 +114,23 @@ describe('RideLifecycleBridge', () => {
     mockRoute.current = { name: 'Meetup', params: { groupId: 'r1' } };
   });
   afterEach(() => jest.useRealTimers());
+
+  it('the ride owns the tracking: it starts with the ride and stops when the ride ends', () => {
+    const tracking = require('../src/services/rideTracking');
+    tracking.startRideTracking.mockClear();
+    tracking.stopRideTracking.mockClear();
+
+    let t: any;
+    act(() => { t = create(<RideLifecycleBridge />); });
+    // The ride is in the roll call (meetup) → the rider is already tracked.
+    expect(tracking.startRideTracking).toHaveBeenCalledWith({ groupId: 'r1', uid: 'me' });
+
+    // The ride ends → the tracking stops with it.
+    act(() => useRidesStore.setState({ rides: [ride({ status: 'finished' })] }));
+    expect(tracking.stopRideTracking).toHaveBeenCalled();
+
+    act(() => t.unmount());
+  });
 
   it('shows the roll-out overlay with the lead’s name when the ride turns live, once', () => {
     let t: any;

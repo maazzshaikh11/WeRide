@@ -17,6 +17,7 @@ import { finishOwnRide, isEndingOwnRide } from '../services/rideFlow';
 import { startVoice, stopVoice, useVoiceStore } from '../hooks/useVoiceChannel';
 import { flushPending } from '../services/pendingLogs';
 import { startRideService, stopRideService } from '../services/rideForegroundService';
+import { startRideTracking, stopRideTracking } from '../services/rideTracking';
 import { leadDisplayName, leadUid } from '../screens/road/parts/members';
 import { warn } from '../utils/log';
 import { navigationRef } from './navigationRef';
@@ -41,6 +42,20 @@ export default function RideLifecycleBridge() {
     if (liveRideId) startRideService();
     else stopRideService();
   }, [liveRideId]);
+
+  // The tracking belongs to the RIDE too: the rider's position must keep flowing
+  // whether they are on the map, on the Garage or on another screen — when the map
+  // owned it, leaving the map stopped the publishing and the crew saw "no signal".
+  const trackedRideId = rides.find(
+    (r) => r.id === groupId && (r.status === 'meetup' || r.status === 'live'),
+  )?.id ?? null;
+  useEffect(() => {
+    if (trackedRideId && uid) {
+      void startRideTracking({ groupId: trackedRideId, uid });
+      return;
+    }
+    stopRideTracking();
+  }, [trackedRideId, uid]);
 
   // The crew voice belongs to the RIDE, not to a screen: it must keep running
   // when the rider leaves the map (and in the background) until they leave the

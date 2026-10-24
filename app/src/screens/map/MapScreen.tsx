@@ -24,7 +24,7 @@
  *  - The screen stays mounted underneath Stop / Arrive (they are pushed on top), so tracking never restarts
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { View, Text, Linking, ScrollView, Platform, Animated } from 'react-native';
+import { View, Text, Linking, ScrollView, Animated } from 'react-native';
 import MapboxGL from '@rnmapbox/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -68,7 +68,6 @@ import { Button, Icon, PressableScale, Sheet } from '../../ui';
 import { fitPadding, planFit } from '../../utils/mapFit';
 import { isStraightLineEstimate, routeProgress } from '../../utils/routeProgress';
 import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
-import { hasAlwaysLocation } from '../../services/permissionsService';
 import PermsSheet from '../../sheets/PermsSheet';
 import { fitPointsFor, fitSignature } from './rideGeometry';
 import { useRouteFit } from './useRouteFit';
@@ -82,21 +81,13 @@ import { HazardConfirmButtons, TalkPlate } from './live/LiveOverlays';
 import { useLiveFlow, FlowStop } from './live/useLiveFlow';
 import { endRideForEveryone, endRideForSelf, markStopVisited, startRecorderOnce } from '../../services/rideFlow';
 import { rideRecorder } from '../../services/rideRecorder';
-import { lastPresenceState, setPresence } from '../../services/rideService';
-import { noteAnyFix, triggerSosFlow } from '../../services/sosFlowService';
-import { requestSmsPermission } from '../../services/sosSms';
+import { setPresence } from '../../services/rideService';
+import { triggerSosFlow } from '../../services/sosFlowService';
 import { toggleMuted, startVoice, useVoiceChannel } from '../../hooks/useVoiceChannel';
 import { validateMapboxToken } from '../../services/mapboxConfig';
 
 // Phase 6 — tracking service wiring (Person A, unchanged)
-import { Ekf } from '@tracking/ekf';
-import { SensorStream } from '@tracking/sensorStream';
-import { accelUnitScale } from '@tracking/accelUnits';
-import { loadEkfState } from '@tracking/ekfStore';
-import { OwnLocationPublisher, isUsableOwnFix } from '../../services/ownLocationPublisher';
-import { TrackingService } from '@tracking/trackingService';
-import { loadHlc } from '@tracking/hlcStore';
-import { getLocationSocket } from '../../services/socketService';
+import { startRideTracking } from '../../services/rideTracking';
 
 // A missing or malformed token renders no tiles at all; fail loudly here instead of at the first tile request.
 const tokenOk = validateMapboxToken(MAPBOX_TOKEN);
@@ -202,107 +193,21 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
 
   const networkRef = useRef<NetworkTracker>({ everConnected: false, prev: null });
 
-  // Keep a stable ref to the service so useEffect cleanup can always call .stop()
-  const serviceRef = useRef<TrackingService | null>(null);
-
-  // Latest finite fix regardless of accuracy/spoof gates. Routing and hazard
-  // reports require a trusted fix (lastValidLocation), but an SOS must still
-  // carry the best position we have: a rough one beats none in an emergency.
-  // A ref, not state, so the 1 Hz stream does not re-render the screen.
-  const lastAnyFixRef = useRef<{ lat: number; lng: number } | null>(null);
 
   useEffect(() => {
     // Guard: do not start tracking without a valid identity.
     if (!userId || !groupId) {
       return;
     }
-    if (serviceRef.current) {
-      return;
-    }
 
-    // The ride is starting: make sure the SOS text can actually be sent (SMS +
-    // the telephony grant the platform's SMS routine needs) before an emergency,
-    // so the red screen never has to open a permission dialog.
-    void requestSmsPermission();
-
-    // Resume the EKF from persisted state when it is valid and fresh; a missing,
-    // corrupt, out-of-range or stale state safely cold-starts instead of
-    // throwing or trusting an over-confident old covariance.
-    let ekf: Ekf;
-    let ekfInitialized = false;
-    try {
-      const restored = loadEkfState();
-      if (restored) {
-        ekf = Ekf.fromState(restored);
-        ekfInitialized = true;
-      } else {
-        ekf = new Ekf({ lat: 0, lng: 0 });
-      }
-    } catch {
-      ekf = new Ekf({ lat: 0, lng: 0 });
-    }
-    // react-native-sensors reports g on iOS and m/s² on Android (see
-    // @tracking/accelUnits). Pass the platform scale so the attitude filter
-    // always receives m/s².
-    const sensors  = new SensorStream({ accelScale: accelUnitScale(Platform.OS) });
-    const socket   = getLocationSocket();
-    const hlc      = loadHlc();
-
-    // Own fixes never come back over the socket (server excludes the sender),
-    // so the publisher feeds the route/alerts/stops stores directly.
-    const publisher = new OwnLocationPublisher(
-      { socket, riderId: userId, groupId },
-      (fix) => {
-        lastAnyFixRef.current = { lat: fix.lat, lng: fix.lng };
-        noteAnyFix({ lat: fix.lat, lng: fix.lng, accuracy_m: fix.accuracy_m });
-        if (!isUsableOwnFix(fix)) return;
-        const routeState = useRouteStore.getState();
-        routeState.setCurrentLocation(fix);
-        routeState.setLastValidLocation(fix);
-        // the ride recorder takes the same trusted fixes (1 Hz)
-        rideRecorder.onOwnFix(fix);
-      },
-    );
-
-    const service = new TrackingService({ ekf, sensors, publisher, hlc, rawGps: USE_RAW_GPS, ekfInitialized });
-    serviceRef.current = service;
-
-    // Prefer background tracking; fall back to foreground when the native
-    // background module is unavailable (permissions, platform limits).
-    service.start(true).then((started) => {
-      if (started) return;
-      warn('[MapScreen] Background tracking unavailable; falling back to foreground.');
-      // The usual reason is that Android's "Allow all the time" is off, and
-      // Android gives no dialog for it — so say so and open the settings.
-      hasAlwaysLocation()
-        .then((always) => {
-          if (!always) {
-            setPermsOpen(true);
-            return;
-          }
-          push('Background location unavailable — using foreground tracking', 'warn');
-        })
-        .catch(() => push('Background location unavailable — using foreground tracking', 'warn'));
-      return service.start(false).then((fgStarted) => {
-        if (!fgStarted) {
-          logError('[MapScreen] TrackingService.start failed (foreground too).');
-          push('Could not start location tracking', 'error');
-        }
-      });
-    }).catch((err: unknown) => {
-      logError('[MapScreen] TrackingService.start failed:', err);
+    // The RIDE owns the tracking: it keeps running when the rider leaves the map
+    // (the crew must still see them), and it stops when the ride ends. The map
+    // starts it too, so the crew's positions arrive right away.
+    void startRideTracking({
+      groupId,
+      uid: userId,
+      onBackgroundUnavailable: () => setPermsOpen(true),
     });
-
-    // Subscribe riders store to location updates (other riders' markers).
-    useRidersStore.getState().subscribe(groupId);
-
-    // Seed other riders' last-known positions so the map is not empty on join.
-    publisher
-      .fetchGroupLastKnown(groupId)
-      .then((docs) => useRidersStore.getState().seedRiders(docs))
-      .catch((e: unknown) => {
-        warn('[MapScreen] Rider seed failed:', e);
-      });
 
     // Load the ride plan saved at group creation (Create Ride modal).
     const groupService = new GroupService();
@@ -334,14 +239,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         warn('[MapScreen] Ride plan load failed:', e);
       });
 
-    return () => {
-      service.stop().catch((err: unknown) => {
-        logError('[MapScreen] TrackingService.stop failed:', err);
-      });
-      serviceRef.current = null;
-      useRidersStore.getState().unsubscribe();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `push` is a stable store action; restarting tracking for it would be wrong
+    // No cleanup here: the tracking belongs to the ride (RideLifecycleBridge
+    // stops it when the ride ends or the rider leaves it).
+    return undefined;
   }, [userId, groupId]);
 
   // Opened for a ride other than the one the app remembers (e.g. rolled out from the roll call): switch the session to it.

@@ -245,6 +245,8 @@ describe('MapScreen — Phase 6 TrackingService lifecycle', () => {
     jest.clearAllMocks();
     // Reset mock appStore state.
     useAppStore.setState({ userId: null, groupId: null });
+    // The tracking is a ride-scoped singleton: start every test from scratch.
+    require('../src/services/rideTracking').__resetRideTrackingForTests();
   });
 
   // Mock handles (babel-jest hoists imports above consts; factories are self-contained)
@@ -294,7 +296,9 @@ describe('MapScreen — Phase 6 TrackingService lifecycle', () => {
   // 6.1 — stop on unmount
   // ---------------------------------------------------------------------------
 
-  test('6.1 — TrackingService.stop() is called when MapScreen unmounts', () => {
+  test('6.1 — unmounting the map does NOT stop the tracking (the ride owns it)', () => {
+    // The ride owns the tracking, so the crew keeps seeing the rider when they
+    // leave the map for another tab. The ride stops it (RideLifecycleBridge).
     const renderer = renderWithUser('user-abc');
     const TrackingService = getTrackingService();
     const instance = TrackingService.mock.results[0]?.value;
@@ -304,7 +308,7 @@ describe('MapScreen — Phase 6 TrackingService lifecycle', () => {
       renderer.unmount();
     });
 
-    expect(instance.stop).toHaveBeenCalledTimes(1);
+    expect(instance.stop).not.toHaveBeenCalled();
   });
 
   // ---------------------------------------------------------------------------

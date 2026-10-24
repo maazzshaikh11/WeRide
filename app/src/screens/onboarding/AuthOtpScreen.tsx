@@ -145,6 +145,8 @@ export default function AuthOtpScreen({ navigation }: any) {
           }}
           autoFocus
           keyboardType="number-pad"
+          textContentType="oneTimeCode"
+          autoComplete="sms-otp"
           maxLength={CODE_LENGTH}
           style={otpStyles.hiddenInput}
           accessibilityLabel="6-digit code"

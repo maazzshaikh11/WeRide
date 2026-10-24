@@ -66,7 +66,7 @@ class SmsModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaMod
   private inner class SentReceipt(private val promise: Promise) {
     private val done = AtomicBoolean(false)
     private val handler = Handler(Looper.getMainLooper())
-    // Read and written on the main looper only: the receipt and the timeout both land there.
+    // expected is written once in arm() (RN thread) before the send; accepted only on the main looper afterwards.
     private var expected = 1
     private var accepted = 0
 

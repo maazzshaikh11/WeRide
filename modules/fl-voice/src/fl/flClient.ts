@@ -107,8 +107,8 @@ export class FlClient {
     this.maxRetries = params.maxRetries ?? 3;
     this._isEnabled = params.isEnabled ?? (() => false);
     this._getToken = params.getToken ?? getIdToken;
-    const dataStore = new FlDataStore();
-    this._store = params.store ?? { getBatch: () => dataStore.getBatch(FlClient._maxTrainSamples) };
+    const dataStore = params.store ? null : new FlDataStore();
+    this._store = params.store ?? { getBatch: () => dataStore!.getBatch(FlClient._maxTrainSamples) };
     this._mmkv = new MMKV({ id: `fl_client_${this.clientId}` });
   }
 

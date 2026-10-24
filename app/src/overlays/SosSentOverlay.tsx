@@ -225,6 +225,7 @@ function Body({ state }: { state: SentState }) {
     if (session && !session.sms) return { kind: 'pending', title: `Texting ${c.name}…`, sub: 'Sending automatically from this phone', extra: c.number };
     const status = smsResults.get(c.id);
     if (status === 'sent') return { kind: 'done', title: `Texted ${c.name}`, sub: 'Sent automatically from this phone', extra: c.number };
+    if (status === 'unknown') return { kind: 'done', title: `Sent to ${c.name}`, sub: 'Sent from this phone — delivery not confirmed', extra: c.number };
     if (status === 'blocked') return { kind: 'action', title: `Text ${c.name}`, sub: 'SMS permission is off — tap to send it yourself', ...fallback };
     if (status === 'unsupported') return { kind: 'action', title: `Text ${c.name}`, sub: 'This phone can’t text for you — tap to send it yourself', ...fallback };
     if (status === 'failed') return { kind: 'action', title: `Text ${c.name}`, sub: 'Couldn’t send it automatically — tap to send it yourself', ...fallback };

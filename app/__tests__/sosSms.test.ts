@@ -6,7 +6,7 @@ import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import type { EmergencyContact } from '../src/models/domain';
 import { requestSmsPermission, sendSosSms } from '../src/services/sosSms';
 
-const send = jest.fn(async () => true);
+const send = jest.fn(async () => ({ status: 'sent' }));
 const contacts: EmergencyContact[] = [
   { id: 'c1', name: 'Mom', number: '+91 98000-00000' },
   { id: 'c2', name: 'Dad', number: '9811111111' },
@@ -34,6 +34,17 @@ describe('sosSms', () => {
     expect(out).toEqual([{ id: 'c1', status: 'sent' }, { id: 'c2', status: 'sent' }]);
     expect(send).toHaveBeenNthCalledWith(1, '+919800000000', BODY);
     expect(send).toHaveBeenNthCalledWith(2, '9811111111', BODY);
+  });
+
+  it('a receipt the carrier never confirmed is "unknown", never "sent"', async () => {
+    send.mockResolvedValueOnce({ status: 'unknown', code: 42 } as never);
+    const out = await sendSosSms(contacts, 'Arjun', FIX);
+    expect(out).toEqual([{ id: 'c1', status: 'unknown' }, { id: 'c2', status: 'sent' }]);
+  });
+
+  it('an answer that is not the sent receipt (old build resolving true) is "unknown"', async () => {
+    send.mockResolvedValueOnce(true as never);
+    expect(await sendSosSms([contacts[0]], 'Arjun', FIX)).toEqual([{ id: 'c1', status: 'unknown' }]);
   });
 
   it('no GPS fix: the text goes out without a location link (the words match the composer fallback)', async () => {

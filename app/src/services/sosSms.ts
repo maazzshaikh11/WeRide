@@ -1,8 +1,9 @@
 /**
  * The SOS text to the rider's OWN emergency contacts, sent from this phone's SIM (`SmsManager`, Android):
  * free, works with no data, and uses the same words as the composer fallback (`sosSmsBody`). iOS forbids
- * apps sending SMS, so there the red screen keeps the composer hand-off. "sent" means the OS accepted the
- * text for the carrier; delivery reports are not tracked.
+ * apps sending SMS, so there the red screen keeps the composer hand-off. "sent" means the carrier's
+ * sent-receipt came back OK (the OS accepted the text for delivery); no receipt — a rejected one or none
+ * within the native 15 s — is "unknown", because the text may still have gone out.
  */
 /* eslint-disable no-console -- the failing paths are logged for diagnostics; the red screen shows the real outcome */
 import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
@@ -10,14 +11,19 @@ import type { EmergencyContact } from '../models/domain';
 import { smsRecipient, sosSmsBody } from './sosFormat';
 import type { Fix } from './sosFormat';
 
-export type SmsStatus = 'sent' | 'failed' | 'blocked' | 'unsupported';
+export type SmsStatus = 'sent' | 'failed' | 'blocked' | 'unsupported' | 'unknown';
 export interface SmsOutcome {
   id: string;
   status: SmsStatus;
 }
 
+/** What the native module resolves once the carrier's sent-receipt is in (or the send timed out). */
+interface SmsSendResult {
+  status?: string;
+}
+
 interface SmsNative {
-  send: (address: string, body: string) => Promise<unknown>;
+  send: (address: string, body: string) => Promise<SmsSendResult | null | undefined>;
 }
 
 const nativeSms = (): SmsNative | null => {
@@ -69,8 +75,9 @@ export async function sendSosSms(contacts: EmergencyContact[], name: string | nu
     const address = smsRecipient(c.number);
     try {
       if (!address) throw new Error('empty number');
-      await mod.send(address, body);
-      out.push({ id: c.id, status: 'sent' });
+      const result = await mod.send(address, body);
+      // Anything but the carrier's OK receipt is unconfirmed — including an old build answering `true`.
+      out.push({ id: c.id, status: result?.status === 'sent' ? 'sent' : 'unknown' });
     } catch (e) {
       console.warn(`[sosSms] text to contact ${c.id} failed:`, e);
       out.push({ id: c.id, status: 'failed' });

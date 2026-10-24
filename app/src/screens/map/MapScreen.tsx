@@ -83,6 +83,7 @@ import { setPresence } from '../../services/rideService';
 import { noteAnyFix, triggerSosFlow } from '../../services/sosFlowService';
 import { requestSmsPermission } from '../../services/sosSms';
 import { toggleMuted, startVoice, useVoiceChannel } from '../../hooks/useVoiceChannel';
+import { validateMapboxToken } from '../../services/mapboxConfig';
 
 // Phase 6 — tracking service wiring (Person A, unchanged)
 import { Ekf } from '@tracking/ekf';
@@ -94,7 +95,10 @@ import { TrackingService } from '@tracking/trackingService';
 import { loadHlc } from '@tracking/hlcStore';
 import { getLocationSocket } from '../../services/socketService';
 
-MapboxGL.setAccessToken(MAPBOX_TOKEN ?? '');
+// A missing or malformed token renders no tiles at all; fail loudly here instead of at the first tile request.
+const tokenOk = validateMapboxToken(MAPBOX_TOKEN);
+MapboxGL.setAccessToken(tokenOk ? MAPBOX_TOKEN : '');
+if (!tokenOk) console.warn('[map] MAPBOX_TOKEN missing or malformed — tiles/turn-guidance will not render');
 
 // Floating-UI footprint the route must stay clear of when the camera frames it. The numbers are height-aware and
 // come from liveLayout() (live/liveLayout.ts): the header, status plate, side buttons, cluster and controls below are
@@ -695,7 +699,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />
         <SosOverlayMapLayer groupId={groupId} userId={userId ?? undefined} onSosEventsChange={onSosEventsChange} />
         <RouteOverlay groupId={groupId} />
-        {/* Own avatar, with the live distance label to its right. */}
+        {/* The rider's own navigator arrow, with the live distance label to its right. */}
         {lastValidLocation ? (
           <MapboxGL.MarkerView
             id="own-avatar"
@@ -703,7 +707,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             anchor={{ x: 0.5, y: 0.5 }}
             allowOverlap
           >
-            <LiveAvatar label={gapLabel} talking={voice.talking} />
+            <LiveAvatar label={gapLabel} talking={voice.talking} headingDeg={lastValidLocation.heading_deg} />
           </MapboxGL.MarkerView>
         ) : null}
       </MapboxGL.MapView>

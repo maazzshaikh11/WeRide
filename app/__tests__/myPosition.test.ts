@@ -12,6 +12,13 @@ import Geolocation from 'react-native-geolocation-service';
 import { getMyPosition } from '../src/utils/myPosition';
 import { useRouteStore } from '@routing/client/routeStore';
 
+const mockStatus = jest.fn();
+const mockRequest = jest.fn();
+jest.mock('../src/services/permissionsService', () => ({
+  getPermissionStatus: (...a: unknown[]) => mockStatus(...a),
+  requestPermission: (...a: unknown[]) => mockRequest(...a),
+}));
+
 const getCurrentPosition = Geolocation.getCurrentPosition as unknown as jest.Mock;
 
 function fix(accuracy: number, lat = 19.1, lng = 72.9) {
@@ -24,6 +31,8 @@ describe('getMyPosition', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useRouteStore.setState({ lastValidLocation: null, currentLocation: null });
+    mockStatus.mockResolvedValue('granted');
+    mockRequest.mockResolvedValue('granted');
   });
 
   it('uses the live fix when it is recent', async () => {
@@ -85,5 +94,34 @@ describe('getMyPosition', () => {
     const pos = await getMyPosition();
 
     expect(pos).toEqual({ lat: 19.5, lng: 72.5 });
+  });
+
+  it('asks the OS when the location permission is missing (a rider who joined with a code)', async () => {
+    mockStatus.mockResolvedValue('undetermined');
+    mockRequest.mockResolvedValue('granted');
+    fix(12, 19.6, 72.4);
+
+    const pos = await getMyPosition();
+
+    expect(mockRequest).toHaveBeenCalledWith('location', { always: false });
+    expect(pos).toEqual({ lat: 19.6, lng: 72.4 });
+  });
+
+  it('a refused permission resolves null instead of failing silently', async () => {
+    mockStatus.mockResolvedValue('denied');
+    mockRequest.mockResolvedValue('denied');
+
+    const pos = await getMyPosition();
+
+    expect(pos).toBeNull();
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+  });
+
+  it('an already-granted permission is not requested again', async () => {
+    fix(12, 19.7, 72.3);
+
+    await getMyPosition();
+
+    expect(mockRequest).not.toHaveBeenCalled();
   });
 });

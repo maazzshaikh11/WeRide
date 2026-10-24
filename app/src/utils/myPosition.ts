@@ -1,7 +1,10 @@
 /**
  * The rider's current position, once: the Ride tab's weather and the Plan flow's "starting from". Prefers
- * the live-ride store's last good fix when it is recent, otherwise asks the OS (no permission prompt here:
- * onboarding already asked; without permission this resolves null).
+ * the live-ride store's last good fix when it is recent, otherwise asks the OS.
+ *
+ * If the location permission is not granted yet, it is requested here (one plain native dialog). A rider
+ * who joined with a crew code never went through the onboarding's permission step, and "We couldn't find
+ * your location" with no way forward is a dead end.
  *
  * Both sources are checked for quality. On device the meeting point came out
  * 300-400 m off because a fix that was minutes old was used as if it were
@@ -12,6 +15,7 @@
 // @ts-ignore the package ships no type declarations
 import Geolocation from 'react-native-geolocation-service';
 import { useRouteStore } from '@routing/client/routeStore';
+import { getPermissionStatus, requestPermission } from '../services/permissionsService';
 import { extractHlcPhysical } from '../screens/map/overlays/riderMarkerState';
 
 /** Label when a position cannot be reverse-geocoded to a place name. */
@@ -37,7 +41,7 @@ export function isFreshFix(timestampHlc: string | undefined, nowMs: number = Dat
   return age >= 0 && age <= MAX_FIX_AGE_MS;
 }
 
-export function getMyPosition(timeoutMs = 8000): Promise<Position | null> {
+export async function getMyPosition(timeoutMs = 8000): Promise<Position | null> {
   const known = useRouteStore.getState().lastValidLocation;
   if (
     known &&
@@ -45,8 +49,21 @@ export function getMyPosition(timeoutMs = 8000): Promise<Position | null> {
     Number.isFinite(known.lng) &&
     isFreshFix(known.timestamp_hlc)
   ) {
-    return Promise.resolve({ lat: known.lat, lng: known.lng });
+    return { lat: known.lat, lng: known.lng };
   }
+
+  // No location permission yet (a rider who joined with a code skipped the
+  // onboarding's permission step): ask the OS — one native dialog — then try.
+  try {
+    const status = await getPermissionStatus('location');
+    if (status !== 'granted') {
+      const asked = await requestPermission('location', { always: false });
+      if (asked !== 'granted') return null;
+    }
+  } catch {
+    return null;
+  }
+
   return new Promise((resolve) => {
     let done = false;
     const finish = (p: Position | null) => {

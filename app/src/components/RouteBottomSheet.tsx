@@ -137,9 +137,16 @@ const RouteBottomSheet = forwardRef<RouteBottomSheetHandle, RouteBottomSheetProp
         ]}
       >
         <View {...pan.panHandlers} style={s.drag} testID="route-sheet-drag">
-          <View style={s.grabHit}>
+          <Pressable
+            style={s.grabHit}
+            hitSlop={{ top: 10, bottom: 10 }}
+            onPress={() => animateTo(detentIdx > 0 ? 0 : 1)}
+            accessibilityRole="button"
+            accessibilityLabel="Route details — tap to expand or collapse"
+            testID="route-sheet-handle"
+          >
             <View style={s.grab} />
-          </View>
+          </Pressable>
           {header}
         </View>
         {/* The collapsed sheet shows the cards raised by this gap; the details

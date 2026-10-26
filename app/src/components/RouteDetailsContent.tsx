@@ -182,6 +182,18 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
         </View>
       ) : null}
 
+      <Button
+        label="Open in Google Maps"
+        accessibilityLabel="Open route in Google Maps"
+        haptic="tap"
+        variant="primary"
+        onPress={onOpenInGoogleMaps}
+        style={{ marginTop: 16 }}
+      />
+      <Text style={[type.sm, { textAlign: 'center', marginTop: 16 }]} testID="route-guide-note">
+        In-app turn-by-turn guides this route. Open in Google Maps for voice step-by-step directions.
+      </Text>
+
       <View style={s.row}>
         <AvatarStack names={riderNames} max={4} />
         <Text style={type.smStrong}>{liveRiders} rider{liveRiders !== 1 ? 's' : ''} live</Text>
@@ -262,18 +274,6 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
           </View>
         </View>
       ) : null}
-
-      <Button
-        label="Open in Google Maps"
-        accessibilityLabel="Open route in Google Maps"
-        haptic="tap"
-        variant="primary"
-        onPress={onOpenInGoogleMaps}
-        style={{ marginTop: 16 }}
-      />
-      <Text style={[type.sm, { textAlign: 'center', marginTop: 16 }]} testID="route-guide-note">
-        In-app turn-by-turn guides this route. Open in Google Maps for voice step-by-step directions.
-      </Text>
 
       {onEndRide ? (
         <Button

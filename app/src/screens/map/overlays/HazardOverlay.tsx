@@ -20,7 +20,7 @@ import { subscribeToHazardClusters, HazardCluster } from '@hazard/services/hazar
 import { voteGone } from '../../../services/hazardConfirmService';
 import { useToastStore } from '../../../store/toastStore';
 
-const { ShapeSource, FillLayer, SymbolLayer, MarkerView } = MapboxGL;
+const { ShapeSource, FillLayer, MarkerView } = MapboxGL;
 
 interface MapLayerProps {
   groupId: string;
@@ -32,27 +32,6 @@ interface InfoCardProps {
   onDismiss: () => void;
   /** The current rider: a gone-report is their one vote, not a unilateral clear. */
   userId: string;
-}
-
-interface ClusterGeoJSON {
-  type: 'FeatureCollection';
-  features: Array<{
-    type: 'Feature';
-    id: string;
-    geometry: {
-      type: 'Point';
-      coordinates: [number, number]; // [lng, lat]
-    };
-    properties: {
-      cluster_id: string;
-      hazard_type: string;
-      hazard_score: number;
-      report_count: number;
-      status: string;
-      centroid_lat: number;
-      centroid_lng: number;
-    };
-  }>;
 }
 
 interface PolygonGeoJSON {
@@ -116,28 +95,6 @@ export function HazardOverlayMapLayer({ groupId, onHazardPress }: MapLayerProps)
     };
   }, [groupId]);
 
-  // Build GeoJSON for point markers
-  const clusterGeoJSON: ClusterGeoJSON = {
-    type: 'FeatureCollection',
-    features: clusters.map((c) => ({
-      type: 'Feature',
-      id: c.cluster_id,
-      geometry: {
-        type: 'Point',
-        coordinates: [c.centroid_lng, c.centroid_lat],
-      },
-      properties: {
-        cluster_id: c.cluster_id,
-        hazard_type: c.hazard_type,
-        hazard_score: c.hazard_score,
-        report_count: c.report_count,
-        status: c.status,
-        centroid_lat: c.centroid_lat,
-        centroid_lng: c.centroid_lng,
-      },
-    })),
-  };
-
   // Build GeoJSON for polygons
   const polygonGeoJSON: PolygonGeoJSON = {
     type: 'FeatureCollection',
@@ -198,36 +155,6 @@ export function HazardOverlayMapLayer({ groupId, onHazardPress }: MapLayerProps)
               'other', hazardColor('other'),
               hazardColor('other'),
             ],
-          }}
-        />
-      </ShapeSource>
-
-      {/* Marker layer for hazard centroids */}
-      <ShapeSource id="hazard-markers" shape={clusterGeoJSON} cluster={false}>
-        <SymbolLayer
-          id="hazard-marker"
-          style={{
-            iconImage: 'hazard-marker',
-            iconSize: [
-              'interpolate',
-              ['linear'],
-              ['get', 'hazard_score'],
-              0, 0.6,
-              1, 1.2,
-            ],
-            iconOpacity: [
-              'match',
-              ['get', 'status'],
-              'resolved', 0.5,
-              1,
-            ],
-            textField: '{report_count}',
-            textFont: ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
-            textSize: 12,
-            textColor: '#fff',
-            textHaloColor: '#000',
-            textHaloWidth: 1,
-            textAllowOverlap: true,
           }}
         />
       </ShapeSource>

@@ -122,11 +122,12 @@ export default function SosFab({ onHoldComplete, disabled, width = SOS_KEY_W, he
       disabled={disabled}
       haptic={false}
       scaleTo={0.95}
-      style={[styles.key, { width, height }]}
+      style={[styles.key, { width, height, opacity: disabled ? 0.45 : 1 }]}
       testID="sos-key"
       accessibilityLabel={`Hold for ${holdSeconds(holdMs)} ${holdMs === 1000 ? 'second' : 'seconds'} to send SOS`}
       accessibilityHint="Press and hold to send an SOS to your crew"
       accessibilityRole="button"
+      accessibilityState={disabled ? { disabled: true } : undefined}
     >
       <Animated.View
         pointerEvents="none"
@@ -142,7 +143,7 @@ export default function SosFab({ onHoldComplete, disabled, width = SOS_KEY_W, he
         ]}
       />
       <Text style={[type.h2, { color: fg, fontFamily: type.plateTitle.fontFamily, fontSize: 26, lineHeight: 30 }]} maxFontSizeMultiplier={CAP.fixed}>SOS</Text>
-      <Text style={[type.tab, { color: fg, fontSize: 10, lineHeight: 12 }]} maxFontSizeMultiplier={CAP.fixed}>HOLD</Text>
+      <Text style={[type.tab, { color: fg, fontSize: 10, lineHeight: 12 }]} maxFontSizeMultiplier={CAP.fixed}>{disabled ? 'SENT' : 'HOLD'}</Text>
     </PressableScale>
   );
 }

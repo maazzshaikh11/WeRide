@@ -91,6 +91,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastItem; onDismis
 
   return (
     <Animated.View
+      accessibilityLiveRegion="polite"
       style={[
         styles.toast,
         {
@@ -114,6 +115,10 @@ export default function Toast({ toast, onDismiss }: { toast: ToastItem; onDismis
           NOT Plate — the Plate's compact text column collapsed to zero width on
           Android (the empty-pill bug; fine everywhere the parent sizes it). */}
         <View
+          accessible
+          accessibilityLiveRegion="polite"
+          accessibilityRole={toast.variant === 'error' || toast.variant === 'warn' ? 'alert' : 'none'}
+          accessibilityLabel={toast.message}
           style={[{ flexDirection: 'row', alignItems: 'center', backgroundColor: p.bg, borderWidth: 2, borderColor: p.rim, borderRadius: 16, paddingVertical: 11, paddingHorizontal: 16, gap: 12, maxWidth: '100%' }]}
           testID="toast-plate"
         >

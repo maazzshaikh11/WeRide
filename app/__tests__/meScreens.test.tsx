@@ -175,9 +175,27 @@ describe('Me', () => {
     expect(sheetOpen(t, 'sheet-Perms')).toBe(true);
   });
 
-  it('Sign out calls authService.signOut then resets to Splash', async () => {
+  /** Press "Sign out" (opens the Alert), then tap the destructive confirm button. */
+  const confirmSignOutFlow = async (el: React.ReactElement) => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    try {
+      const t = await mount(el);
+      await pressAsync(t, 'Sign out');
+      const buttons = (alertSpy.mock.calls[0]?.[2] ?? []) as Array<{ text: string; onPress?: () => void }>;
+      const signOutBtn = buttons.find((b) => b.text === 'Sign out');
+      if (!signOutBtn) throw new Error('the Sign-out confirm Alert was not shown');
+      await act(async () => { await signOutBtn.onPress?.(); });
+      return t;
+    } finally {
+      alertSpy.mockRestore();
+    }
+  };
+
+  it('Sign out asks first: confirming signs out and resets to Splash', async () => {
     const t = await mount(<MeScreen navigation={nav()} />);
     await pressAsync(t, 'Sign out');
+    expect(mAuth.signOut).not.toHaveBeenCalled(); // press alone must never sign out
+    await confirmSignOutFlow(<MeScreen navigation={nav()} />);
     expect(mAuth.signOut).toHaveBeenCalledTimes(1);
     expect(mNav.resetRoot).toHaveBeenCalledWith('Splash');
     expect(useToastStore.getState().toasts.map((x) => x.message)).toContain('Signed out');
@@ -186,8 +204,7 @@ describe('Me', () => {
   it('a failed sign-out stays put and says so', async () => {
     mAuth.signOut.mockRejectedValueOnce(new Error('offline'));
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    const t = await mount(<MeScreen navigation={nav()} />);
-    await pressAsync(t, 'Sign out');
+    await confirmSignOutFlow(<MeScreen navigation={nav()} />);
     expect(mNav.resetRoot).not.toHaveBeenCalled();
     expect(useToastStore.getState().toasts.some((x) => x.variant === 'error')).toBe(true);
     warn.mockRestore();
@@ -196,8 +213,7 @@ describe('Me', () => {
   it('falls back to the screen navigation when the root ref is not ready', async () => {
     (mNav.navigationRef.isReady as jest.Mock).mockReturnValue(false);
     const n = nav();
-    const t = await mount(<MeScreen navigation={n} />);
-    await pressAsync(t, 'Sign out');
+    await confirmSignOutFlow(<MeScreen navigation={n} />);
     expect(n.reset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'Splash' }] });
   });
 });

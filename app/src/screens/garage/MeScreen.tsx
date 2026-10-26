@@ -4,7 +4,7 @@
  * OS permission status) and Sign out.
  */
 import React, { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { List, ListItem, Screen, SectionLabel } from '../../ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import { usePrefsStore } from '../../store/prefsStore';
@@ -47,6 +47,13 @@ export default function MeScreen({ navigation }: { navigation?: NavLike }) {
   const resetTo = (name: 'Promise' | 'Splash') => {
     if (navigationRef.isReady()) resetRoot(name);
     else navigation?.reset?.({ index: 0, routes: [{ name }] });
+  };
+
+  const confirmSignOut = () => {
+    Alert.alert('Sign out?', 'You’ll need to sign in again after this.', [
+      { text: 'Stay' },
+      { text: 'Sign out', style: 'destructive', onPress: () => void logOut() },
+    ]);
   };
 
   const logOut = async () => {
@@ -104,7 +111,7 @@ export default function MeScreen({ navigation }: { navigation?: NavLike }) {
 
       <SectionLabel>Account</SectionLabel>
       <List>
-        <ListItem first icon="back" title="Sign out" titleColor={colors.bad} onPress={logOut} testID="me-signout" accessibilityLabel="Sign out" />
+        <ListItem first icon="back" title="Sign out" titleColor={colors.bad} onPress={confirmSignOut} testID="me-signout" accessibilityLabel="Sign out" />
       </List>
 
       <Text style={[type.sm, { marginTop: 24, textAlign: 'center' }]} testID="me-footer">

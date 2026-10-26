@@ -197,6 +197,10 @@ function Body({ state }: { state: SentState }) {
   }, [ended]);
 
   const holdMs = usePrefsStore((s) => s.prefs.hold_ms);
+  // Status bar imperatively: the element form wedges pending-timer tests under fake timers (RN 0.73/jest).
+  useEffect(() => {
+    StatusBar.setBarStyle('light-content', false);
+  }, []);
   const finish = useCallback(async () => {
     if (drill) {
       setEnded({ title: 'Drill complete', sub: `Time to send: ${holdMs / 1000} s. Nobody was alerted.` });
@@ -276,7 +280,6 @@ function Body({ state }: { state: SentState }) {
 
   return (
     <View style={st.root} testID="overlay-SosSent" accessibilityViewIsModal>
-      <StatusBar barStyle="light-content" />
       {drill ? (
         <View style={{ height: 34, marginTop: top + 6 }} testID="sos-drill-banner">
           <HazardStripes style={StyleSheet.absoluteFill} />

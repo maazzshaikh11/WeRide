@@ -37,6 +37,11 @@ function Body() {
   const done = useRef(false);
   const count = useRef(CRASH_COUNTDOWN_S);
 
+  // Status bar imperatively: the element form wedges pending-timer tests under fake timers (RN 0.73/jest).
+  useEffect(() => {
+    StatusBar.setBarStyle('dark-content', false);
+  }, []);
+
   const stop = () => {
     if (timer.current) clearInterval(timer.current);
     timer.current = null;
@@ -95,7 +100,6 @@ function Body() {
   const sosH = isShortHeight ? 56 : 64;
   return (
     <View style={st.root} testID="overlay-CrashCountdown" accessibilityViewIsModal>
-      <StatusBar barStyle="dark-content" />
       <HazardStripes style={[StyleSheet.absoluteFill, { opacity: 0.12 }]} />
       <OverlayFrame
         bg={YELLOW}

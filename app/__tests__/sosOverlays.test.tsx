@@ -287,7 +287,8 @@ describe('SosSentOverlay', () => {
     act(() => hold.props.onPressIn({}));
     await act(async () => { jest.advanceTimersByTime(2050); });
     expect(has(t, 'SOS SENT')).toBe(true);
-    expect(useToastStore.getState().toasts[0]).toMatchObject({ variant: 'error' });
+    expect(has(t, 'Couldn’t cancel SOS — hold “I’m OK” again.')).toBe(true);
+    expect(useToastStore.getState().toasts).toEqual([]);
   });
 
   describe('drill', () => {

@@ -63,6 +63,11 @@ function Body({ state }: { state: InState }) {
   const name = riderName(byId, riderId, me);
   const bike = byId[riderId]?.bike;
 
+  // Status bar imperatively: the element form wedges pending-timer tests under fake timers (RN 0.73/jest).
+  useEffect(() => {
+    StatusBar.setBarStyle('light-content', false);
+  }, []);
+
   useEffect(() => {
     useProfileStore.getState().ensure([riderId]);
     haptic('heavy');
@@ -155,7 +160,6 @@ function Body({ state }: { state: InState }) {
 
   return (
     <View style={st.root} testID="overlay-SosIncoming" accessibilityViewIsModal>
-      <StatusBar barStyle="light-content" />
       <OverlayFrame
         bg={RED}
         paddingTop={8}

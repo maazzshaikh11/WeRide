@@ -26,6 +26,11 @@ export default function Call112Overlay({ state }: { state: OverlayState }) {
   const fix = useRouteStore((s) => s.lastValidLocation ?? s.currentLocation);
   const back = state.kind === 'call112' ? state.back : undefined;
 
+  // Status bar imperatively: the element form wedges pending-timer tests under fake timers (RN 0.73/jest).
+  useEffect(() => {
+    StatusBar.setBarStyle('light-content', false);
+  }, []);
+
   const dial = useCallback(() => {
     Linking.openURL(`tel:${EMERGENCY_NUMBER}`).catch(() => show('Couldn’t open the dialler. Dial 112 yourself.', 'yellow'));
   }, [show]);
@@ -46,7 +51,6 @@ export default function Call112Overlay({ state }: { state: OverlayState }) {
 
   return (
     <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: Plates.black.bg }} testID="overlay-Call112" accessibilityViewIsModal>
-      <StatusBar barStyle="light-content" />
       <ScrollView
         contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: Math.max(insets.top, 24) + 16, paddingBottom: Math.max(insets.bottom, 24) + 16, gap: 16 }}
         showsVerticalScrollIndicator={false}

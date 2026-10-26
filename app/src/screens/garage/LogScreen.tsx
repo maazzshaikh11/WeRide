@@ -14,7 +14,8 @@ import { usePrefsStore } from '../../store/prefsStore';
 import { useSessionStore } from '../../store/sessionStore';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { CAP } from '../../theme/textPolicy';
-import { Bars, Card, CenterLine, FadeIn, MapSketch, PressableScale, Screen, SectionLabel, Skeleton, pointsFromFlat } from '../../ui';
+import { Bars, Button, Card, CenterLine, FadeIn, Icon, MapSketch, PressableScale, Screen, SectionLabel, Skeleton, pointsFromFlat } from '../../ui';
+import { usePlanDraftStore } from '../../store/planDraftStore';
 import { formatHours, formatRideDate, hasTogetherData, logTotals, seasonLabel, weeklyKm } from '../../utils/logStats';
 import { distanceUnit, formatDistance, formatDuration, toUnitDistance } from '../../utils/units';
 
@@ -95,7 +96,7 @@ function LogSkeleton() {
 }
 
 export default function LogScreen({ navigation }: Props) {
-  const { type } = useTheme();
+  const { colors, type } = useTheme();
   const uid = useSessionStore((s) => s.uid);
   const units = usePrefsStore((s) => s.prefs.units);
   const logs = useRideLogsStore((s) => s.logs);
@@ -121,6 +122,8 @@ export default function LogScreen({ navigation }: Props) {
         <LogSkeleton />
       ) : (
         <>
+          {/* Nothing logged yet says so with the plan entry point, not a wall of zeros. */}
+          {totals.rides === 0 ? null : (
           <Card style={{ marginTop: 24 }} testID="log-totals">
             {/* wraps: on a narrow screen the rides / hours block drops below the big number instead of squeezing it */}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', rowGap: 12 }}>
@@ -146,6 +149,7 @@ export default function LogScreen({ navigation }: Props) {
               <Bars values={weeks.values} labels={weeks.labels} />
             </View>
           </Card>
+          )}
 
           <SectionLabel right={<Text style={type.sm}>{`${logs.length} logged`}</Text>}>Rides</SectionLabel>
           {logs.length > 0 ? (
@@ -163,6 +167,18 @@ export default function LogScreen({ navigation }: Props) {
             <Card testID="log-empty">
               <CenterLine dim />
               <Text style={[type.body, { marginTop: 16 }]}>No rides logged yet — your first ride will show up here</Text>
+              <Button
+                label="Plan a ride"
+                variant="ghost"
+                size="sm"
+                leading={<Icon name="plus" size={16} color={colors.ink} />}
+                onPress={() => {
+                  usePlanDraftStore.getState().reset();
+                  navigation.navigate('PlanWhere');
+                }}
+                style={{ alignSelf: 'center', marginTop: 14 }}
+                testID="log-plan-a-ride"
+              />
             </Card>
           )}
         </>

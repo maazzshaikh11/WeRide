@@ -227,7 +227,12 @@ export default function CrewScreen({ navigation, route }: Props) {
           </View>
         ) : (
           <View style={{ marginTop: 16 }} testID="crew-rides">
-            {upcoming.length === 0 && logs !== null && crewLogs.length === 0 ? (
+            {logs === null && upcoming.length === 0 ? (
+              <View style={{ gap: 12 }} testID="crew-rides-loading">
+                <Skeleton height={72} radius={14} />
+                <Skeleton height={72} radius={14} />
+              </View>
+            ) : upcoming.length === 0 && crewLogs.length === 0 ? (
               <Card testID="crew-rides-empty">
                 <Text style={type.h3}>No rides yet</Text>
                 <Text style={[type.sm, { marginTop: 6 }]}>Plan a ride with this crew from the Ride tab. Upcoming rides and the ones you have ridden show up here.</Text>

@@ -10,7 +10,7 @@
  * the handle shows the drag direction. Other sheets keep the plain behaviour.
  */
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { Animated, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, BackHandler, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { GARAGE_COLUMN, useResponsive } from '../theme/responsive';
 import { useStyles } from '../theme/ThemeProvider';
@@ -110,6 +110,18 @@ export default function Sheet({ visible, onClose, children, testID, accessibilit
     mark(1);
     return () => mark(-1);
   }, [mounted, mark]);
+
+  // Android hardware back closes the sheet instead of popping the navigator under it.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!mounted || !visible) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeRef.current();
+      return true;
+    });
+    return () => back.remove();
+  }, [mounted, visible]);
 
   useEffect(() => {
     // Native driver only when the plain slide runs; half-height mode composes

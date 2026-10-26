@@ -15,6 +15,9 @@ import MapboxGL from '@rnmapbox/maps';
 import { useStyles, useTheme } from '../../../theme/ThemeProvider';
 import { useInfoCardStyles, INFO_CARD_RADIUS } from './infoCardStyles';
 import { Button, FadeIn, PressableCard, useReducedMotion } from '../../../ui';
+import { useRouteStore } from '@routing/client/routeStore';
+import { haptic } from '../../../ui/haptics';
+import { sosDistanceLine } from '../live/liveGeometry';
 import { useAppStore } from '../../../store/appStore';
 import { subscribeToSosEvents, resolveSos, SOSElement } from '@hazard/services/sosService';
 
@@ -247,6 +250,17 @@ function SosBorderPulse() {
 export function SosOverlayInfoCards({ sosEvents, userId, onResolve, onNavigate }: InfoCardsProps) {
   const { colors } = useTheme();
   const cardStyles = useInfoCardStyles();
+  const myFix = useRouteStore((s) => s.lastValidLocation ?? s.currentLocation);
+  // One warning haptic per rider SOS, on the card's first appearance.
+  const firedHaptic = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    sosEvents.forEach((sos) => {
+      if (!sos.resolved && !sos.isSender && !firedHaptic.current.has(sos.sos_id)) {
+        firedHaptic.current.add(sos.sos_id);
+        haptic('warning');
+      }
+    });
+  }, [sosEvents]);
   return (
     <>
       {sosEvents.map((sos) => (
@@ -285,7 +299,7 @@ export function SosOverlayInfoCards({ sosEvents, userId, onResolve, onNavigate }
               <View style={cardStyles.row}>
                 <Text style={cardStyles.label}>Location</Text>
                 <Text style={cardStyles.value}>
-                  {sos.lat.toFixed(5)}, {sos.lng.toFixed(5)}
+                  {(myFix && sosDistanceLine(myFix, sos)) ?? `${sos.lat.toFixed(5)}, ${sos.lng.toFixed(5)}`}
                 </Text>
               </View>
 

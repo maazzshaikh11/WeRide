@@ -490,6 +490,20 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     units,
   });
   const sosRiderIds = useMemo(() => sosEvents.filter((e) => !e.resolved).map((e) => e.rider_id), [sosEvents]);
+  // Looking at an SOS: fit rider → SOS once, per SOS id (the rider glances then keeps riding).
+  const lastFitSos = useRef<string | null>(null);
+  useEffect(() => {
+    const sos = sosEvents.find((e) => !e.resolved && !e.isSender);
+    if (!sos || lastFitSos.current === sos.sos_id || !lastValidLocation) return;
+    lastFitSos.current = sos.sos_id;
+    const fitPlan = planFit([
+      { lat: lastValidLocation.lat, lng: lastValidLocation.lng },
+      { lat: sos.lat, lng: sos.lng },
+    ]);
+    if (!fitPlan) return;
+    if (fitPlan.kind === 'bounds') cameraRef.current?.fitBounds(fitPlan.ne, fitPlan.sw, padding, 600);
+    else cameraRef.current?.setCamera({ centerCoordinate: fitPlan.center, zoomLevel: fitPlan.zoom, animationDuration: 600 });
+  }, [sosEvents, lastValidLocation, padding]);
   const sosActive = sosEvents.some((e) => e.isSender && !e.resolved);
   const speedKmh = lastValidLocation && Number.isFinite(lastValidLocation.speed_mps) ? Math.max(0, lastValidLocation.speed_mps * 3.6) : null;
   // Left-to-ride from the live position along the actual path — never the

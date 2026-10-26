@@ -60,6 +60,19 @@ export function formatGap(metres: number): string {
   return `${(metres / 1000).toFixed(1)}km`;
 }
 
+/** "650 m" / "1.2 km" — how a distance reads on a card (roomier than formatGap). */
+export function formatDistanceM(metres: number): string {
+  if (!Number.isFinite(metres) || metres < 0) return '';
+  if (metres < 1000) return `${Math.round(metres)} m`;
+  return `${(metres / 1000).toFixed(1)} km`;
+}
+
+/** How far an SOS is from the rider's own fix — the card's answer replaces raw coordinates. */
+export function sosDistanceLine(own: LatLng | null | undefined, sos: LatLng): string | null {
+  if (!own) return null;
+  return formatDistanceM(haversineMeters(own.lat, own.lng, sos.lat, sos.lng));
+}
+
 /** Largest distance between any two points (the crew's spread). */
 export function groupSpreadM(points: readonly LatLng[]): number {
   let max = 0;

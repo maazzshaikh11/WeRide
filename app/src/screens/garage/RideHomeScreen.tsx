@@ -42,20 +42,9 @@ import WeatherCard from './parts/WeatherCard';
 import { useActiveClusters } from './parts/useActiveClusters';
 import RideRequestCard from './parts/RideRequestCard';
 import { useRideDocs } from './parts/useRideDocs';
+import { useNow } from '../../utils/useNow';
 
 type Props = CompositeScreenProps<BottomTabScreenProps<GarageTabParamList, 'Ride'>, StackScreenProps<RootStackParamList>>;
-
-const TICK_MS = 30_000;
-
-/** Re-renders on a timer so "IN 49 MIN" and the header clock stay true. */
-function useNow(intervalMs = TICK_MS): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
-  return now;
-}
 
 export default function RideHomeScreen({ navigation }: Props) {
   const { colors, type } = useTheme();

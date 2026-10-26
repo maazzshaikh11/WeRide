@@ -33,6 +33,15 @@ export function formatWhen(ms: number, now: number = Date.now()): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)} ${t}`;
 }
 
+/** "Ride today" / "Ride tomorrow" for the crews pill; "" when the ride starts outside the 24 h window. */
+export function rideDelayLabel(r: Pick<Ride, 'start_time_ms'> | null, now: number = Date.now()): string {
+  if (r?.start_time_ms == null || !Number.isFinite(r.start_time_ms)) return '';
+  const t = r.start_time_ms;
+  if (t < now || t - now > DAY) return '';
+  const days = Math.round((startOfDay(t) - startOfDay(now)) / DAY);
+  return days === 0 ? 'Ride today' : 'Ride tomorrow';
+}
+
 /** "12 Oct" for a past date. */
 export function formatDay(ms: number): string {
   const d = new Date(ms);

@@ -11,7 +11,8 @@ import { useRidesStore } from '../../store/ridesStore';
 import { useSessionStore } from '../../store/sessionStore';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { Button, Card, Icon, Pill, PressableScale, Screen, Skeleton } from '../../ui';
-import { formatWhen, nextCrewRide, startsWithin24h } from '../../utils/crewRides';
+import { formatWhen, nextCrewRide, rideDelayLabel, startsWithin24h } from '../../utils/crewRides';
+import { useNow } from '../../utils/useNow';
 import CrewAvatars from './crew/CrewAvatars';
 
 /** Loose on purpose: this is a tab screen (the tab navigator's own prop type is wider than what it needs). */
@@ -45,7 +46,7 @@ function CrewCard({ crew, index, ride, now, meUid, onPress }: { crew: Crew; inde
       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 16, minHeight: 28 }}>
         <CrewAvatars uids={crew.member_ids} meUid={meUid} />
         <View style={{ flex: 1 }} />
-        {soon ? <Pill tone="ink" label="Ride tomorrow" /> : null}
+        {soon ? <Pill tone="ink" label={rideDelayLabel(ride, now) || 'Ride today'} /> : null}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 }}>
         <Icon name="clock" size={14} color={colors.ink} />
@@ -74,7 +75,7 @@ export default function CrewsScreen({ navigation }: Props) {
   const rides = useRidesStore((s) => s.rides);
   const uid = useSessionStore((s) => s.uid);
   const [newOpen, setNewOpen] = useState(false);
-  const now = Date.now();
+  const now = useNow();
 
   return (
     <View style={{ flex: 1 }}>

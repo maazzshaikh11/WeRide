@@ -19,7 +19,7 @@ import OverlayToast, { useOverlayToast } from './OverlayToast';
 export const EMERGENCY_NUMBER = '112';
 
 export default function Call112Overlay({ state }: { state: OverlayState }) {
-  const { colors, type } = useTheme();
+  const { colors, type, scheme } = useTheme();
   const insets = useSafeAreaInsets();
   const { isShortHeight } = useResponsive();
   const { toast, show } = useOverlayToast(4000);
@@ -29,7 +29,8 @@ export default function Call112Overlay({ state }: { state: OverlayState }) {
   // Status bar imperatively: the element form wedges pending-timer tests under fake timers (RN 0.73/jest).
   useEffect(() => {
     StatusBar.setBarStyle('light-content', false);
-  }, []);
+    return () => StatusBar.setBarStyle(scheme === 'dark' ? 'light-content' : 'dark-content', false);
+  }, [scheme]);
 
   const dial = useCallback(() => {
     Linking.openURL(`tel:${EMERGENCY_NUMBER}`).catch(() => show('Couldn’t open the dialler. Dial 112 yourself.', 'yellow'));

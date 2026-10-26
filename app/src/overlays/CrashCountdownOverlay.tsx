@@ -29,7 +29,7 @@ export default function CrashCountdownOverlay({ state }: { state: OverlayState }
 }
 
 function Body() {
-  const { type } = useTheme();
+  const { type, scheme } = useTheme();
   const insets = useSafeAreaInsets();
   const [left, setLeft] = useState(CRASH_COUNTDOWN_S);
   const [sending, setSending] = useState(false);
@@ -40,7 +40,8 @@ function Body() {
   // Status bar imperatively: the element form wedges pending-timer tests under fake timers (RN 0.73/jest).
   useEffect(() => {
     StatusBar.setBarStyle('dark-content', false);
-  }, []);
+    return () => StatusBar.setBarStyle(scheme === 'dark' ? 'light-content' : 'dark-content', false);
+  }, [scheme]);
 
   const stop = () => {
     if (timer.current) clearInterval(timer.current);

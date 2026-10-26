@@ -43,7 +43,7 @@ export default function SosIncomingOverlay({ state }: { state: OverlayState }) {
 }
 
 function Body({ state }: { state: InState }) {
-  const { type, themeId } = useTheme();
+  const { type, themeId, scheme } = useTheme();
   const darkTheme = useMemo(() => buildTheme(themeId, THEMES[themeId].dark), [themeId]);
   const insets = useSafeAreaInsets();
   const { toast, show: showToast } = useOverlayToast();
@@ -66,7 +66,8 @@ function Body({ state }: { state: InState }) {
   // Status bar imperatively: the element form wedges pending-timer tests under fake timers (RN 0.73/jest).
   useEffect(() => {
     StatusBar.setBarStyle('light-content', false);
-  }, []);
+    return () => StatusBar.setBarStyle(scheme === 'dark' ? 'light-content' : 'dark-content', false);
+  }, [scheme]);
 
   useEffect(() => {
     useProfileStore.getState().ensure([riderId]);

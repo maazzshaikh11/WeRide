@@ -198,9 +198,12 @@ function Body({ state }: { state: SentState }) {
 
   const holdMs = usePrefsStore((s) => s.prefs.hold_ms);
   // Status bar imperatively: the element form wedges pending-timer tests under fake timers (RN 0.73/jest).
+  // On close, restore the Garage's scheme-driven default (ThemedNavigation's choice).
+  const { scheme } = useTheme();
   useEffect(() => {
     StatusBar.setBarStyle('light-content', false);
-  }, []);
+    return () => StatusBar.setBarStyle(scheme === 'dark' ? 'light-content' : 'dark-content', false);
+  }, [scheme]);
   const finish = useCallback(async () => {
     if (drill) {
       setEnded({ title: 'Drill complete', sub: `Time to send: ${holdMs / 1000} s. Nobody was alerted.` });

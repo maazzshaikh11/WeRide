@@ -300,21 +300,22 @@ describe('crew voice (open mic, tap-to-mute)', () => {
     expect(mockVox.setVoiceActive).not.toHaveBeenCalled();
     expect(host(t, 'talk-plate')).toBeUndefined();
   });
-  it('live: the mic is open on join; tapping the key mutes, tapping again unmutes', async () => {
+  it('live: join is muted; tapping the Talk key unmutes, tapping again mutes', async () => {
     mockMic.granted = true;
     setOwn(north(0));
     const t = mount();
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
     expect(useVoiceStore.getState().status).toBe('live');
-    expect(useVoiceStore.getState().muted).toBe(false);
-
-    act(() => talk(t).props.onPress({}));
-    expect(mockVox.setMuted).toHaveBeenLastCalledWith(true);
+    // Nobody transmits without deciding to: join muted.
     expect(useVoiceStore.getState().muted).toBe(true);
 
     act(() => talk(t).props.onPress({}));
     expect(mockVox.setMuted).toHaveBeenLastCalledWith(false);
     expect(useVoiceStore.getState().muted).toBe(false);
+
+    act(() => talk(t).props.onPress({}));
+    expect(mockVox.setMuted).toHaveBeenLastCalledWith(true);
+    expect(useVoiceStore.getState().muted).toBe(true);
   });
 });
 

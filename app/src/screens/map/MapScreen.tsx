@@ -798,7 +798,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             <ControlKey icon="haz" label="Hazard" glove={glove} onPress={() => setHazardOpen(true)} accessibilityLabel="Report a hazard" testID="key-hazard" />
             <ControlKey
               icon="mic"
-              label={voice.muted ? 'Muted' : 'Talk'}
+              label={voice.talking ? 'Talking' : voice.muted ? 'Muted' : 'Talk'}
               glove={glove}
               active={voice.talking}
               onPress={onTalkTap}

@@ -9,6 +9,7 @@ import { useStyles, useTheme } from '../../../theme/ThemeProvider';
 import { CAP } from '../../../theme/textPolicy';
 import { PressableScale, useReducedMotion } from '../../../ui';
 import { useLiveLayout } from './LiveChrome';
+import { useVoiceStore } from '../../../hooks/useVoiceChannel';
 
 export function HazardConfirmButtons({ onAnswer, name }: { onAnswer: (a: 'still' | 'gone') => void; name?: string }) {
   const { road } = useTheme();
@@ -72,6 +73,7 @@ export function TalkPlate() {
   const { type } = useTheme();
   const reduced = useReducedMotion();
   const { plateH } = useLiveLayout();
+  const muted = useVoiceStore((st) => st.muted);
   const p = Plates.green;
   const s = useStyles(() => ({
     plate: { borderRadius: 18, paddingVertical: 14, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: p.bg },
@@ -84,8 +86,8 @@ export function TalkPlate() {
         {BAR_DELAYS.map((d) => <WaveBar key={d} delay={d} animate={!reduced} color={p.fg} />)}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[type.plateTitle, { color: p.fg, fontSize: 28, lineHeight: 28 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={CAP.fixed}>TALKING TO CREW</Text>
-        <Text style={[type.plateSub, { color: p.fg, opacity: 0.85, marginTop: 4 }]} maxFontSizeMultiplier={CAP.hud}>Open mic</Text>
+        <Text style={[type.plateTitle, { color: p.fg, fontSize: 28, lineHeight: 28 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={CAP.fixed}>{muted ? 'MUTED' : 'TALKING TO CREW'}</Text>
+        <Text style={[type.plateSub, { color: p.fg, opacity: 0.85, marginTop: 4 }]} maxFontSizeMultiplier={CAP.hud}>{muted ? 'Tap Talk to speak' : 'Open mic'}</Text>
       </View>
       <View pointerEvents="none" style={s.rim} />
     </View>

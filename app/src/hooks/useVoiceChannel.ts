@@ -1,9 +1,9 @@
 /**
  * The crew voice channel as the Road screens see it: one shared VoxClient per ride, a status the UI can be honest
- * about, and push-to-talk (hold = unmute, release = mute).
+ * about, and tap-the-Talk-key to unmute (tap again to mute — join is muted, so nobody transmits without choosing to).
  *
  * "live" means the VoxClient started: microphone granted and the /vox signalling room joined.
- * Push-to-talk is a real gate now: setMuted disables the outgoing track until the talk button is held,
+ * Mute is a real gate: setMuted disables the outgoing track until the rider unmutes,
  * and the voice-call stream is routed to the loudspeaker while the channel is live (setLoudspeaker).
  */
 import { useEffect } from 'react';
@@ -118,7 +118,9 @@ export function startVoice(groupId: string, uid: string, opts: { prompt?: boolea
       client = vox;
       clientKey = key;
       setLoudspeaker(true);
-      useVoiceStore.setState({ status: 'live', muted: false });
+      // Join muted: nobody transmits without deciding to — set the real track gate, not just the flag.
+      void vox.setMuted(true);
+      useVoiceStore.setState({ status: 'live', muted: true });
     } catch (e) {
       warn('[voice] could not join the crew channel:', e);
       useVoiceStore.setState({ status: 'off' });

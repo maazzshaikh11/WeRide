@@ -55,6 +55,26 @@ export function startRecorderOnce(ride: Ride | null, now: number = Date.now()): 
 export function resetRideFlow(): void {
   endingOwnRide = null;
   visitedStops.clear();
+  timerMarks.clear();
+  autoSuppressedUntil.clear();
+}
+
+/** In-memory marks so a screen that remounts (back to map, back in) shows the REAL elapsed time since the event. */
+const timerMarks = new Map<string, number>();
+export function markStopStarted(rideId: string, atMs: number): void { timerMarks.set(`stop:${rideId}`, atMs); }
+export function stopStartedMs(rideId: string): number | null { return timerMarks.get(`stop:${rideId}`) ?? null; }
+export function markArriveStarted(rideId: string, atMs: number): void { timerMarks.set(`arrive:${rideId}`, atMs); }
+export function arriveStartedMs(rideId: string): number | null { return timerMarks.get(`arrive:${rideId}`) ?? null; }
+
+/** After "back to map" the Stop/Arrive screens stay auto-open–quiet for this long. */
+const AUTO_SCREEN_SUPPRESS_MS = 90_000;
+const autoSuppressedUntil = new Map<string, number>();
+export function suppressAutoScreens(rideId: string, atMs: number): void {
+  autoSuppressedUntil.set(rideId, atMs + AUTO_SCREEN_SUPPRESS_MS);
+}
+export function autoScreensSuppressed(rideId: string, now: number = Date.now()): boolean {
+  const until = autoSuppressedUntil.get(rideId);
+  return until != null && now < until;
 }
 
 export interface FinishResult {

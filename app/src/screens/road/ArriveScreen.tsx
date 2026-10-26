@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, View } from 'react-native';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
-import { KV, Plate, Icon } from '../../ui';
+import { KV, Plate, Icon, PressableScale } from '../../ui';
 import HoldButton from '../../overlays/HoldButton';
 import ToastContainer from '../../components/ToastContainer';
 import { useAppStore } from '../../store/appStore';
@@ -19,7 +19,7 @@ import { usePrefsStore } from '../../store/prefsStore';
 import { useToastStore } from '../../store/toastStore';
 import { removeRideMember, setPresence, setRideStatus } from '../../services/rideService';
 import { rideRecorder } from '../../services/rideRecorder';
-import { finishOwnRide } from '../../services/rideFlow';
+import { arriveStartedMs, finishOwnRide, markArriveStarted, suppressAutoScreens } from '../../services/rideFlow';
 import { leaveRoadToRecap } from '../../navigation/rideLifecycle';
 import { formatDistance, formatDuration } from '../../utils/units';
 import { warn } from '../../utils/log';
@@ -32,7 +32,7 @@ import { useRideRoom } from './parts/useRideRoom';
 import { presenceMap } from './parts/rollCall';
 
 interface Props {
-  navigation?: unknown;
+  navigation?: { goBack?: () => void };
   route?: { params?: { groupId?: string } };
 }
 
@@ -49,7 +49,7 @@ export default function ArriveScreen(props: Props) {
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const clock = (d: Date) => `${d.getHours()}:${pad2(d.getMinutes())}`;
 
-function ArriveBody({ route }: Props) {
+function ArriveBody({ navigation, route }: Props) {
   const groupId = route?.params?.groupId ?? useAppStore.getState().groupId ?? '';
   const { colors, type } = useTheme();
   const insets = useSafeAreaInsets();
@@ -66,8 +66,18 @@ function ArriveBody({ route }: Props) {
   const { ride, members, lead } = room;
   const isLead = uid != null && lead != null && lead === uid;
   const [now, setNow] = useState(() => Date.now());
-  const arrivedAt = useRef(new Date());
+  // The arrival clock is the dwell-detected arrival, not the screen's mount time.
+  const arrivedMs = useRef<number>(arriveStartedMs(groupId) ?? Date.now());
+  useEffect(() => {
+    markArriveStarted(groupId, arrivedMs.current);
+  }, [groupId]);
+  const arrivedAt = useRef(new Date(arrivedMs.current));
   const ending = useRef(false);
+  // "Back to map" without touching presence.
+  const goMap = useCallback(() => {
+    suppressAutoScreens(groupId, Date.now());
+    navigation?.goBack?.();
+  }, [groupId, navigation]);
 
   // you are home: say so
   useEffect(() => {
@@ -147,6 +157,16 @@ function ArriveBody({ route }: Props) {
           />
         }
       >
+        <PressableScale
+          onPress={goMap}
+          accessibilityRole="button"
+          accessibilityLabel="Back to the live map"
+          testID="road-back-to-map"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, alignSelf: 'flex-start', backgroundColor: colors.card2, borderRadius: 99, paddingHorizontal: 14 }}
+        >
+          <Icon name="back" size={18} color={colors.ink} />
+          <Text style={[type.button, { color: colors.ink, fontSize: 12 }]} maxFontSizeMultiplier={CAP.fixed}>Live map</Text>
+        </PressableScale>
         <Plate
           tone="green"
           title="Arrived"

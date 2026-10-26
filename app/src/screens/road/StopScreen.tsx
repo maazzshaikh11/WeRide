@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, View } from 'react-native';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useTheme } from '../../theme/ThemeProvider';
-import { Button, Chip, Icon, Plate } from '../../ui';
+import { Button, Chip, Icon, Plate, PressableScale } from '../../ui';
 import SosFab from '../../components/SosFab';
 import ToastContainer from '../../components/ToastContainer';
 import { useAppStore } from '../../store/appStore';
@@ -21,7 +21,7 @@ import { usePrefsStore } from '../../store/prefsStore';
 import { setPresence } from '../../services/rideService';
 import { rideRecorder } from '../../services/rideRecorder';
 import { triggerSosFlow } from '../../services/sosFlowService';
-import { markStopVisited, visitedStopIds } from '../../services/rideFlow';
+import { markStopStarted, markStopVisited, stopStartedMs, suppressAutoScreens, visitedStopIds } from '../../services/rideFlow';
 import { formatDistance } from '../../utils/units';
 import { haversineMeters } from '../../utils/geoUtils';
 import { warn } from '../../utils/log';
@@ -35,7 +35,7 @@ import { breakClock, nextLeg, shouldRoll } from './parts/leg';
 import { presenceLabel, presenceMap } from './parts/rollCall';
 
 interface Props {
-  navigation?: unknown;
+  navigation?: { goBack?: () => void };
   route?: { params?: { groupId?: string; stopId?: string } };
 }
 
@@ -49,7 +49,7 @@ export default function StopScreen(props: Props) {
   );
 }
 
-function StopBody({ route }: Props) {
+function StopBody({ navigation, route }: Props) {
   const groupId = route?.params?.groupId ?? useAppStore.getState().groupId ?? '';
   const stopId = route?.params?.stopId;
   const { colors, type } = useTheme();
@@ -66,13 +66,24 @@ function StopBody({ route }: Props) {
   const room = useRideRoom(groupId, uid);
   const { ride, members, lead } = room;
   const [now, setNow] = useState(() => Date.now());
-  const since = useRef(Date.now());
+  // Break clock survives navigation: it restarts from the real pull-in time, not the screen's new mount.
+  const since = useRef<number>(stopStartedMs(groupId) ?? Date.now());
+  useEffect(() => {
+    markStopStarted(groupId, since.current);
+  }, [groupId]);
   const rolled = useRef(false);
   const leadPrev = useRef<string | undefined>(undefined);
   const [fuelling, setFuelling] = useState(false);
 
+  const byId = stopId ? planStops.find((p) => p.id === stopId) : undefined;
+
+  // Walk-back: "back to map" keeps presence untouched — the crew is split, you just want the live view.
+  const goMap = useCallback(() => {
+    suppressAutoScreens(groupId, Date.now());
+    navigation?.goBack?.();
+  }, [groupId, navigation]);
+
   const stopName = useMemo(() => {
-    const byId = stopId ? planStops.find((p) => p.id === stopId) : undefined;
     if (byId) return byId.label.split(',')[0];
     if (own) {
       const near = planStops
@@ -191,6 +202,16 @@ function StopBody({ route }: Props) {
           </>
         }
       >
+        <PressableScale
+          onPress={goMap}
+          accessibilityRole="button"
+          accessibilityLabel="Back to the live map"
+          testID="road-back-to-map"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, alignSelf: 'flex-start', backgroundColor: colors.card2, borderRadius: 99, paddingHorizontal: 14 }}
+        >
+          <Icon name="back" size={18} color={colors.ink} />
+          <Text style={[type.button, { color: colors.ink, fontSize: 12 }]} maxFontSizeMultiplier={CAP.fixed}>Live map</Text>
+        </PressableScale>
         <Plate
           tone="green"
           title={stopName}

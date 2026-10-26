@@ -33,11 +33,33 @@ jest.mock('react-native-mmkv', () => ({
 }));
 
 import { GONE_VOTES_TO_RESOLVE, confirmStillThere, distinctVotes, shouldResolve, voteGone } from '../src/services/hazardConfirmService';
-import { SAVE_GRACE_MS, endRideForEveryone, endRideForSelf, finishOwnRide, isEndingOwnRide, markStopVisited, resetRideFlow, startRecorderOnce, visitedStopIds } from '../src/services/rideFlow';
+import { SAVE_GRACE_MS, arriveStartedMs, autoScreensSuppressed, endRideForEveryone, endRideForSelf, finishOwnRide, isEndingOwnRide, markArriveStarted, markStopStarted, markStopVisited, resetRideFlow, startRecorderOnce, stopStartedMs, suppressAutoScreens, visitedStopIds } from '../src/services/rideFlow';
 import { flushPending, readPending } from '../src/services/pendingLogs';
 import { rideRecorder } from '../src/services/rideRecorder';
 
 const LOG = { ride_id: 'r1', name: 'Run', km: 10, track: [], events: [] } as any;
+
+describe('stop/arrive marks + auto-screen suppression', () => {
+  it('mark→get round-trips per kind and resetRideFlow clears', () => {
+    resetRideFlow();
+    markStopStarted('r1', 1000);
+    markArriveStarted('r2', 2000);
+    expect(stopStartedMs('r1')).toBe(1000);
+    expect(arriveStartedMs('r1')).toBeNull();
+    expect(arriveStartedMs('r2')).toBe(2000);
+    resetRideFlow();
+    expect(stopStartedMs('r1')).toBeNull();
+    expect(arriveStartedMs('r2')).toBeNull();
+  });
+  it('suppression: quiet inside the 90 s window, loud at the boundary', () => {
+    resetRideFlow();
+    jest.spyOn(Date, 'now').mockReturnValue(5_000);
+    suppressAutoScreens('r1', 4_000); // now+90 s → until 94 s
+    expect(autoScreensSuppressed('r1', 89_999)).toBe(true);
+    expect(autoScreensSuppressed('r1', 94_000)).toBe(false);
+    expect(autoScreensSuppressed('r2', 5_000)).toBe(false);
+  });
+});
 
 describe('gone votes (hazard confirm)', () => {
   beforeEach(() => { mockUpdate.mockClear(); mockGet.mockReset(); mockResolve.mockClear(); });

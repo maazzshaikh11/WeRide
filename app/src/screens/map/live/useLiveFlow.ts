@@ -8,7 +8,7 @@ import type { HazardCluster } from '../../../models/hazardCluster';
 import type { VerifiedLocation } from '../../../models/verifiedLocation';
 import { getLocationSocket } from '../../../services/socketService';
 import { rideRecorder } from '../../../services/rideRecorder';
-import { markStopVisited, visitedStopIds } from '../../../services/rideFlow';
+import { autoScreensSuppressed, markStopVisited, visitedStopIds } from '../../../services/rideFlow';
 import { confirmStillThere, voteGone } from '../../../services/hazardConfirmService';
 import type { PlateHazard, PlateSignal, PlateStop } from './liveGeometry';
 import {
@@ -155,7 +155,7 @@ export function useLiveFlow(input: LiveFlowInput): LiveFlow {
     dwell.current = step.state;
     if (step.open) {
       markStopVisited(groupId, step.open);
-      latest.current.onOpenStop(step.open);
+      if (!autoScreensSuppressed(groupId)) latest.current.onOpenStop(step.open);
     }
   }, [pose, groupId, stops]);
 
@@ -163,12 +163,14 @@ export function useLiveFlow(input: LiveFlowInput): LiveFlow {
   useEffect(() => {
     if (!pose || arrivedRef.current) return;
     const step = stepArrive(arrive.current, pose, destination);
+    // While "back to map" is still suppressing, don't consume the arrival: it can still open later.
+    if (step.arrived && groupId != null && autoScreensSuppressed(groupId)) return;
     arrive.current = step.state;
     if (step.arrived) {
       arrivedRef.current = true;
       latest.current.onArrive();
     }
-  }, [pose, destination]);
+  }, [pose, destination, groupId]);
 
   // The plate keeps the signal only while it is fresh.
   const liveSignal = signal && signal.until > Date.now() ? { name: signal.name, label: signal.label } : null;

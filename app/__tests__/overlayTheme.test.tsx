@@ -101,7 +101,7 @@ describe('Hazard overlay', () => {
       <HazardOverlayInfoCard
         selectedCluster={{ cluster_id: 'c', hazard_type: 'debris', status: 'active', report_count: 1, hazard_score: 0.2 } as any}
         onDismiss={jest.fn()}
-        onResolve={jest.fn()}
+        userId="rider-me"
       />,
     );
     expect(hostStyles(t).some((s) => s.backgroundColor === theme.colors.card && s.borderColor === theme.colors.line)).toBe(true);

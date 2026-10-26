@@ -16,7 +16,9 @@ import { Plates } from '../../../theme/palettes';
 import { useStyles, useTheme } from '../../../theme/ThemeProvider';
 import { useInfoCardStyles } from './infoCardStyles';
 import { Button, FadeIn } from '../../../ui';
-import { subscribeToHazardClusters, HazardCluster, resolveHazard } from '@hazard/services/hazardService';
+import { subscribeToHazardClusters, HazardCluster } from '@hazard/services/hazardService';
+import { voteGone } from '../../../services/hazardConfirmService';
+import { useToastStore } from '../../../store/toastStore';
 
 const { ShapeSource, FillLayer, SymbolLayer, MarkerView } = MapboxGL;
 
@@ -28,7 +30,8 @@ interface MapLayerProps {
 interface InfoCardProps {
   selectedCluster: HazardCluster | null;
   onDismiss: () => void;
-  onResolve: (clusterId: string) => void;
+  /** The current rider: a gone-report is their one vote, not a unilateral clear. */
+  userId: string;
 }
 
 interface ClusterGeoJSON {
@@ -262,19 +265,25 @@ export function HazardOverlayMapLayer({ groupId, onHazardPress }: MapLayerProps)
 /**
  * Info card component — renders outside MapView as absolutely positioned bottom sheet.
  */
-export function HazardOverlayInfoCard({ selectedCluster, onDismiss, onResolve: _onResolve }: InfoCardProps) {
+export function HazardOverlayInfoCard({ selectedCluster, onDismiss, userId }: InfoCardProps) {
   const { colors } = useTheme();
   const cardStyles = useInfoCardStyles();
-  const handleResolve = useCallback(async () => {
+  // A gone-report is a per-rider vote: the cluster clears only when the service counts the second vote.
+  const handleVote = useCallback(async () => {
     if (!selectedCluster) return;
     try {
-      await resolveHazard(selectedCluster.cluster_id);
-      onDismiss();
+      const r = await voteGone(selectedCluster.cluster_id, userId);
+      if (r.resolved) {
+        useToastStore.getState().push('Hazard cleared', 'success');
+        onDismiss();
+      } else {
+        useToastStore.getState().push('Marked as gone. We clear it after one more rider agrees', 'info');
+      }
     } catch (err) {
-      console.error('[HazardOverlayInfoCard] Failed to resolve hazard:', err);
-      Alert.alert('Error', 'Failed to resolve hazard');
+      console.error('[HazardOverlayInfoCard] Failed to record your answer:', err);
+      Alert.alert('Error', 'Failed to record your answer');
     }
-  }, [selectedCluster, onDismiss]);
+  }, [selectedCluster, userId, onDismiss]);
 
   if (!selectedCluster) return null;
 
@@ -328,10 +337,10 @@ export function HazardOverlayInfoCard({ selectedCluster, onDismiss, onResolve: _
           />
           {selectedCluster.status === 'active' && (
             <Button
-              label="Resolve hazard"
+              label="Gone to me"
               size="sm"
-              accessibilityLabel="Resolve hazard"
-              onPress={handleResolve}
+              accessibilityLabel="Report this hazard as gone (adds your vote)"
+              onPress={handleVote}
               style={cardStyles.actionFlex}
             />
           )}

@@ -106,7 +106,10 @@ describe('SosOverlayInfoCards', () => {
   });
 });
 
+jest.mock('../src/services/hazardConfirmService', () => ({ voteGone: jest.fn() }));
+
 describe('HazardOverlayInfoCard', () => {
+  const { voteGone } = jest.requireMock('../src/services/hazardConfirmService') as { voteGone: jest.Mock };
   const cluster: any = {
     cluster_id: 'c1',
     hazard_type: 'oil_spill',
@@ -115,25 +118,33 @@ describe('HazardOverlayInfoCard', () => {
     hazard_score: 0.62,
   };
 
-  it('Dismiss and Resolve are Buttons wired to their handlers', async () => {
+  it('Dismiss and the gone-vote are wired: gone is a PER-RIDER vote, not a unilateral clear', async () => {
     const onDismiss = jest.fn();
-    const t = render(<HazardOverlayInfoCard selectedCluster={cluster} onDismiss={onDismiss} onResolve={jest.fn()} />);
+    const t = render(<HazardOverlayInfoCard selectedCluster={cluster} onDismiss={onDismiss} userId="rider-me" />);
     expect(texts(t)).toContain('Oil spill');
     expect(t.root.findByProps({ accessibilityLabel: 'Dismiss hazard details' }).props.variant).toBe('secondary');
     act(() => real(t, 'Dismiss hazard details').props.onPress({}));
     expect(onDismiss).toHaveBeenCalledTimes(1);
 
+    voteGone.mockResolvedValue({ votes: 1, resolved: false });
     await act(async () => {
-      real(t, 'Resolve hazard').props.onPress({});
+      real(t, 'Report this hazard as gone (adds your vote)').props.onPress({});
     });
-    expect(onDismiss).toHaveBeenCalledTimes(2); // resolved -> card closes
+    expect(voteGone).toHaveBeenCalledWith('c1', 'rider-me');
+    expect(onDismiss).toHaveBeenCalledTimes(1); // one vote does NOT clear the card
+
+    voteGone.mockResolvedValue({ votes: 2, resolved: true });
+    await act(async () => {
+      real(t, 'Report this hazard as gone (adds your vote)').props.onPress({});
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(2); // reached the vote threshold -> cleared
   });
 
-  it('a resolved cluster offers no Resolve action', () => {
+  it('a resolved cluster offers no gone-vote action', () => {
     const t = render(
-      <HazardOverlayInfoCard selectedCluster={{ ...cluster, status: 'resolved' }} onDismiss={jest.fn()} onResolve={jest.fn()} />,
+      <HazardOverlayInfoCard selectedCluster={{ ...cluster, status: 'resolved' }} onDismiss={jest.fn()} userId="rider-me" />,
     );
-    expect(t.root.findAll((n) => n.props.accessibilityLabel === 'Resolve hazard')).toHaveLength(0);
+    expect(t.root.findAll((n) => n.props.accessibilityLabel === 'Report this hazard as gone (adds your vote)')).toHaveLength(0);
     expect(texts(t).join('|')).toContain('(resolved)');
   });
 });

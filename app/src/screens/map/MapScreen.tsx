@@ -53,7 +53,6 @@ import SosFab from '../../components/SosFab';
 import { googleMapsDeepLink } from '@routing/client/deepLink';
 import { GroupService } from '@routing/group/groupService';
 import { resolveSos } from '@hazard/services/sosService';
-import { resolveHazard } from '@hazard/services/hazardService';
 import { logError, warn } from '../../utils/log';
 import { resetRideSession } from '../../store/rideSession';
 import { useRidePlanStore } from '../../store/ridePlanStore';
@@ -743,16 +742,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           {selectedHazard ? (
             <HazardOverlayInfoCard
               selectedCluster={selectedHazard}
+              userId={userId ?? ''}
               onDismiss={() => setSelectedHazard(null)}
-              onResolve={async (clusterId: string) => {
-                try {
-                  await resolveHazard(clusterId);
-                  setSelectedHazard(null);
-                  push('Hazard resolved');
-                } catch {
-                  push('Failed to resolve hazard', 'error');
-                }
-              }}
             />
           ) : null}
           <SosOverlayInfoCards

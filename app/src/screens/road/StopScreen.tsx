@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, View } from 'react-native';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useTheme } from '../../theme/ThemeProvider';
-import { Button, Chip, Icon, Plate, PressableScale } from '../../ui';
+import { Button, Chip, Icon, Plate, PressableScale, Skeleton } from '../../ui';
 import SosFab from '../../components/SosFab';
 import ToastContainer from '../../components/ToastContainer';
 import { useAppStore } from '../../store/appStore';
@@ -222,8 +222,16 @@ function StopBody({ navigation, route }: Props) {
           right={<Text style={[type.num, { fontSize: 38, lineHeight: 40, color: '#FFFFFF', letterSpacing: -0.8 }]} testID="break-timer" numberOfLines={1} maxFontSizeMultiplier={CAP.fixed}>{breakClock(now - since.current)}</Text>}
           testID="stop-plate"
         />
-        <Text style={[type.label, { marginTop: 24 }]} testID="crew-ready-label">{`CREW ∙ ${readyCount} OF ${memberIds.length} READY TO ROLL`}</Text>
-        <TileGrid tiles={tiles} style={{ marginTop: 12 }} testID="stop-tiles" />
+        <Text style={[type.label, { marginTop: 24 }]} testID="crew-ready-label">{ride ? `CREW ∙ ${readyCount} OF ${memberIds.length} READY TO ROLL` : 'CREW ∙ LOADING ROOM'}</Text>
+        {ride ? (
+          <TileGrid tiles={tiles} style={{ marginTop: 12 }} testID="stop-tiles" />
+        ) : (
+          <View style={{ marginTop: 12 }} testID="stop-tiles-loading">
+            <Skeleton height={96} />
+            <Skeleton height={96} style={{ marginTop: 12 }} />
+            <Skeleton height={96} style={{ marginTop: 12 }} />
+          </View>
+        )}
 
         {leg ? (
           <View style={{ marginTop: 16, borderRadius: 22, backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.line, padding: 18 }} testID="next-leg">

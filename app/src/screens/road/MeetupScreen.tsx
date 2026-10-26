@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Linking, Text, View } from 'react-native';
 import firestore from '@react-native-firebase/firestore';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
-import { Button, Icon, MapSketch, Pill, Screen, TopBar } from '../../ui';
+import { Button, Icon, MapSketch, Pill, PressableScale, Screen, TopBar } from '../../ui';
 import type { SketchMarker } from '../../ui';
 import ToastContainer from '../../components/ToastContainer';
 import { useAppStore } from '../../store/appStore';
@@ -37,8 +37,8 @@ import TileGrid, { TileSpec } from './parts/TileGrid';
 import { useProfileStore } from '../../store/profileStore';
 
 interface Props {
-  navigation?: { goBack: () => void; canGoBack?: () => boolean; reset?: (s: { index: number; routes: { name: string }[] }) => void };
-  route?: { params?: { groupId?: string } };
+  navigation?: { goBack: () => void; canGoBack?: () => boolean; reset?: (s: { index: number; routes: { name: string }[] }) => void; replace?: (name: string, params?: Record<string, unknown>) => void };
+  route?: { params?: { groupId?: string }; name?: string };
 }
 
 /** Auto roll-out waits a beat after the last rider turns ready so everyone sees the full green grid first. */
@@ -64,6 +64,17 @@ export default function MeetupScreen({ navigation, route }: Props) {
   const byId = useProfileStore((st) => st.byId);
   const room = useRideRoom(groupId, uid);
   const { ride, members, lead } = room;
+  // The roll call is a ritual moment: if the room never loads, say so and offer the way back in.
+  const [loadFailed, setLoadFailed] = useState(false);
+  useEffect(() => {
+    if (ride || loadFailed) return;
+    const t = setTimeout(() => setLoadFailed(true), 5000);
+    return () => clearTimeout(t);
+  }, [ride, loadFailed]);
+  const retry = useCallback(() => {
+    setLoadFailed(false);
+    navigation?.replace?.(route?.name ?? 'Meetup', route?.params as Record<string, unknown> | undefined);
+  }, [navigation, route]);
   const own = useOwnPosition(Boolean(groupId));
   const [locationGranted, setLocationGranted] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -268,7 +279,17 @@ export default function MeetupScreen({ navigation, route }: Props) {
         </View>
 
         {!ride ? (
-          <Text style={[type.body, { marginTop: 24 }]} accessibilityLiveRegion="polite">Loading the roll call…</Text>
+          <>
+            <Text style={[type.body, { marginTop: 24 }]} accessibilityLiveRegion="polite">Loading the roll call…</Text>
+            {loadFailed ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }} accessibilityLiveRegion="polite" testID="meetup-load-failed">
+                <Text style={type.sm}>Couldn’t load the ride.</Text>
+                <PressableScale onPress={retry} haptic="tap" accessibilityRole="button" accessibilityLabel="Retry loading the ride" testID="meetup-retry">
+                  <Text style={[type.button, { color: colors.pri }]}>Retry</Text>
+                </PressableScale>
+              </View>
+            ) : null}
+          </>
         ) : (
           <>
             <View style={s.mapWrap}>

@@ -112,10 +112,10 @@ describe('RideInfoSheet', () => {
     r.route_stats = null;
     expect(has(mount(<RideInfoSheet visible onClose={jest.fn()} ride={r} />), 'Sat 18 Oct ∙ 6:00 AM ∙ 2 riders confirmed')).toBe(true);
   });
-  it('"I’m in" writes the RSVP, confirms and closes', () => {
+  it('"I’m in" writes the RSVP, confirms and closes', async () => {
     const onClose = jest.fn();
     const t = mount(<RideInfoSheet visible onClose={onClose} ride={ride()} />);
-    press(t, 'I’m in');
+    await act(async () => { press(t, 'I’m in'); await Promise.resolve(); await Promise.resolve(); });
     expect(mockSetRsvp).toHaveBeenCalledWith('r2', 'me', 'going');
     expect(useToastStore.getState().toasts[0].message).toBe('You’re in');
     expect(onClose).toHaveBeenCalled();

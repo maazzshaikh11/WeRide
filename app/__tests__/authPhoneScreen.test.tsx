@@ -43,7 +43,8 @@ describe('AuthPhoneScreen', () => {
     expect(byLabel(t, 'Mobile number input').props.value).toBe('98765432');
     expect(isDisabled(byTestId(t, 'send-code'))).toBe(true);
     typeInto(t, 'Mobile number input', '98765432109999');
-    expect(byLabel(t, 'Mobile number input').props.value).toBe('9876543210');
+    // overflow digits keep the LAST 10 (documented rule: pasted numbers can carry noise/prefix mid-string; phoneDigits.test.ts)
+    expect(byLabel(t, 'Mobile number input').props.value).toBe('5432109999');
     expect(isDisabled(byTestId(t, 'send-code'))).toBe(false);
   });
 

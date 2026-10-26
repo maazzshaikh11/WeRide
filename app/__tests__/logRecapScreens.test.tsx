@@ -143,7 +143,9 @@ describe('Log tab', () => {
     const t = mount(<LogScreen navigation={nav()} route={{} as any} />);
     expect(has(t, 'No rides logged yet — your first ride will show up here')).toBe(true);
     expect(has(t, 'YOUR LOG')).toBe(true);
-    expect(has(t, '0 rides')).toBe(true);
+    // the zero dashboard is hidden before the first ride; the plan entry point is there instead
+    expect(has(t, '0 rides')).toBe(false);
+    expect(has(t, 'Plan a ride')).toBe(true);
     expect(has(t, '0 logged')).toBe(true);
     expect(t.root.findAllByType(MapSketch)).toHaveLength(0);
   });

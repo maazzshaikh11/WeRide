@@ -11,6 +11,7 @@ import { useInsetsOrZero } from '../../../theme/responsive';
 import { CAP } from '../../../theme/textPolicy';
 import { useStyles, useTheme } from '../../../theme/ThemeProvider';
 import { Icon, IconName, PressableScale } from '../../../ui';
+import { useRouteStore } from '@routing/client/routeStore';
 import type { Units } from '../../../models/domain';
 import { distanceUnit, formatDistance, formatSpeed, speedUnit } from '../../../utils/units';
 import { CONTROL_GAP, LiveLayout, liveLayout } from './liveLayout';
@@ -96,6 +97,8 @@ export function SpeedCluster({ speedKmh, etaClock, remainingKm, toLabel, onPress
 }) {
   const { road, roadType } = useTheme();
   const { speedSize } = useLiveLayout(glove);
+  // The RouteDetailsContent sheet reads the same flag; while recalculating the HUD must admit its numbers are stale.
+  const recalculating = useRouteStore((st) => st.isLoading);
   const s = useStyles(({ road: r, roadType: t }) => ({
     row: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingHorizontal: 18 },
     unit: { ...t.label, fontSize: 12, lineHeight: 14, letterSpacing: 1.8, color: r.ink2, marginTop: 1 },
@@ -130,15 +133,15 @@ export function SpeedCluster({ speedKmh, etaClock, remainingKm, toLabel, onPress
       </View>
       <View style={s.kv}>
         <View style={{ alignItems: 'flex-end', maxWidth: '100%' }}>
-          <Text style={s.a} testID="eta-value" maxFontSizeMultiplier={CAP.fixed} numberOfLines={1}>{etaClock ?? '--:--'}</Text>
+          <Text style={[s.a, recalculating && { opacity: 0.5 }]} testID="eta-value" maxFontSizeMultiplier={CAP.fixed} numberOfLines={1}>{etaClock ?? '--:--'}</Text>
           <Text style={s.b} maxFontSizeMultiplier={CAP.fixed}>ETA</Text>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
-          <Text style={s.a} testID="remaining-value" maxFontSizeMultiplier={CAP.fixed} numberOfLines={1}>
+          <Text style={[s.a, recalculating && { opacity: 0.5 }]} testID="remaining-value" maxFontSizeMultiplier={CAP.fixed} numberOfLines={1}>
             {remaining == null ? '--' : `${estimated ? '~' : ''}${remaining}`}
             <Text style={{ fontSize: 16 }}> {distanceUnit(units)}</Text>
           </Text>
-          <Text style={s.b} numberOfLines={1} maxFontSizeMultiplier={CAP.fixed}>{toLabel ? `TO ${toLabel.toUpperCase()}` : 'TO DESTINATION'}</Text>
+          <Text style={s.b} numberOfLines={1} maxFontSizeMultiplier={CAP.fixed}>{recalculating ? 'RECALCULATING…' : toLabel ? `TO ${toLabel.toUpperCase()}` : 'TO DESTINATION'}</Text>
           {estimated && remaining != null ? (
             <Text style={[s.b, { marginTop: 0 }]} testID="remaining-estimate" maxFontSizeMultiplier={CAP.fixed}>STRAIGHT-LINE ESTIMATE</Text>
           ) : null}

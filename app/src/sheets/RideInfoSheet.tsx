@@ -7,6 +7,7 @@ import { Text, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import type { Ride, RsvpDoc } from '../models/domain';
 import { subscribeRsvp, routeStatsOf, setRsvp } from '../services/rideService';
+import { haptic } from '../ui/haptics';
 import { useCrewsStore } from '../store/crewsStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useToastStore } from '../store/toastStore';
@@ -64,12 +65,17 @@ export default function RideInfoSheet({ visible, onClose, ride, onOpenRide }: Ri
     Clipboard.setString(code);
     push('Invite code copied', 'success');
   };
-  const imIn = () => {
+  const imIn = async () => {
     if (!uid) return;
     setError(null);
-    setRsvp(ride.id, uid, 'going').catch(() => setError('Could not save that. Check your connection and try again.'));
-    push('You’re in', 'success');
-    onClose();
+    try {
+      await setRsvp(ride.id, uid, 'going');
+      push('You’re in', 'success');
+      onClose();
+    } catch {
+      haptic('error');
+      setError('Could not save that. Check your connection and try again.');
+    }
   };
 
   return (

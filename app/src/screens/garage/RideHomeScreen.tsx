@@ -139,10 +139,14 @@ export default function RideHomeScreen({ navigation }: Props) {
   );
   const fail = useCallback((what: string) => () => push(`${what}. Check your connection and try again.`, 'error'), [push]);
 
-  const onRsvp = (s: RsvpStatus) => {
+  const onRsvp = async (s: RsvpStatus) => {
     if (!ride || !uid) return;
-    setRsvp(ride.id, uid, s).catch(fail('Could not save your answer'));
-    push(s === 'going' ? 'You’re going' : s === 'maybe' ? 'Marked maybe' : 'Marked can’t make it', s === 'going' ? 'success' : 'info');
+    try {
+      await setRsvp(ride.id, uid, s);
+      push(s === 'going' ? 'You’re going' : s === 'maybe' ? 'Marked maybe' : 'Marked can’t make it', s === 'going' ? 'success' : 'info');
+    } catch {
+      fail('Could not save your answer')();
+    }
   };
   const onGoMeetup = () => {
     if (!ride) return;

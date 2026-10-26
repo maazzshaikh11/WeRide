@@ -107,8 +107,8 @@ async function mount(id: 'demo' | 'ember' = 'demo', scheme: 'light' | 'dark' = '
 }
 const texts = (t: ReactTestRenderer) => t.root.findAllByType(Text).map((n) => [n.props.children].flat(4).filter((x) => typeof x === 'string' || typeof x === 'number').join(''));
 const has = (t: ReactTestRenderer, s: string | RegExp) => texts(t).some((x) => (typeof s === 'string' ? x === s : s.test(x)));
-const press = (t: ReactTestRenderer, label: string) => {
-  const n = t.root.findAll((x) => x.props.accessibilityLabel === label && typeof x.props.onPress === 'function')[0];
+const flushToast = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const press = (t: ReactTestRenderer, label: string) => {  const n = t.root.findAll((x) => x.props.accessibilityLabel === label && typeof x.props.onPress === 'function')[0];
   if (!n) throw new Error(`no pressable "${label}" in: ${texts(t).join(' | ')}`);
   act(() => n.props.onPress());
 };
@@ -192,10 +192,13 @@ describe('planned ride hero', () => {
     const { t } = await mount();
     press(t, 'Maybe');
     expect(mockSetRsvp).toHaveBeenCalledWith('r1', 'me', 'maybe');
+    await flushToast();
     expect(useToastStore.getState().toasts[0].message).toBe('Marked maybe');
     press(t, 'Can’t');
+    await flushToast();
     expect(mockSetRsvp).toHaveBeenLastCalledWith('r1', 'me', 'no');
     press(t, 'Going');
+    await flushToast();
     expect(mockSetRsvp).toHaveBeenLastCalledWith('r1', 'me', 'going');
   });
 

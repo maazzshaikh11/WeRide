@@ -7,7 +7,7 @@
  * destination) instead of placeholder numbers.
  * Data: useRouteStore() (Person C), useRidersStore() (Person A).
  */
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { safetyScoreColor } from '@app/theme/theme';
 import { useRouteStore } from '@routing/client/routeStore';
@@ -16,6 +16,7 @@ import { useAppStore } from '@app/store/appStore';
 import { useRidePlanStore } from '@app/store/ridePlanStore';
 import { useStopsStore } from '@app/store/stopsStore';
 import { useToastStore } from '@app/store/toastStore';
+import { getLocationSocket } from '../services/socketService';
 import { useStyles, useTheme } from '../theme/ThemeProvider';
 import { Button, Icon, Skeleton, Toggle } from '../ui';
 import AvatarStack from './AvatarStack';
@@ -59,9 +60,26 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
   const currentIndex = route ? Math.max(0, alts.findIndex((a) => a.route_id === route.route_id)) : 0;
 
   /** Switch the ride onto another route the server offered (its path AND its turns). */
+  // Armed 2-tap confirm while a ride is live: one stray tap must not reroute the whole crew.
+  const [armedAlt, setArmedAlt] = useState<number | null>(null);
+  const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (armTimer.current) clearTimeout(armTimer.current); }, []);
   const takeRoute = (index: number) => {
     const alt = alts[index];
     if (!route || !alt) return;
+    // Never claim a route switched when the server could not be told (nothing is queued offline).
+    if (!getLocationSocket().connected) {
+      push('Offline — route switch not sent', 'warn');
+      return;
+    }
+    if (rideStartedAt != null && armedAlt !== index) {
+      setArmedAlt(index);
+      if (armTimer.current) clearTimeout(armTimer.current);
+      armTimer.current = setTimeout(() => setArmedAlt(null), 3000);
+      return;
+    }
+    setArmedAlt(null);
+    if (armTimer.current) { clearTimeout(armTimer.current); armTimer.current = null; }
     setRoute({
       ...route,
       route_id: alt.route_id,
@@ -215,11 +233,11 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
                   </View>
                   {!current ? (
                     <Button
-                      label="Take it"
+                      label={armedAlt === o.index ? 'Tap again to switch' : 'Take it'}
                       variant="soft"
                       size="sm"
                       onPress={() => takeRoute(o.index)}
-                      accessibilityLabel={`Take the ${o.title} route, ${Math.round(o.durationMin)} minutes`}
+                      accessibilityLabel={armedAlt === o.index ? `Confirm switching to the ${o.title} route` : `Take the ${o.title} route, ${Math.round(o.durationMin)} minutes`}
                       testID={`route-alt-${o.index}`}
                     />
                   ) : null}

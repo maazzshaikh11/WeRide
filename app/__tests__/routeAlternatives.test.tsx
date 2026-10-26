@@ -1,6 +1,7 @@
 /**
  * The ride's route sheet offers the other routes the server returned: while
- * riding, one tap switches the line AND the turn list to that route.
+ * riding, the switch is a guarded, 2-tap, online-only action — one stray tap
+ * must not reroute the whole crew, and offline nothing may claim to have switched.
  */
 import React from 'react';
 import { act, create } from 'react-test-renderer';
@@ -10,6 +11,11 @@ import { useAppStore } from '../src/store/appStore';
 import { useToastStore } from '../src/store/toastStore';
 import { ThemeContext, buildTheme } from '../src/theme/ThemeProvider';
 import { THEMES } from '../src/theme/palettes';
+
+let mockSocketConnected = true;
+jest.mock('../src/services/socketService', () => ({
+  getLocationSocket: () => ({ connected: mockSocketConnected }),
+}));
 
 const alt = (over: Record<string, unknown> = {}) => ({
   route_id: 'alt-1',
@@ -36,6 +42,7 @@ const route = (over: Record<string, unknown> = {}) => ({
 describe('the route sheet offers the other routes', () => {
   let mounted: any;
   beforeEach(() => {
+    mockSocketConnected = true;
     useRouteStore.setState({ route: route() as never, isLoading: false, lastValidLocation: null });
     useAppStore.setState({ rideStartedAt: Date.now() });
     useToastStore.setState({ toasts: [] });
@@ -65,16 +72,39 @@ describe('the route sheet offers the other routes', () => {
     expect(alts.length).toBeGreaterThan(0);
   });
 
-  it('taking an alternative switches the line and the turn list', () => {
+  it('while riding, switching needs two taps: the first only arms', () => {
     const t = render();
     const buttons = t.root.findAll((n: any) => n.props?.testID === 'route-alt-1');
     expect(buttons.length).toBeGreaterThan(0);
     act(() => { buttons[0].props.onPress(); });
+    // first tap arms; nothing switches yet
+    expect(useRouteStore.getState().route!.route_id).toBe('r1');
 
+    const confirmButton = t.root.findAll((n: any) => n.props?.testID === 'route-alt-1')[0];
+    act(() => { confirmButton.props.onPress(); });
     const now = useRouteStore.getState().route!;
     expect(now.route_id).toBe('alt-1');
     expect(now.path_points).toEqual([[1, 1], [2, 2]]);
     expect(now.eta_minutes).toBe(18);
+    expect(useToastStore.getState().toasts.some((x: any) => x.message === 'Route updated')).toBe(true);
+  });
+
+  it('offline: a route switch is refused outright (warn toast, no switch)', () => {
+    mockSocketConnected = false;
+    const t = render();
+    const buttons = t.root.findAll((n: any) => n.props?.testID === 'route-alt-1');
+    act(() => { buttons[0].props.onPress(); });
+    act(() => { buttons[0].props.onPress(); }); // even armed twice
+    expect(useRouteStore.getState().route!.route_id).toBe('r1');
+    const toasts = useToastStore.getState().toasts;
+    expect(toasts.some((x: any) => x.message === 'Offline — route switch not sent')).toBe(true);
+    expect(toasts.some((x: any) => x.message === 'Route updated')).toBe(false);
+  });
+
+  it('not riding: the alternatives switcher is not offered at all', () => {
+    useAppStore.setState({ rideStartedAt: null });
+    const t = render();
+    expect(t.root.findAll((n: any) => n.props?.testID === 'route-alternatives').length).toBe(0);
   });
 
   it('no alternatives, no section (nothing invented)', () => {

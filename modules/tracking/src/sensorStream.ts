@@ -24,9 +24,6 @@ import { AttitudeEstimator, Vec3 } from './attitude';
 import Geolocation from 'react-native-geolocation-service';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore unresolved when compiled from app context (deps live in module node_modules)
-import BackgroundGeolocation from 'react-native-background-geolocation';
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore unresolved when compiled from app context (deps live in module node_modules)
 import { accelerometer, gyroscope, setUpdateIntervalForType } from 'react-native-sensors';
 
 export interface SensorDataCallbacks {
@@ -76,8 +73,6 @@ export class SensorStream {
   private _accelSub?: { unsubscribe: () => void };
   private _gyroSub?: { unsubscribe: () => void };
 
-  private _bgLocationSub?: { remove: () => void };
-
   // Attitude estimator: gyro+accel → device orientation (device→world).
   private _attitude = new AttitudeEstimator();
 
@@ -117,46 +112,28 @@ export class SensorStream {
       return;
     }
 
-    if (useBackground) {
-      if (!BackgroundGeolocation) {
-        throw new Error('BackgroundGeolocation is not available or configured properly.');
-      }
-
-      const state = await BackgroundGeolocation.ready({
-        desiredAccuracy: BackgroundGeolocation.DESIRED_ACCURACY_HIGH,
-        distanceFilter: 0,
-        locationUpdateInterval: 1000,
-        fastestLocationUpdateInterval: 500,
-        stopOnTerminate: false,
-        startOnBoot: true,
-      });
-
-      this._bgLocationSub = BackgroundGeolocation.onLocation((location: any) => {
-        this._handleGpsFix(location.coords.latitude, location.coords.longitude, callbacks, {
-          accuracyM: location.coords.accuracy ?? undefined,
-          speedMps: location.coords.speed ?? undefined,
-          headingDeg: location.coords.heading ?? undefined,
+    // Background GPS runs on the same free watch as the foreground path.
+    //
+    // It used to call Transistor's BackgroundGeolocation for the background case, but that is a
+    // paid SDK: it works unlicensed in DEBUG builds only and, in a RELEASE build without a
+    // purchased key, it fails license validation and terminates the process (the app "closed"
+    // when a ride was joined). The app's own foreground service (RideService, FGS type=location)
+    // keeps the process alive instead, so the watch keeps delivering fixes.
+    // shortcut: JS timers are suspended while the app is backgrounded, so live positions can
+    // lag while the screen is off — move location capture into RideService.kt to fix that.
+    this._gpsWatch = Geolocation.watchPosition(
+      (pos: any) => {
+        this._handleGpsFix(pos.coords.latitude, pos.coords.longitude, callbacks, {
+          accuracyM: pos.coords.accuracy ?? undefined,
+          speedMps: pos.coords.speed ?? undefined,
+          headingDeg: pos.coords.heading ?? undefined,
         });
-      }, (err: any) => {
-        console.warn('Background GPS error', err);
-      });
-
-      if (!state.enabled) {
-        await BackgroundGeolocation.start();
-      }
+      },
+      (err: any) => console.warn('GPS error', err),
+      { enableHighAccuracy: true, distanceFilter: 0, interval: 1000, fastestInterval: 500 }
+    );
+    if (useBackground) {
       this._bgGpsActive = true;
-    } else {
-      this._gpsWatch = Geolocation.watchPosition(
-        (pos: any) => {
-          this._handleGpsFix(pos.coords.latitude, pos.coords.longitude, callbacks, {
-            accuracyM: pos.coords.accuracy ?? undefined,
-            speedMps: pos.coords.speed ?? undefined,
-            headingDeg: pos.coords.heading ?? undefined,
-          });
-        },
-        (err: any) => console.warn('GPS error', err),
-        { enableHighAccuracy: true, distanceFilter: 0, interval: 1000, fastestInterval: 500 }
-      );
     }
 
     // 10 Hz sensor collection (unit is milliseconds; 0 = fastest, which
@@ -270,14 +247,8 @@ export class SensorStream {
       this._gpsWatch = undefined;
     }
 
-    if (this._bgGpsActive && BackgroundGeolocation) {
-      if (this._bgLocationSub) {
-        this._bgLocationSub.remove();
-        this._bgLocationSub = undefined;
-      }
-      await BackgroundGeolocation.stop();
-      this._bgGpsActive = false;
-    }
+    // The background path shares the foreground watch now (see start()).
+    this._bgGpsActive = false;
 
     if (this._accelSub) {
       this._accelSub.unsubscribe();

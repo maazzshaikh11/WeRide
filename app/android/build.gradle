@@ -30,11 +30,7 @@ apply plugin: "com.facebook.react.rootproject"
 // when this block runs, which causes a null-project evaluation error.
 allprojects {
     repositories {
-        // tslocationmanager — bundled local Maven repo inside npm package
-        maven {
-            url "$rootDir/../node_modules/react-native-background-geolocation/android/libs"
-        }
-        // logback-android (background-geolocation logging)
+        // logback-android (used by react-native-background-geolocation, if it is ever re-added)
         maven { url 'https://jitpack.io' }
     }
 }

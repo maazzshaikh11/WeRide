@@ -54,19 +54,11 @@ function fromIosLocation(s: string | undefined): PermStatus {
   return 'undetermined';
 }
 
-/** iOS location status without prompting: the background-geolocation provider state, when that module is present. */
+/** iOS location status without prompting. */
 async function iosLocationStatus(): Promise<PermStatus> {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- optional native module, loaded lazily
-    const mod = require('react-native-background-geolocation');
-    const bg = mod?.default ?? mod;
-    const state = await bg?.getProviderState?.();
-    const status = state?.status;
-    if (status === 3 || status === 4) return 'granted'; // always / when in use
-    if (status === 1 || status === 2) return 'blocked'; // restricted / denied
-  } catch {
-    // module absent: fall through
-  }
+  // Transistor's BackgroundGeolocation used to provide the provider state here, but it is a paid
+  // SDK that fails license validation in release builds (it terminated the process). iOS is
+  // secondary for WeRide (Android-first), so we fall back to the remembered grant state.
   return remembered.location ?? 'undetermined';
 }
 
@@ -100,20 +92,12 @@ async function androidHasBackground(): Promise<boolean> {
 }
 
 /**
- * True when the rider granted "Always" location (background). Android < 10 has no separate grant. On iOS the
- * background-geolocation provider state is the only read-only source; without it this is false.
+ * True when the rider granted "Always" location (background). Android < 10 has no separate grant. On iOS we
+ * cannot read the grant state without the (now removed) Transistor module, so we report false there.
  */
 export async function hasAlwaysLocation(): Promise<boolean> {
   if (isAndroid()) return (await androidHas(P.ACCESS_FINE_LOCATION)) && (await androidHasBackground());
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- optional native module, loaded lazily
-    const mod = require('react-native-background-geolocation');
-    const bg = mod?.default ?? mod;
-    const state = await bg?.getProviderState?.();
-    return state?.status === 3;
-  } catch {
-    return false;
-  }
+  return false;
 }
 
 async function requestAndroid(kind: PermKind, always: boolean): Promise<PermStatus> {

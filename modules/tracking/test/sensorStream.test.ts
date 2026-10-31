@@ -3,8 +3,6 @@ import { accelUnitScale, STANDARD_GRAVITY } from '../src/accelUnits';
 // @ts-ignore
 import Geolocation from 'react-native-geolocation-service';
 // @ts-ignore
-import BackgroundGeolocation from 'react-native-background-geolocation';
-// @ts-ignore
 import { accelerometer, gyroscope } from 'react-native-sensors';
 
 // Mock dependencies
@@ -12,15 +10,6 @@ jest.mock('react-native-geolocation-service', () => ({
   watchPosition: jest.fn().mockReturnValue(123),
   clearWatch: jest.fn(),
   requestAuthorization: jest.fn().mockResolvedValue('granted'),
-}), { virtual: true });
-
-jest.mock('react-native-background-geolocation', () => ({
-  ready: jest.fn().mockResolvedValue({ enabled: false }),
-  onLocation: jest.fn(),
-  start: jest.fn().mockResolvedValue(true),
-  stop: jest.fn().mockResolvedValue(true),
-  removeAllListeners: jest.fn(),
-  DESIRED_ACCURACY_HIGH: 0,
 }), { virtual: true });
 
 // Provide minimal mock for accelerometer and gyroscope
@@ -66,17 +55,17 @@ describe('SensorStream', () => {
       await sensorStream.start(callbacks, false);
 
       expect(Geolocation.watchPosition).toHaveBeenCalled();
-      expect(BackgroundGeolocation.ready).not.toHaveBeenCalled();
     });
 
-    it('uses background geolocation when configured', async () => {
+    it('uses the license-free watch for background tracking too', async () => {
+      // The Transistor BackgroundGeolocation plugin was removed: it is a paid SDK that fails
+      // license validation in release builds and terminated the app when a ride was joined.
+      // Background rides now use the same watch, with the app's foreground service keeping the
+      // process alive.
       const callbacks = { onGpsFix: jest.fn() };
       await sensorStream.start(callbacks, true);
 
-      expect(BackgroundGeolocation.ready).toHaveBeenCalled();
-      expect(BackgroundGeolocation.onLocation).toHaveBeenCalled();
-      expect(BackgroundGeolocation.start).toHaveBeenCalled();
-      expect(Geolocation.watchPosition).not.toHaveBeenCalled();
+      expect(Geolocation.watchPosition).toHaveBeenCalled();
     });
 
     it('survives a device with no gyroscope instead of dying', async () => {
@@ -112,16 +101,13 @@ describe('SensorStream', () => {
       expect(gyroSub.unsubscribe).toHaveBeenCalled();
     });
 
-    it('cleans up background watchers on stop', async () => {
+    it('cleans up the background watch on stop', async () => {
       const callbacks = { onGpsFix: jest.fn() };
-      const subMock = { remove: jest.fn() };
-      (BackgroundGeolocation.onLocation as jest.Mock).mockReturnValue(subMock);
 
       await sensorStream.start(callbacks, true);
       await sensorStream.stop();
 
-      expect(subMock.remove).toHaveBeenCalled();
-      expect(BackgroundGeolocation.stop).toHaveBeenCalled();
+      expect(Geolocation.clearWatch).toHaveBeenCalledWith(123);
     });
 
     it('stop twice is idempotent', async () => {

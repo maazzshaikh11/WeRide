@@ -70,7 +70,6 @@ import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../util
 import PermsSheet from '../../sheets/PermsSheet';
 import { fitPointsFor, fitSignature } from './rideGeometry';
 import { useRouteFit } from './useRouteFit';
-import LiveAvatar from './live/LiveAvatar';
 import { ControlKey, SideButton, SpeedCluster, Vignettes, clockAfter, useLiveLayout } from './live/LiveChrome';
 import TurnGuide from './live/TurnGuide';
 import { CONTROL_GAP, HEADER_BAR_H, HEADER_PAD } from './live/liveLayout';
@@ -102,8 +101,8 @@ const NETWORK_BANNER_H = 64;                          // reserved height of the 
 const FOLLOW_ZOOM = 17;   // locked close-up (spec: 17-18)
 const FOLLOW_PITCH = 55; // tilted, on-route perspective (MapLibre max 60)
 
-/** Awaits `ms`, resolving early (to no-op) if the intro was cancelled. */
-function live_wait(ms: number, live: { v: boolean }): Promise<void> {
+/** Awaits `ms` — the pacing gap between the intro's camera moves. */
+function intro_wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(() => resolve(), ms));
 }
 const GROUP_VIEW_MS = 7000;                           // GROUP button: fit everyone for 7 s, then follow again
@@ -429,6 +428,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         geometry: { type: 'Point', coordinates: [lastValidLocation.lng, lastValidLocation.lat] },
       }],
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- narrow deps: re-parsing the GL source every fix is the bug this avoids
   }, [lastValidLocation?.lat, lastValidLocation?.lng, voice.talking]);
 
   const locRef = useRef(lastValidLocation);
@@ -454,13 +454,13 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           animationDuration: 900, animationMode: 'easeTo',
         });
       }
-      await live_wait(1300, live); if (live.v) return; // beat finished before the next starts
+      await intro_wait(1300); if (live.v) return; // beat finished before the next starts
       // 2 · takeoff: lift to the whole route
       cam.setCamera({
         centerCoordinate: plan.center, zoomLevel: plan.zoom,
         animationDuration: 1900, animationMode: 'flyTo',
       });
-      await live_wait(2500, live); if (live.v) return;
+      await intro_wait(2500); if (live.v) return;
       // 3 · swoop back behind your arrow
       const loc = locRef.current;
       if (!loc) { setFollowPref(true); return; }
@@ -469,7 +469,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         pitch: FOLLOW_PITCH, heading: loc.heading_deg ?? 0,
         animationDuration: 1900, animationMode: 'flyTo',
       });
-      await live_wait(2500, live); if (live.v) return;
+      await intro_wait(2500); if (live.v) return;
       setFollowPref(true); // native follow takes over
     })();
     return () => { live.v = true; };
@@ -595,7 +595,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const others = useMemo(() => freshRiders(riders, userId), [riders, userId]);
   const own = lastValidLocation ? { lat: lastValidLocation.lat, lng: lastValidLocation.lng } : null;
   const nearest = nearestRider(own, others);
-  const gapLabel = nearest ? formatGap(nearest.distanceM) : null;
   const sosFrom = sosEvents.find((e) => !e.resolved && !e.isSender)?.rider_id ?? null;
   const nameOf = useCallback((id: string) => riderName(profiles, id, userId), [profiles, userId]);
   const flowStops = useMemo<FlowStop[]>(

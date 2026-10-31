@@ -161,31 +161,36 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const [olaStyleError, setOlaStyleError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    loadOlaStyle(OLA_STYLE_NAMES[scheme], OLA_MAPS_API_KEY)
-      .then((s) => {
-        if (!alive) return;
-        setOlaStyle(s);
-        setOlaStyleError(null);
-        // The style IS the map: MapLibre RN does not fire onDidFinishLoadingMap for a
-        // style passed as an object, and mapReady gates the camera (follow + fit).
-        // Without this the camera stayed at MapLibre's default world view.
-        setMapReady(true);
-        const sources = (s.sources ?? {}) as Record<string, { type?: string; tiles?: string[] }>;
-        console.error(
-          '[map] Ola style applied:',
-          s.name,
-          '| sources:',
-          Object.entries(sources)
-            .map(([k, v]) => `${k}(${v.type},${v.tiles?.length ?? 0} tiles)`)
-            .join(' '),
-        );
-      })
-      .catch((e) => {
-        if (!alive) return;
-        setOlaStyleError(e.message);
-        console.error('[map] Ola style load failed:', e.message);
-      });
-    return () => { alive = false; };
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+    const load = () => {
+      loadOlaStyle(OLA_STYLE_NAMES[scheme], OLA_MAPS_API_KEY)
+        .then((s) => {
+          if (!alive) return;
+          setOlaStyle(s);
+          setOlaStyleError(null);
+          // The style IS the map: MapLibre RN does not fire onDidFinishLoadingMap for a
+          // style passed as an object, and mapReady gates the camera (follow + fit).
+          // Without this the camera stayed at MapLibre's default world view.
+          setMapReady(true);
+        })
+        .catch((e) => {
+          if (!alive) return;
+          setOlaStyleError(e.message);
+          console.error('[map] Ola style load failed:', e.message);
+          // A dropped connection would otherwise leave the map on MapLibre's default
+          // world view until the screen is reopened: retry twice, 4 s apart.
+          if (attempt < 2) {
+            attempt += 1;
+            retry = setTimeout(load, 4000);
+          }
+        });
+    };
+    load();
+    return () => {
+      alive = false;
+      if (retry) clearTimeout(retry);
+    };
   }, [scheme]);
   const styles = useStyles(({ road: r, roadType: t }) => ({
     container: { flex: 1, backgroundColor: r.bg },
@@ -379,22 +384,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     padding,
   });
 
-  // TEMP diagnostic: is the navigator's coordinate drifting, or is it a render artifact?
-  const lastLocLog = useRef(0);
-  useEffect(() => {
-    const now = Date.now();
-    if (!lastValidLocation || now - lastLocLog.current < 2000) return;
-    lastLocLog.current = now;
-    console.error(
-      '[loc] own fix:',
-      lastValidLocation.lat.toFixed(7),
-      lastValidLocation.lng.toFixed(7),
-      'acc', lastValidLocation.accuracy_m?.toFixed?.(1),
-      'speed', lastValidLocation.speed_mps?.toFixed?.(2),
-      'hdg', lastValidLocation.heading_deg?.toFixed?.(0),
-    );
-  }, [lastValidLocation]);
-
   // No route to frame (yet): put the camera on the rider instead of leaving it at
   // MapLibre's default world view.
   useEffect(() => {
@@ -416,7 +405,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // platform takes over — repeated animated setCamera calls re-stop the native camera
   // mid-animation and MapLibre RN dies with "Text strings must be rendered within a
   // <Text> component" (crash on ride-screen open).
-  // Own navigator position as a one-point GeoJSON — the GL paint is glued to it exactly.
+
   const ownAvatarPoint = useMemo(() => {
     if (!lastValidLocation) return null;
     return {
@@ -424,23 +413,55 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       features: [{
         type: 'Feature',
         id: 'me',
-        properties: { talking: voice.talking ? 1 : 0 },
+        properties: {},
         geometry: { type: 'Point', coordinates: [lastValidLocation.lng, lastValidLocation.lat] },
       }],
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- narrow deps: re-parsing the GL source every fix is the bug this avoids
-  }, [lastValidLocation?.lat, lastValidLocation?.lng, voice.talking]);
+  }, [lastValidLocation?.lat, lastValidLocation?.lng]);
+
+  // Follow the rider with OUR filtered fix, and only when something actually changed:
+  // a parked bike must not nudge the camera (raw GPS jitters ~3 m/s at rest, which at
+  // zoom 17 looks exactly like the navigator swimming). One setCamera per real move.
+  const lastCam = useRef<{ lat: number; lng: number; h: number } | null>(null);
+  useEffect(() => {
+    if (!mapReady || !following || groupView) return;
+    const loc = lastValidLocation;
+    if (!loc) return;
+    const prev = lastCam.current;
+    const h = loc.heading_deg ?? 0;
+    const movedM = prev
+      ? Math.hypot((loc.lat - prev.lat) * 111320, (loc.lng - prev.lng) * 111320 * 0.94)
+      : Infinity;
+    const turnedDeg = prev ? Math.abs(((h - prev.h + 540) % 360) - 180) : Infinity;
+    if (movedM < 0.8 && turnedDeg < 2) return; // dead-band: at rest, do not touch the camera
+    lastCam.current = { lat: loc.lat, lng: loc.lng, h };
+    cameraRef.current?.setCamera({
+      centerCoordinate: [loc.lng, loc.lat],
+      zoomLevel: FOLLOW_ZOOM,
+      pitch: FOLLOW_PITCH,
+      heading: h,
+      animationDuration: 900,
+      animationMode: 'easeTo',
+    });
+  }, [mapReady, following, groupView, lastValidLocation]);
 
   const locRef = useRef(lastValidLocation);
   locRef.current = lastValidLocation;
+  const introPoints = useRef(fitPoints);
+  introPoints.current = fitPoints;
   const introDone = useRef(false);
+  const introAlive = useRef(true);
+  useEffect(() => () => { introAlive.current = false; }, []);
   useEffect(() => {
-    // Once per ride-screen open.
-    if (!mapReady || introDone.current || fitPoints.length === 0) return;
-    const plan = planFitCenter(fitPoints);
+    // Once per ride-screen open. The route is read from a ref so a mid-flight
+    // recalculation cannot cancel the intro and strand the camera in manual mode.
+    if (!mapReady || introDone.current || introPoints.current.length === 0) return;
+    const pts = introPoints.current;
+    if (pts.length === 0) return;
+    const plan = planFitCenter(pts);
     if (!plan) return;
     introDone.current = true;
-    const live = { v: false };
     setFollowPref(false); // the cinematic intro owns the camera
     (async () => {
       const cam = cameraRef.current;
@@ -454,26 +475,29 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           animationDuration: 900, animationMode: 'easeTo',
         });
       }
-      await intro_wait(1300); if (live.v) return; // beat finished before the next starts
+      await intro_wait(1300);
+      if (!introAlive.current) return;
       // 2 · takeoff: lift to the whole route
       cam.setCamera({
         centerCoordinate: plan.center, zoomLevel: plan.zoom,
         animationDuration: 1900, animationMode: 'flyTo',
       });
-      await intro_wait(2500); if (live.v) return;
+      await intro_wait(2500);
+      if (!introAlive.current) return;
       // 3 · swoop back behind your arrow
       const loc = locRef.current;
-      if (!loc) { setFollowPref(true); return; }
-      cam.setCamera({
-        centerCoordinate: [loc.lng, loc.lat], zoomLevel: FOLLOW_ZOOM,
-        pitch: FOLLOW_PITCH, heading: loc.heading_deg ?? 0,
-        animationDuration: 1900, animationMode: 'flyTo',
-      });
-      await intro_wait(2500); if (live.v) return;
+      if (loc) {
+        cam.setCamera({
+          centerCoordinate: [loc.lng, loc.lat], zoomLevel: FOLLOW_ZOOM,
+          pitch: FOLLOW_PITCH, heading: loc.heading_deg ?? 0,
+          animationDuration: 1900, animationMode: 'flyTo',
+        });
+      }
+      await intro_wait(2500);
+      if (!introAlive.current) return;
       setFollowPref(true); // native follow takes over
     })();
-    return () => { live.v = true; };
-  }, [mapReady, fitPoints]);
+  }, [mapReady, introPoints.current.length]);
 
   // Recenter control: toggles between "frame the route" and "follow me".
   const toggleFollow = useCallback(() => {
@@ -753,59 +777,46 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         onDidFinishLoadingMap={() => {
           setMapReady(true);
         }}
+        onRegionDidChange={(e) => {
+          // A gesture by the rider takes the camera off follow: keep the view they chose.
+          const p = e?.properties as unknown as
+            | { isUserInteraction?: boolean; animated?: boolean }
+            | undefined;
+          if (p?.isUserInteraction && !p?.animated) {
+            markFitted();
+            setFollowPref(false);
+          }
+        }}
       >
-        <MapLibreGL.Camera
-          ref={cameraRef}
-          // Native follow (proven in the build that never crashed): the platform drives
-          // the camera. Re-setting the camera stop per GPS fix re-stops the native
-          // camera mid-animation and MapLibre RN renders a stray text node — the whole
-          // app died on ride-screen open.
-          followUserLocation={mapReady && following && !groupView}
-          followUserMode={MapLibreGL.UserTrackingMode.FollowWithHeading}
-          followZoomLevel={FOLLOW_ZOOM}
-          pitch={following && !groupView ? FOLLOW_PITCH : 0}
-          onUserTrackingModeChange={(e) => {
-            // The rider panned or zoomed: MapLibre leaves native follow on the first
-            // gesture — keep the view they chose and keep the pill honest. State-only:
-            // no native camera calls here.
-            if (!e.nativeEvent.payload.followUserLocation) {
-              markFitted();
-              setFollowPref(false);
-            }
-          }}
-        />
-        {mapReady && !lastValidLocation ? (
-          <MapLibreGL.UserLocation showsUserHeadingIndicator visible />
+        {/* The camera is driven by our EKF fix (the dead-banded effect above) — native
+            follow is OFF, otherwise two drivers fight and the puck swims. */}
+        <MapLibreGL.Camera ref={cameraRef} />
+        {/* Own navigator: the SAME native location the follow camera tracks, drawn as
+            GL circles. Sharing one source with the camera is what stops the avatar from
+            drifting on screen (our EKF fix and the platform fix are metres apart). */}
+        {/* Own navigator: GL circles on the EKF-filtered fix — the same fix the camera
+            follows. Stable at rest (dead-band below), no raw-GPS jitter, no swim. */}
+        {lastValidLocation ? (
+          <MapLibreGL.ShapeSource id="own-avatar-source" shape={ownAvatarPoint as any}>
+            <MapLibreGL.CircleLayer
+              id="own-avatar-halo"
+              style={{ circleRadius: 18, circleColor: 'rgba(255,255,255,0.5)', circlePitchAlignment: 'map' }}
+            />
+            <MapLibreGL.CircleLayer
+              id="own-avatar-ring"
+              style={{ circleRadius: 12.5, circleColor: road.bg, circlePitchAlignment: 'map' }}
+            />
+            <MapLibreGL.CircleLayer
+              id="own-avatar-core"
+              style={{ circleRadius: 8.5, circleColor: road.pri, circlePitchAlignment: 'map' }}
+            />
+          </MapLibreGL.ShapeSource>
         ) : null}
         {/* Layer 1 — map overlays */}
         <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
         <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />
         <SosOverlayMapLayer groupId={groupId} userId={userId ?? undefined} onSosEventsChange={onSosEventsChange} />
         <RouteOverlay groupId={groupId} />
-        {/* Own navigator: rendered by the map engine (GL), not a platform MarkerView —
-            platform views swim during zoom with tilt. Same colours as the avatar. */}
-        {lastValidLocation ? (
-          <MapLibreGL.ShapeSource id="own-avatar-source" shape={ownAvatarPoint as any}>
-            <MapLibreGL.CircleLayer
-              id="own-avatar-halo"
-              style={{ circleRadius: 18, circleColor: 'rgba(255,255,255,0.55)', circlePitchAlignment: 'map' }}
-            />
-            <MapLibreGL.CircleLayer
-              id="own-avatar-ring"
-              style={{
-                circleRadius: 13,
-                circleColor: ['case', ['==', ['get', 'talking'], 1], road.ok, road.bg],
-                circleStrokeColor: road.pri,
-                circleStrokeWidth: 3,
-                circlePitchAlignment: 'map',
-              }}
-            />
-            <MapLibreGL.CircleLayer
-              id="own-avatar-core"
-              style={{ circleRadius: 8, circleColor: road.pri, circlePitchAlignment: 'map' }}
-            />
-          </MapLibreGL.ShapeSource>
-        ) : null}
       </MapLibreGL.MapView>
 
       <Vignettes />

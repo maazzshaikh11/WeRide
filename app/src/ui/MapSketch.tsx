@@ -86,7 +86,12 @@ export function MapSketch({ points, height = 150, pad = 28, progress, markers, s
           );
         })}
         {start ? <Circle cx={start.x} cy={start.y} r={8} fill={colors.pri} stroke={OUTLINE} strokeWidth={3} /> : null}
-        {end && line.xy.length > 1 ? <Rect x={end.x - 9} y={end.y - 9} width={18} height={18} rx={4} fill={colors.pri} stroke={OUTLINE} strokeWidth={3} /> : null}
+        {end && line.xy.length > 1 ? (
+          <>
+            <Circle cx={end.x} cy={end.y} r={10} fill="#1DB954" stroke={OUTLINE} strokeWidth={3} />
+            <Circle cx={end.x} cy={end.y} r={4} fill="#0E7A38" />
+          </>
+        ) : null}
         {head ? <Circle cx={head.x} cy={head.y} r={10} fill={colors.pri} stroke={OUTLINE} strokeWidth={3.5} /> : null}
       </Svg>
     </View>

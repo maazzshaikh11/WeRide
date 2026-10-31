@@ -13,7 +13,7 @@ export default function RiderPlate({ name, bike, style }: { name: string; bike: 
     plate: { borderRadius: 18, paddingVertical: 16, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14, backgroundColor: Plates.yellow.bg },
     rim: { position: 'absolute', top: 4, left: 4, right: 4, bottom: 4, borderRadius: 14, borderWidth: 2, borderColor: Plates.yellow.rim, opacity: 0.92 },
     label: { ...t.label, color: Plates.yellow.fg, opacity: 0.6 },
-    name: { ...t.plateTitle, fontSize: 25, lineHeight: 27, color: Plates.yellow.fg, marginTop: 6 },
+    name: { ...t.plateTitle, fontSize: 25, lineHeight: 28.7, color: Plates.yellow.fg, marginTop: 6 },
     sub: { ...t.plateSub, color: Plates.yellow.fg, opacity: 0.85, marginTop: 4 },
   }));
   const shown = (name.trim() || 'Rider').toUpperCase();

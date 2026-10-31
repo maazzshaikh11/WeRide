@@ -50,7 +50,7 @@ export function makeType(c: Palette) {
     listSub: { fontFamily: F.medium, fontSize: 13, lineHeight: 16, color: c.ink2 },
     /** Road-sign plate (.plate .pt / .ps) — title uppercase. Leading clears Black-weight caps on Android. */
     plateTitle: { fontFamily: F.black, fontSize: 26, lineHeight: 30, letterSpacing: em(26, -0.02) },
-    plateSub: { fontFamily: F.bold, fontSize: 13.5, lineHeight: 15 },
+    plateSub: { fontFamily: F.bold, fontSize: 13.5, lineHeight: 15.5 },
     /** Pill (.pill) — uppercase. */
     pill: { fontFamily: F.extraBold, fontSize: 11.5, lineHeight: 14, letterSpacing: em(11.5, 0.06), color: c.ink2 },
     /** Segmented control / chip (.seg button / .chip). */

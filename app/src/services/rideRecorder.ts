@@ -212,8 +212,23 @@ export class RideRecorder {
     const km = round(s.distM / 1000, 2);
     const events = s.events.slice();
     if (!events.some((e) => e.kind === 'arrived')) {
-      const dest = s.meta.destination?.label;
-      events.push({ t_ms: now, kind: 'arrived', text: dest ? `Arrived ∙ ${dest}` : 'Ride ended' });
+      // Honest end: only claim "Arrived" when the last position is actually at the
+      // destination. Ending early says so, with how far short it stopped.
+      const dest = s.meta.destination;
+      const last = s.anchor;
+      const m = dest && last ? distanceM(last.lat, last.lng, dest.lat, dest.lng) : null;
+      const EARLY_M = 250;
+      const label = dest?.label;
+      if (m != null && m > EARLY_M) {
+        const km = (m / 1000).toFixed(m >= 1000 ? 0 : 1);
+        events.push({
+          t_ms: now,
+          kind: 'arrived',
+          text: label ? `Ended early · ${km} km before ${label}` : 'Ended early',
+        });
+      } else {
+        events.push({ t_ms: now, kind: 'arrived', text: label ? `Arrived ∙ ${label}` : 'Ride ended' });
+      }
     }
     // the last accepted position closes the track
     const full = s.track.slice();
@@ -373,3 +388,15 @@ export class RideRecorder {
 }
 
 export const rideRecorder = new RideRecorder();
+
+/** Haversine distance in metres (used to tell "arrived" from "ended early"). */
+function distanceM(la1: number, ln1: number, la2: number, ln2: number): number {
+  const R = 6371000;
+  const rad = Math.PI / 180;
+  const dLa = (la2 - la1) * rad;
+  const dLn = (ln2 - ln1) * rad;
+  const a =
+    Math.sin(dLa / 2) ** 2 +
+    Math.cos(la1 * rad) * Math.cos(la2 * rad) * Math.sin(dLn / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}

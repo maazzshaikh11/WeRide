@@ -17,6 +17,8 @@ export interface Weather {
   precipMm: number;
   /** Local time of today's sunrise as "6:24 AM", null when not reported. */
   sunrise: string | null;
+  /** Local time of today's sunset as "6:41 PM", null when not reported. */
+  sunset: string | null;
 }
 
 export const WEATHER_TTL_MS = 15 * 60_000;
@@ -73,6 +75,7 @@ export function parseWeather(json: any): Weather | null {
     windKmh,
     precipMm,
     sunrise: formatSunrise(Array.isArray(json.daily?.sunrise) ? json.daily.sunrise[0] : null),
+    sunset: formatSunrise(Array.isArray(json.daily?.sunset) ? json.daily.sunset[0] : null),
   };
 }
 
@@ -81,47 +84,26 @@ export function weatherUrl(lat: number, lng: number): string {
     'https://api.open-meteo.com/v1/forecast' +
     `?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}` +
     '&current=temperature_2m,weather_code,wind_speed_10m,precipitation' +
-    '&daily=sunrise&timezone=auto&forecast_days=1&wind_speed_unit=kmh'
+    '&daily=sunrise,sunset&timezone=auto&forecast_days=1&wind_speed_unit=kmh'
   );
 }
 
-/** OpenWeatherMap "current weather" (metric): the card's primary source when a key is present. */
-export function owmUrl(lat: number, lng: number, apiKey: string): string {
-  return (
-    'https://api.openweathermap.org/data/2.5/weather' +
-    `?lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}&appid=${apiKey}` +
-    '&units=metric'
-  );
+/** "6:24 AM" -> minutes since midnight (null when unparsable). */
+function clockToMinutes(s: string | null | undefined): number | null {
+  const m = /(\d{1,2}):(\d{2})\s*(AM|PM)/i.exec(s ?? '');
+  if (!m) return null;
+  let h = Number(m[1]) % 12;
+  if (/PM/i.test(m[3])) h += 12;
+  return h * 60 + Number(m[2]);
 }
 
-/** Fair-weather OWM condition ids (clear / few / scattered clouds). */
-function owmFair(id: number): boolean {
-  return id === 800 || id === 801 || id === 802;
-}
-
-/** Capitalises the OWM description, e.g. "few clouds" → "Few clouds". */
-function describeOwm(id: number, description: unknown): string {
-  const d = typeof description === 'string' ? description.trim() : '';
-  return d ? d[0].toUpperCase() + d.slice(1) : skyFromCode(null);
-}
-
-/** Parses an OpenWeatherMap /data/2.5/weather response. Null when unusable. */
-export function parseOwmWeather(json: any): Weather | null {
-  if (!json || typeof json !== 'object') return null;
-  const tempC = num(json.main?.temp);
-  if (tempC == null) return null;
-  const w = Array.isArray(json.weather) ? json.weather[0] ?? null : null;
-  const id = num(w?.id) ?? -1;
-  const sunriseEpoch = num(json.sys?.sunrise);
-  return {
-    tempC,
-    code: null, // OWM uses its own id scheme, not WMO codes
-    sky: describeOwm(id, w?.description),
-    fair: id >= 800 && owmFair(id),
-    windKmh: (num(json.wind?.speed) ?? 0) * 3.6,
-    precipMm: num(json.rain?.['1h']) ?? num(json.snow?.['1h']) ?? 0,
-    sunrise: sunriseEpoch == null ? null : formatSunrise(new Date(sunriseEpoch * 1000).toISOString()),
-  };
+/** True between today's sunrise and sunset; falls back to 06:00–18:00 when not reported. */
+export function isDaylight(w: Pick<Weather, 'sunrise' | 'sunset'>, now: Date = new Date()): boolean {
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const rise = clockToMinutes(w.sunrise);
+  const set = clockToMinutes(w.sunset);
+  if (rise != null && set != null) return mins >= rise && mins < set;
+  return mins >= 6 * 60 && mins < 18 * 60;
 }
 
 const cache = new Map<string, { at: number; value: Weather }>();
@@ -133,12 +115,7 @@ export function clearWeatherCache(): void {
 }
 
 /** Current weather at a point, or null on any failure (offline, HTTP error, unexpected body, timeout). */
-export async function fetchWeather(
-  lat: number,
-  lng: number,
-  now: number = Date.now(),
-  owmApiKey?: string | null,
-): Promise<Weather | null> {
+export async function fetchWeather(lat: number, lng: number, now: number = Date.now()): Promise<Weather | null> {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const key = cellKey(lat, lng);
   const hit = cache.get(key);
@@ -146,21 +123,6 @@ export async function fetchWeather(
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
   try {
-    // OpenWeatherMap first (keyed), Open-Meteo as the keyless fallback.
-    if (owmApiKey && owmApiKey.trim()) {
-      try {
-        const owm = await fetch(owmUrl(lat, lng, owmApiKey.trim()), controller ? { signal: controller.signal } : undefined);
-        if (owm.ok) {
-          const w = parseOwmWeather(await owm.json());
-          if (w) {
-            cache.set(key, { at: now, value: w });
-            return w;
-          }
-        }
-      } catch {
-        // fall through to Open-Meteo
-      }
-    }
     const res = await fetch(weatherUrl(lat, lng), controller ? { signal: controller.signal } : undefined);
     if (!res.ok) return null;
     const w = parseWeather(await res.json());

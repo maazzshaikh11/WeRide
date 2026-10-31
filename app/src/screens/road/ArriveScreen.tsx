@@ -177,8 +177,8 @@ function ArriveBody({ navigation, route }: Props) {
           testID="arrive-plate"
         />
         <View style={{ marginTop: layout.tier === 'regular' ? 32 : 20 }} accessible accessibilityLabel="Everyone home.">
-          <Text style={[type.display, { fontSize: 40, lineHeight: 39 }]} maxFontSizeMultiplier={CAP.fixed}>Everyone</Text>
-          <Text style={[type.display, { fontSize: 40, lineHeight: 39, color: colors.pri }]} maxFontSizeMultiplier={CAP.fixed}>home.</Text>
+          <Text style={[type.display, { fontSize: 40, lineHeight: 46 }]} maxFontSizeMultiplier={CAP.fixed}>Everyone</Text>
+          <Text style={[type.display, { fontSize: 40, lineHeight: 46, color: colors.pri }]} maxFontSizeMultiplier={CAP.fixed}>home.</Text>
         </View>
         <TileGrid tiles={tiles} style={{ marginTop: 24 }} testID="arrive-tiles" />
         <View style={s.card} testID="arrive-stats">

@@ -28,7 +28,7 @@ export default function PlanDoneScreen({ navigation, route }: Props) {
   const styles = useStyles(({ colors: c, type: t }) => ({
     ticketGap: { marginTop: 24 },
     codeCard: { marginTop: 16, alignItems: 'center' },
-    code: { ...t.num, fontSize: 38, lineHeight: 42, letterSpacing: 5.3, marginTop: 8 },
+    code: { ...t.num, fontSize: 38, lineHeight: 43.7, letterSpacing: 5.3, marginTop: 8 },
     btns: { flexDirection: 'row', gap: 8, marginTop: 16, alignSelf: 'stretch' },
     err: { ...t.sm, color: c.bad, marginTop: 8 },
   }));

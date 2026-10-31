@@ -14,7 +14,7 @@
  */
 import { RefObject, useCallback, useEffect, useRef } from 'react';
 import type { CameraRef } from '@maplibre/maplibre-react-native';
-import { planFit, LatLng } from '../../utils/mapFit';
+import { planFitCenter, LatLng } from '../../utils/mapFit';
 
 type Padding = [number, number, number, number]; // top, right, bottom, left
 
@@ -45,25 +45,23 @@ export function useRouteFit({
   const fit = useCallback(
     (animated = true): boolean => {
       const camera = cameraRef.current;
-      const plan = planFit(latest.current.points);
+      const plan = planFitCenter(latest.current.points);
       if (!camera || !plan) return false;
       const duration = animated ? animationMs : 0;
       const pad = latest.current.padding;
-      if (plan.kind === 'bounds') {
-        camera.fitBounds(plan.ne, plan.sw, pad, duration);
-      } else {
-        camera.setCamera({
-          centerCoordinate: plan.center,
-          zoomLevel: plan.zoom,
-          padding: {
-            paddingTop: pad[0],
-            paddingRight: pad[1],
-            paddingBottom: pad[2],
-            paddingLeft: pad[3],
-          },
-          animationDuration: duration,
-        });
-      }
+      // One primitive only: centre + zoom (never camera.fitBounds).
+      camera.setCamera({
+        centerCoordinate: plan.center,
+        zoomLevel: plan.zoom,
+        padding: {
+          paddingTop: pad[0],
+          paddingRight: pad[1],
+          paddingBottom: pad[2],
+          paddingLeft: pad[3],
+        },
+        animationDuration: duration,
+        animationMode: animated ? 'easeTo' : 'moveTo',
+      });
       return true;
     },
     [cameraRef, animationMs],

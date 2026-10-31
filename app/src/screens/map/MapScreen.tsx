@@ -64,11 +64,11 @@ import { riderName, useProfileStore } from '../../store/profileStore';
 import { usePrefsStore } from '../../store/prefsStore';
 import { useStopsStore } from '../../store/stopsStore';
 import { Button, Icon, PressableScale, Sheet } from '../../ui';
-import { fitPadding, planFit } from '../../utils/mapFit';
+import { fitPadding, planFitCenter } from '../../utils/mapFit';
 import { isStraightLineEstimate, routeProgress } from '../../utils/routeProgress';
 import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
 import PermsSheet from '../../sheets/PermsSheet';
-import { fitPointsFor, fitSignature } from './rideGeometry';
+import { fitPointsFor, fitSignature, routeLatLngs } from './rideGeometry';
 import { useRouteFit } from './useRouteFit';
 import LiveAvatar from './live/LiveAvatar';
 import { ControlKey, SideButton, SpeedCluster, Vignettes, clockAfter, useLiveLayout } from './live/LiveChrome';
@@ -101,7 +101,9 @@ const OLA_STYLE_NAMES = {
 const NETWORK_BANNER_H = 64;                          // reserved height of the banner (toasts stack below it)
 const FOLLOW_ZOOM = 16.5;
 const FOLLOW_PITCH = 55; // tilted, on-route perspective (MapLibre max 60)
-const ROUTE_PREVIEW_MS = 2000; // how long the whole-route preview is held before following
+const FLYOVER_STEPS = 14;          // camera steps along the route at the start of a ride
+const FLYOVER_STEP_MS = 260;       // each step's animation
+const FLYOVER_ZOOM = 15.5;         // zoom while flying the route
 const GROUP_VIEW_MS = 7000;                           // GROUP button: fit everyone for 7 s, then follow again
 const PRESENCE_MS = 15000;                            // own presence (riding) is refreshed this often while live
 const GAP_EVENT_M = 500;                              // the recorded "gap" event starts past this spread
@@ -358,11 +360,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // the default whenever a route existed, which put the camera at zoom ~10 on a 30 km
   // route — the rider was a 3-pixel arrow and panning/zooming looked like the rider
   // was moving around.
-  //
-  // When the ride starts with a route, the Google-Maps sequence plays once: the rider's
-  // position first, then a glide out to the whole route, then back in to follow along it.
-  const [introDone, setIntroDone] = useState(false);
-  const following = followPref ?? (introDone || fitPoints.length === 0);
+  const following = followPref ?? true;
   const padding = useMemo(
     () =>
       fitPadding({
@@ -394,12 +392,18 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     });
   }, [mapReady, following, fitPoints.length, lastValidLocation]);
 
+  const flyoverDone = useRef<string | null>(null);
+  const flyingRef = useRef(false);
+  const locRef = useRef(lastValidLocation);
+  locRef.current = lastValidLocation;
+
   // Immersive follow: our own EKF-filtered fix drives the camera — the rider stays
   // centred, the map is tilted and rotated to the direction of travel. MapLibre's own
   // follow-camera needs its native location puck mounted (which would double our
   // marker) and, without it, stayed at the default world view.
   useEffect(() => {
     if (!mapReady || !following || groupView) return;
+    if (flyingRef.current) return; // the start-of-ride fly-over owns the camera
     const loc = lastValidLocation;
     if (!loc) return;
     cameraRef.current?.setCamera({
@@ -412,14 +416,52 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     });
   }, [mapReady, following, groupView, lastValidLocation]);
 
-  // Start-of-ride sequence: hold the route preview (useRouteFit frames the whole route
-  // while `following` is false), then hand over to the follow camera, which flies back
-  // in to the rider and tracks along the route.
+  // Start of the ride: glide the camera along the route ("here is where we are going")
+  // and then hand it back to the follow camera. Runs once per route.
   useEffect(() => {
-    if (!mapReady || introDone || fitPoints.length === 0) return;
-    const t = setTimeout(() => setIntroDone(true), ROUTE_PREVIEW_MS);
-    return () => clearTimeout(t);
-  }, [mapReady, introDone, fitPoints.length]);
+    const routeId = route?.route_id ?? null;
+    if (!mapReady || !routeId || flyoverDone.current === routeId) return;
+    const path = routeLatLngs(route);
+    if (path.length < 2) return;
+    flyoverDone.current = routeId;
+    flyingRef.current = true;
+
+    const steps = Math.min(FLYOVER_STEPS, path.length);
+    const sampled: { lat: number; lng: number }[] = [];
+    for (let i = 0; i < steps; i += 1) {
+      sampled.push(path[Math.floor((i * (path.length - 1)) / (steps - 1))]);
+    }
+    let i = 0;
+    const timer = setInterval(() => {
+      const camera = cameraRef.current;
+      if (!camera || i >= sampled.length) {
+        clearInterval(timer);
+        const loc = locRef.current;
+        if (loc) {
+          cameraRef.current?.setCamera({
+            centerCoordinate: [loc.lng, loc.lat],
+            zoomLevel: FOLLOW_ZOOM,
+            pitch: FOLLOW_PITCH,
+            heading: loc.heading_deg ?? 0,
+            animationDuration: 900,
+            animationMode: 'easeTo',
+          });
+        }
+        flyingRef.current = false;
+        return;
+      }
+      const p = sampled[i];
+      i += 1;
+      camera.setCamera({
+        centerCoordinate: [p.lng, p.lat],
+        zoomLevel: FLYOVER_ZOOM,
+        pitch: FOLLOW_PITCH,
+        animationDuration: FLYOVER_STEP_MS,
+        animationMode: 'easeTo',
+      });
+    }, FLYOVER_STEP_MS);
+    return () => clearInterval(timer);
+  }, [mapReady, route?.route_id]);
 
   // Recenter control: toggles between "frame the route" and "follow me".
   const toggleFollow = useCallback(() => {
@@ -487,14 +529,17 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     const pts: { lat: number; lng: number }[] = [];
     if (lastValidLocation) pts.push({ lat: lastValidLocation.lat, lng: lastValidLocation.lng });
     useRidersStore.getState().riders.forEach((r) => pts.push({ lat: r.location.lat, lng: r.location.lng }));
-    const fitPlan = planFit(pts);
+    const fitPlan = planFitCenter(pts);
     if (!fitPlan) {
       push('No riders to show yet', 'warn');
       return;
     }
     setGroupView(true);
-    if (fitPlan.kind === 'bounds') cameraRef.current?.fitBounds(fitPlan.ne, fitPlan.sw, padding, 600);
-    else cameraRef.current?.setCamera({ centerCoordinate: fitPlan.center, zoomLevel: fitPlan.zoom, animationDuration: 600 });
+    cameraRef.current?.setCamera({
+      centerCoordinate: fitPlan.center,
+      zoomLevel: fitPlan.zoom,
+      animationDuration: 600,
+    });
     if (groupTimer.current) clearTimeout(groupTimer.current);
     groupTimer.current = setTimeout(() => {
       groupTimer.current = null;
@@ -582,13 +627,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     const sos = sosEvents.find((e) => !e.resolved && !e.isSender);
     if (!sos || lastFitSos.current === sos.sos_id || !lastValidLocation) return;
     lastFitSos.current = sos.sos_id;
-    const fitPlan = planFit([
+    const fitPlan = planFitCenter([
       { lat: lastValidLocation.lat, lng: lastValidLocation.lng },
       { lat: sos.lat, lng: sos.lng },
     ]);
     if (!fitPlan) return;
-    if (fitPlan.kind === 'bounds') cameraRef.current?.fitBounds(fitPlan.ne, fitPlan.sw, padding, 600);
-    else cameraRef.current?.setCamera({ centerCoordinate: fitPlan.center, zoomLevel: fitPlan.zoom, animationDuration: 600 });
+    cameraRef.current?.setCamera({
+      centerCoordinate: fitPlan.center,
+      zoomLevel: fitPlan.zoom,
+      animationDuration: 600,
+    });
   }, [sosEvents, lastValidLocation, padding]);
   const sosActive = sosEvents.some((e) => e.isSender && !e.resolved);
   const speedKmh = lastValidLocation && Number.isFinite(lastValidLocation.speed_mps) ? Math.max(0, lastValidLocation.speed_mps * 3.6) : null;
@@ -711,16 +759,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         {/* Immersive follow: our own filtered fix drives the camera, so the rider is
             always centred, tilted and rotated to the direction of travel. MapLibre's own
             follow-camera needs the native location puck mounted, which would double the
-            marker and left the camera at the default world view when it was not. */}        <MapLibreGL.Camera
-          ref={cameraRef}
-          defaultSettings={{
-            centerCoordinate: lastValidLocation
-              ? [lastValidLocation.lng, lastValidLocation.lat]
-              : [72.9773, 19.2307],
-            zoomLevel: FOLLOW_ZOOM,
-            pitch: FOLLOW_PITCH,
-          }}
-        />
+            marker and left the camera at the default world view when it was not. */}        <MapLibreGL.Camera ref={cameraRef} />
         {/* Layer 1 — map overlays */}
         <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
         <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />

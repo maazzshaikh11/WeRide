@@ -72,6 +72,45 @@ export function planFit(points: LatLng[]): FitPlan | null {
 }
 
 /**
+ * Centre + zoom that shows every point — the "overview" of a route.
+ *
+ * We always use centre+zoom (with MapLibre's setCamera) instead of a bounds box
+ * (camera.fitBounds): one primitive, one animation path, and no dependence on how
+ * the native bounds setter interprets padding.
+ */
+export function planFitCenter(points: LatLng[]): { center: LngLat; zoom: number } | null {
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  let count = 0;
+
+  for (const p of points) {
+    if (!isUsableCoord(p.lat, p.lng)) continue;
+    count += 1;
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lng < minLng) minLng = p.lng;
+    if (p.lng > maxLng) maxLng = p.lng;
+  }
+  if (count === 0) return null;
+
+  const midLat = (minLat + maxLat) / 2;
+  const midLng = (minLng + maxLng) / 2;
+  const heightM = (maxLat - minLat) * M_PER_DEG_LAT;
+  const widthM = (maxLng - minLng) * M_PER_DEG_LAT * Math.cos((midLat * Math.PI) / 180);
+  const spanM = Math.max(heightM, widthM);
+
+  if (spanM < MIN_FIT_SPAN_M) {
+    return { center: [midLng, midLat], zoom: POINT_FIT_ZOOM };
+  }
+  // ~1 degree of span per zoom level at the equator, with a little breathing room.
+  const spanDeg = Math.max(spanM / M_PER_DEG_LAT, 0.0005);
+  const zoom = Math.max(2, Math.min(16, Math.log2(360 / spanDeg) - 0.35));
+  return { center: [midLng, midLat], zoom };
+}
+
+/**
  * Viewport padding [top, right, bottom, left] that keeps the route clear of the
  * floating header (top), FAB column (right) and bottom sheet (bottom).
  */

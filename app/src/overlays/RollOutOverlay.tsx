@@ -78,7 +78,7 @@ export default function RollOutOverlay({ state }: { state: OverlayState }) {
     <View style={s.root} testID="overlay-RollOut" accessible accessibilityLiveRegion="polite" accessibilityLabel={`${breakOver ? 'Break over' : 'Rolling out'}. ${n}`}>
       <Text style={[roadType.label, { color: road.pri, letterSpacing: 3.3, fontSize: 11 }]} maxFontSizeMultiplier={CAP.hud}>{label}</Text>
       {breakOver ? null : <Text style={[roadType.h1, { color: road.ink }]} maxFontSizeMultiplier={CAP.hud}>Rolling out</Text>}
-      <Animated.Text testID="rollout-count" maxFontSizeMultiplier={CAP.fixed} style={[roadType.num, { fontSize: 190, lineHeight: 190, letterSpacing: -11.4, color: road.pri, transform: [{ scale }], opacity }]}>
+      <Animated.Text testID="rollout-count" maxFontSizeMultiplier={CAP.fixed} style={[roadType.num, { fontSize: 190, lineHeight: 218.5, letterSpacing: -11.4, color: road.pri, transform: [{ scale }], opacity }]}>
         {n}
       </Animated.Text>
       {breakOver ? null : <Text style={[roadType.sm, { color: road.ink2 }]}>Phones lock to Road mode</Text>}

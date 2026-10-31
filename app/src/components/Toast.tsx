@@ -127,7 +127,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastItem; onDismis
             <Text numberOfLines={2} style={{ fontSize: 15.5, lineHeight: 19, fontFamily: WeRideFonts.extraBold, letterSpacing: -0.08, color: p.fg }}>
               {toast.message}
             </Text>
-            {toast.subtitle ? <Text numberOfLines={2} style={{ fontSize: 13.5, lineHeight: 15, fontFamily: WeRideFonts.medium, color: p.fg, opacity: 0.85 }}>{toast.subtitle}</Text> : null}
+            {toast.subtitle ? <Text numberOfLines={2} style={{ fontSize: 13.5, lineHeight: 15.5, fontFamily: WeRideFonts.medium, color: p.fg, opacity: 0.85 }}>{toast.subtitle}</Text> : null}
           </View>
         </View>
       </PressableScale>

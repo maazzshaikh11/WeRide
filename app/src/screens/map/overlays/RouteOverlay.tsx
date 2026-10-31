@@ -236,11 +236,17 @@ export default function RouteOverlay({ groupId }: Props) {
     //    This is the "I took another road and the app never noticed" case.
     // 2. The rider is still on the road → only refresh the line when they have
     //    moved a good way (1 km), because every request costs provider quota.
-    const offRoute = offRouteWatcher.current.update(
+    // A parked bike jitters 3-6 m, which the deviation gate can read as "left the
+    // road" after its 5 s hold — the classic "it rerouted for no reason". Only judge
+    // off-route while the rider is actually moving.
+    const speedMps = lastValidLocation.speed_mps;
+    const moving = typeof speedMps !== 'number' || speedMps > 1.5;
+    const offRoute = moving && offRouteWatcher.current.update(
       useRouteStore.getState().route?.path_points,
       origin,
       Date.now(),
     );
+    if (!moving) offRouteWatcher.current.reset();
     if (offRoute) {
       client.scheduleRecalculation({
         group_id: groupId,
@@ -266,8 +272,18 @@ export default function RouteOverlay({ groupId }: Props) {
   // Subscribes once per group; reads current origin/destination from latestRef
   // so a 1 Hz location stream does not tear down the Firestore listener.
   useEffect(() => {
+    // Firestore re-emits the whole snapshot on any write; recomputing on identical
+    // data was a hidden "it rerouted for no reason" every time a hazard doc changed.
+    let lastHazardSig: string | null = null;
     const unsubscribe = subscribeToHazardClusters(groupId, (clusters: HazardCluster[]) => {
       setActiveClusters(clusters);
+
+      const sig = clusters
+        .map((c) => `${c.cluster_id}:${c.hazard_type}:${c.status}:${c.hazard_score}`)
+        .sort()
+        .join('|');
+      if (sig === lastHazardSig) return; // nothing actually changed
+      lastHazardSig = sig;
 
       // Trigger recalculation on hazard changes (Phase 6 T-17 marquee test)
       const { origin, destination: dest, avoidHazardTypes: avoid } = latestRef.current;

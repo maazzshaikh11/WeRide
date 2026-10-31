@@ -39,7 +39,7 @@ export default function InviteSheet({ visible, onClose, crew }: InviteSheetProps
       {code ? (
         <>
           <Card style={{ marginTop: 16, alignItems: 'center' }}>
-            <Text style={[type.num, { fontSize: 44, lineHeight: 48, letterSpacing: 44 * 0.16 }]} accessibilityLabel={`Crew code ${code.split('').join(' ')}`} testID="invite-code">
+            <Text style={[type.num, { fontSize: 44, lineHeight: 50.6, letterSpacing: 44 * 0.16 }]} accessibilityLabel={`Crew code ${code.split('').join(' ')}`} testID="invite-code">
               {code}
             </Text>
             <Text style={[type.sm, { marginTop: 8, textAlign: 'center' }]}>Anyone with this code can join</Text>

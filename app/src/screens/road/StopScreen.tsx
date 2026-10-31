@@ -219,7 +219,7 @@ function StopBody({ navigation, route }: Props) {
           titleSize={30}
           titleLines={2}
           style={{ justifyContent: 'space-between' }}
-          right={<Text style={[type.num, { fontSize: 38, lineHeight: 40, color: '#FFFFFF', letterSpacing: -0.8 }]} testID="break-timer" numberOfLines={1} maxFontSizeMultiplier={CAP.fixed}>{breakClock(now - since.current)}</Text>}
+          right={<Text style={[type.num, { fontSize: 38, lineHeight: 43.7, color: '#FFFFFF', letterSpacing: -0.8 }]} testID="break-timer" numberOfLines={1} maxFontSizeMultiplier={CAP.fixed}>{breakClock(now - since.current)}</Text>}
           testID="stop-plate"
         />
         <Text style={[type.label, { marginTop: 24 }]} testID="crew-ready-label">{ride ? `CREW ∙ ${readyCount} OF ${memberIds.length} READY TO ROLL` : 'CREW ∙ LOADING ROOM'}</Text>

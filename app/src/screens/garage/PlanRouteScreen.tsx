@@ -48,7 +48,7 @@ export default function PlanRouteScreen({ navigation }: Props) {
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
     note: { ...t.sm, marginTop: 8 },
     right: { alignItems: 'flex-end', flexShrink: 0 },
-    dur: { ...t.num, fontSize: 22, lineHeight: 24, letterSpacing: -0.44 },
+    dur: { ...t.num, fontSize: 22, lineHeight: 25.3, letterSpacing: -0.44 },
     dist: { ...t.sm, fontFamily: t.num.fontFamily },
     safetyRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
     bar: { flex: 1, height: 8, borderRadius: 4, backgroundColor: c.line, overflow: 'hidden' },

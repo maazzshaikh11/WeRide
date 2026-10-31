@@ -86,7 +86,7 @@ export function TalkPlate() {
         {BAR_DELAYS.map((d) => <WaveBar key={d} delay={d} animate={!reduced} color={p.fg} />)}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[type.plateTitle, { color: p.fg, fontSize: 28, lineHeight: 28 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={CAP.fixed}>{muted ? 'MUTED' : 'TALKING TO CREW'}</Text>
+        <Text style={[type.plateTitle, { color: p.fg, fontSize: 28, lineHeight: 32.2 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={CAP.fixed}>{muted ? 'MUTED' : 'TALKING TO CREW'}</Text>
         <Text style={[type.plateSub, { color: p.fg, opacity: 0.85, marginTop: 4 }]} maxFontSizeMultiplier={CAP.hud}>{muted ? 'Tap Talk to speak' : 'Open mic'}</Text>
       </View>
       <View pointerEvents="none" style={s.rim} />

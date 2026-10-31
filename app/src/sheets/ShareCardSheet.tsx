@@ -77,7 +77,7 @@ export default function ShareCardSheet({ visible, onClose, log }: ShareCardSheet
               <Text style={[type.label, { color: Y.fg, opacity: 0.65, flex: 1 }]} numberOfLines={1}>{`WERIDE ∙ ${formatRideDate(log.started_ms).toUpperCase()}`}</Text>
               <Logo size={44} />
             </View>
-            <Text style={[type.plateTitle, { color: Y.fg, fontSize: 30, lineHeight: 30, marginTop: 16 }]} numberOfLines={3}>{log.name.toUpperCase()}</Text>
+            <Text style={[type.plateTitle, { color: Y.fg, fontSize: 30, lineHeight: 34.5, marginTop: 16 }]} numberOfLines={3}>{log.name.toUpperCase()}</Text>
             <View style={{ flexDirection: 'row', marginTop: 16 }}>
               {stats.map((s) => (
                 <View key={s.k} style={{ flex: 1, minWidth: 0 }}>

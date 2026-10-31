@@ -1,4 +1,4 @@
-import { clearWeatherCache, fetchWeather, formatSunrise, parseWeather, skyFromCode, weatherUrl, WEATHER_TTL_MS } from '../src/utils/weather';
+import { clearWeatherCache, fetchWeather, formatSunrise, isDaylight, parseWeather, skyFromCode, weatherUrl, WEATHER_TTL_MS } from '../src/utils/weather';
 import { weatherLines } from '../src/screens/garage/parts/WeatherCard';
 
 // Shape of a real https://api.open-meteo.com/v1/forecast?current=...&daily=sunrise&timezone=auto response.
@@ -12,7 +12,7 @@ const FIXTURE = {
 
 describe('parseWeather', () => {
   it('reads temperature, sky, wind and sunrise from an Open-Meteo response', () => {
-    expect(parseWeather(FIXTURE)).toEqual({ tempC: 21.4, code: 1, sky: 'Mostly clear', fair: true, windKmh: 9.2, precipMm: 0, sunrise: '6:24 AM' });
+    expect(parseWeather(FIXTURE)).toEqual({ tempC: 21.4, code: 1, sky: 'Mostly clear', fair: true, windKmh: 9.2, precipMm: 0, sunrise: '6:24 AM', sunset: null });
   });
   it('accepts the older current_weather block', () => {
     expect(parseWeather({ current_weather: { temperature: 30, weathercode: 63, windspeed: 12 } })).toMatchObject({ tempC: 30, sky: 'Rain', fair: false, windKmh: 12, sunrise: null });
@@ -90,5 +90,21 @@ describe('fetchWeather', () => {
   it('does not call out for a non-finite position', async () => {
     await expect(fetchWeather(NaN, 1)).resolves.toBeNull();
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('isDaylight', () => {
+  const at = (h: number, m = 0) => new Date(2026, 10, 1, h, m);
+  it('sun is out between sunrise and sunset', () => {
+    const w = { sunrise: '6:38 AM', sunset: '6:41 PM' };
+    expect(isDaylight(w, at(12, 0))).toBe(true);
+    expect(isDaylight(w, at(22, 0))).toBe(false); // night -> moon
+    expect(isDaylight(w, at(5, 0))).toBe(false);
+  });
+  it('falls back to 06:00-18:00 when the times are missing', () => {
+    const w = { sunrise: null, sunset: null };
+    expect(isDaylight(w, at(9))).toBe(true);
+    expect(isDaylight(w, at(21))).toBe(false);
   });
 });

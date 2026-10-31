@@ -133,7 +133,7 @@ function RecapBody({ log, onRate, onShare, rating }: { log: RideLog; onRate: () 
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 24 }}>
         <Ring value={together ? pct / 100 : 0} size={104} color={tight ? colors.ok : colors.ink}>
-          <Text style={[type.statValue, { fontSize: 30, lineHeight: 30, letterSpacing: -0.9 }]} testID="recap-together">{together ? String(pct) : '—'}</Text>
+          <Text style={[type.statValue, { fontSize: 30, lineHeight: 34.5, letterSpacing: -0.9 }]} testID="recap-together">{together ? String(pct) : '—'}</Text>
           <Text style={[type.label, { marginTop: 3, fontSize: 9.5 }]}>% TOGETHER</Text>
         </Ring>
         <View style={{ flex: 1, minWidth: 0 }}>

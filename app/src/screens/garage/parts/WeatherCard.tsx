@@ -6,10 +6,10 @@ import { useStyles } from '../../../theme/ThemeProvider';
 import { Card, IconWell } from '../../../ui';
 import type { IconName } from '../../../ui';
 import { formatSpeed } from '../../../utils/units';
-import type { Weather } from '../../../utils/weather';
+import { isDaylight, type Weather } from '../../../utils/weather';
 
 function iconFor(w: Weather): IconName {
-  if (w.fair) return 'sun';
+  if (w.fair) return isDaylight(w) ? 'sun' : 'moon';
   if (w.precipMm > 0 || (w.code != null && w.code >= 51)) return 'drop';
   return 'wind';
 }

@@ -17,6 +17,8 @@ export interface Weather {
   precipMm: number;
   /** Local time of today's sunrise as "6:24 AM", null when not reported. */
   sunrise: string | null;
+  /** Local time of today's sunset as "6:41 PM", null when not reported. */
+  sunset: string | null;
 }
 
 export const WEATHER_TTL_MS = 15 * 60_000;
@@ -73,6 +75,7 @@ export function parseWeather(json: any): Weather | null {
     windKmh,
     precipMm,
     sunrise: formatSunrise(Array.isArray(json.daily?.sunrise) ? json.daily.sunrise[0] : null),
+    sunset: formatSunrise(Array.isArray(json.daily?.sunset) ? json.daily.sunset[0] : null),
   };
 }
 
@@ -81,8 +84,26 @@ export function weatherUrl(lat: number, lng: number): string {
     'https://api.open-meteo.com/v1/forecast' +
     `?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}` +
     '&current=temperature_2m,weather_code,wind_speed_10m,precipitation' +
-    '&daily=sunrise&timezone=auto&forecast_days=1&wind_speed_unit=kmh'
+    '&daily=sunrise,sunset&timezone=auto&forecast_days=1&wind_speed_unit=kmh'
   );
+}
+
+/** "6:24 AM" -> minutes since midnight (null when unparsable). */
+function clockToMinutes(s: string | null | undefined): number | null {
+  const m = /(\d{1,2}):(\d{2})\s*(AM|PM)/i.exec(s ?? '');
+  if (!m) return null;
+  let h = Number(m[1]) % 12;
+  if (/PM/i.test(m[3])) h += 12;
+  return h * 60 + Number(m[2]);
+}
+
+/** True between today's sunrise and sunset; falls back to 06:00–18:00 when not reported. */
+export function isDaylight(w: Pick<Weather, 'sunrise' | 'sunset'>, now: Date = new Date()): boolean {
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const rise = clockToMinutes(w.sunrise);
+  const set = clockToMinutes(w.sunset);
+  if (rise != null && set != null) return mins >= rise && mins < set;
+  return mins >= 6 * 60 && mins < 18 * 60;
 }
 
 const cache = new Map<string, { at: number; value: Weather }>();

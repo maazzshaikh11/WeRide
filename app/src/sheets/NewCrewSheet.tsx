@@ -97,7 +97,7 @@ export default function NewCrewSheet({ visible, onClose, onCreated }: NewCrewShe
           <Text style={type.label} accessibilityRole="header">{'CREW CREATED'}</Text>
           <Text style={[type.h2, { marginTop: 8 }]}>{created.name}</Text>
           <Card style={{ marginTop: 16, alignItems: 'center' }}>
-            <Text style={[type.num, { fontSize: 44, lineHeight: 48, letterSpacing: 44 * 0.16 }]} accessibilityLabel={`Crew code ${created.join_code.split('').join(' ')}`} testID="newcrew-code">
+            <Text style={[type.num, { fontSize: 44, lineHeight: 50.6, letterSpacing: 44 * 0.16 }]} accessibilityLabel={`Crew code ${created.join_code.split('').join(' ')}`} testID="newcrew-code">
               {created.join_code}
             </Text>
             <Text style={[type.sm, { marginTop: 8, textAlign: 'center' }]}>Anyone with this code can join. You can share it again from the crew page.</Text>

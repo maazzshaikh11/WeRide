@@ -152,12 +152,22 @@ describe('RideRecorder basics', () => {
     expect(log.events[3].text).toBe('Arrived ∙ Lonavala');
   });
 
-  it('adds an arrived event on finish when none was recorded', () => {
+  it('ends honestly: a finish away from the destination is not "Arrived"', () => {
     const { rec } = make();
     rec.start(META, T0);
-    ride(rec, 5);
+    ride(rec, 5); // ~50 m north, ~11 km short of Lonavala
     const log = rec.finish(1, T0 + 6000)!;
-    expect(log.events[log.events.length - 1]).toEqual({ t_ms: T0 + 6000, kind: 'arrived', text: 'Arrived ∙ Lonavala' });
+    expect(log.events[log.events.length - 1].kind).toBe('arrived');
+    expect(log.events[log.events.length - 1].text).toMatch(/^Ended early · \d+(\.\d+)? km before Lonavala$/);
+  });
+
+  it('says "Arrived" when the ride actually finishes at the destination', () => {
+    const { rec } = make();
+    rec.start(META, T0);
+    // ~11 km north == the destination (19.1)
+    ride(rec, 1110, 10);
+    const log = rec.finish(1, T0 + 1_111_000)!;
+    expect(log.events[log.events.length - 1].text).toBe('Arrived ∙ Lonavala');
   });
 
   it('start() for the ride already recording keeps the recording', () => {

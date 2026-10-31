@@ -157,8 +157,29 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   useEffect(() => {
     let alive = true;
     loadOlaStyle(OLA_STYLE_NAMES[scheme], OLA_MAPS_API_KEY)
-      .then((s) => { if (alive) { setOlaStyle(s); setOlaStyleError(null); } })
-      .catch((e) => { if (alive) setOlaStyleError(e.message); });
+      .then((s) => {
+        if (!alive) return;
+        setOlaStyle(s);
+        setOlaStyleError(null);
+        // The style IS the map: MapLibre RN does not fire onDidFinishLoadingMap for a
+        // style passed as an object, and mapReady gates the camera (follow + fit).
+        // Without this the camera stayed at MapLibre's default world view.
+        setMapReady(true);
+        const sources = (s.sources ?? {}) as Record<string, { type?: string; tiles?: string[] }>;
+        console.error(
+          '[map] Ola style applied:',
+          s.name,
+          '| sources:',
+          Object.entries(sources)
+            .map(([k, v]) => `${k}(${v.type},${v.tiles?.length ?? 0} tiles)`)
+            .join(' '),
+        );
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setOlaStyleError(e.message);
+        console.error('[map] Ola style load failed:', e.message);
+      });
     return () => { alive = false; };
   }, [scheme]);
   const styles = useStyles(({ road: r, roadType: t }) => ({
@@ -348,6 +369,19 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     signature,
     padding,
   });
+
+  // No route to frame (yet): put the camera on the rider instead of leaving it at
+  // MapLibre's default world view.
+  useEffect(() => {
+    if (!mapReady || following) return;
+    if (fitPoints.length > 0) return; // useRouteFit frames the route
+    if (!lastValidLocation) return;
+    cameraRef.current?.setCamera({
+      centerCoordinate: [lastValidLocation.lng, lastValidLocation.lat],
+      zoomLevel: FOLLOW_ZOOM,
+      animationDuration: 600,
+    });
+  }, [mapReady, following, fitPoints.length, lastValidLocation]);
 
   // Recenter control: toggles between "frame the route" and "follow me".
   const toggleFollow = useCallback(() => {
@@ -619,7 +653,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       <MapLibreGL.MapView
         style={styles.map}
         mapStyle={olaStyle ?? undefined}
-        onDidFinishLoadingMap={() => setMapReady(true)}
+        onDidFinishLoadingMap={() => {
+          setMapReady(true);
+        }}
       >
         <MapLibreGL.Camera
           ref={cameraRef}

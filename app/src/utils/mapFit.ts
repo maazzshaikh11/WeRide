@@ -23,10 +23,6 @@ export interface LatLng {
   lng: number;
 }
 
-export type FitPlan =
-  | { kind: 'bounds'; ne: LngLat; sw: LngLat }
-  | { kind: 'point'; center: LngLat; zoom: number };
-
 /** Below this box size (metres, longest side) we centre + zoom instead of fitting. */
 export const MIN_FIT_SPAN_M = 150;
 /** Street-level zoom used for 'point' plans (same start/end, very short routes). */
@@ -41,34 +37,6 @@ export function isUsableCoord(lat: number, lng: number): boolean {
   // (0,0) is the Gulf of Guinea: never a real ride, always an uninitialised fix.
   if (lat === 0 && lng === 0) return false;
   return true;
-}
-
-export function planFit(points: LatLng[]): FitPlan | null {
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  let minLng = Infinity;
-  let maxLng = -Infinity;
-  let count = 0;
-
-  for (const p of points) {
-    if (!isUsableCoord(p.lat, p.lng)) continue;
-    count += 1;
-    if (p.lat < minLat) minLat = p.lat;
-    if (p.lat > maxLat) maxLat = p.lat;
-    if (p.lng < minLng) minLng = p.lng;
-    if (p.lng > maxLng) maxLng = p.lng;
-  }
-  if (count === 0) return null;
-
-  const midLat = (minLat + maxLat) / 2;
-  const midLng = (minLng + maxLng) / 2;
-  const heightM = (maxLat - minLat) * M_PER_DEG_LAT;
-  const widthM = (maxLng - minLng) * M_PER_DEG_LAT * Math.cos((midLat * Math.PI) / 180);
-
-  if (Math.max(heightM, widthM) < MIN_FIT_SPAN_M) {
-    return { kind: 'point', center: [midLng, midLat], zoom: POINT_FIT_ZOOM };
-  }
-  return { kind: 'bounds', ne: [maxLng, maxLat], sw: [minLng, minLat] };
 }
 
 /**

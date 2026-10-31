@@ -68,7 +68,7 @@ import { fitPadding, planFitCenter } from '../../utils/mapFit';
 import { isStraightLineEstimate, routeProgress } from '../../utils/routeProgress';
 import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
 import PermsSheet from '../../sheets/PermsSheet';
-import { fitPointsFor, fitSignature, routeLatLngs } from './rideGeometry';
+import { fitPointsFor, fitSignature } from './rideGeometry';
 import { useRouteFit } from './useRouteFit';
 import LiveAvatar from './live/LiveAvatar';
 import { ControlKey, SideButton, SpeedCluster, Vignettes, clockAfter, useLiveLayout } from './live/LiveChrome';
@@ -388,7 +388,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     });
   }, [mapReady, following, fitPoints.length, lastValidLocation]);
 
-  const flyoverDone = useRef<string | null>(null);
 
   // (fly-over temporarily disabled — bisect F)
 
@@ -397,13 +396,15 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // platform takes over — repeated animated setCamera calls re-stop the native camera
   // mid-animation and MapLibre RN dies with "Text strings must be rendered within a
   // <Text> component" (crash on ride-screen open).
-  const previewDone = useRef<string | null>(null);
+  const previewDone = useRef(false);
   useEffect(() => {
-    const routeId = route?.route_id ?? null;
-    if (!mapReady || !routeId || previewDone.current === routeId) return;
+    // Once per ride-screen open: the server hands every recalculation a NEW route_id
+    // (astar.js:489), so keying on it would yank the camera out of follow mode on
+    // every recalculation.
+    if (!mapReady || previewDone.current || fitPoints.length === 0) return;
     const plan = planFitCenter(fitPoints);
     if (!plan) return;
-    previewDone.current = routeId;
+    previewDone.current = true;
     setFollowPref(false); // hold the overview
     cameraRef.current?.setCamera({
       centerCoordinate: plan.center,
@@ -413,7 +414,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     });
     const t = setTimeout(() => setFollowPref(true), 1600); // resume native follow
     return () => clearTimeout(t);
-  }, [mapReady, route?.route_id, fitPoints]);
+  }, [mapReady, fitPoints]);
 
   // Recenter control: toggles between "frame the route" and "follow me".
   const toggleFollow = useCallback(() => {
@@ -705,6 +706,15 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           followUserMode={MapLibreGL.UserTrackingMode.FollowWithHeading}
           followZoomLevel={FOLLOW_ZOOM}
           pitch={following && !groupView ? FOLLOW_PITCH : 0}
+          onUserTrackingModeChange={(e) => {
+            // The rider panned or zoomed: MapLibre leaves native follow on the first
+            // gesture — keep the view they chose and keep the pill honest. State-only:
+            // no native camera calls here.
+            if (!e.nativeEvent.payload.followUserLocation) {
+              markFitted();
+              setFollowPref(false);
+            }
+          }}
         />
         {mapReady && !lastValidLocation ? (
           <MapLibreGL.UserLocation showsUserHeadingIndicator visible />

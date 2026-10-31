@@ -354,9 +354,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     if (banner) setNetworkBanner(banner);
   }, [connected, lastValidLocation]);
 
+  // The ride's SAVED plan wins over the local draft: frames/route pins must show the
+  // journey this ride is actually making (start → destination), not an empty draft.
   const plan = useMemo(
-    () => ({ start: planStart, stops: planStops, destination: planDestination }),
-    [planStart, planStops, planDestination],
+    () =>
+      ride?.ride_plan ?? { start: planStart, stops: planStops, destination: planDestination },
+    [ride?.ride_plan, planStart, planStops, planDestination],
   );
   const fitPoints = useMemo(() => fitPointsFor(route, plan), [route, plan]);
   const signature = useMemo(() => fitSignature(plan, route != null), [plan, route]);

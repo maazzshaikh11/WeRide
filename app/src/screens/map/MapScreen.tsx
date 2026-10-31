@@ -64,7 +64,7 @@ import { riderName, useProfileStore } from '../../store/profileStore';
 import { usePrefsStore } from '../../store/prefsStore';
 import { useStopsStore } from '../../store/stopsStore';
 import { Button, Icon, PressableScale, Sheet } from '../../ui';
-import { fitPadding, planFit } from '../../utils/mapFit';
+import { fitPadding, planFitCenter } from '../../utils/mapFit';
 import { isStraightLineEstimate, routeProgress } from '../../utils/routeProgress';
 import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
 import PermsSheet from '../../sheets/PermsSheet';
@@ -99,7 +99,8 @@ const OLA_STYLE_NAMES = {
 // come from liveLayout() (live/liveLayout.ts): the header, status plate, side buttons, cluster and controls below are
 // all laid out from them, so a short screen or glove mode changes them in one place.
 const NETWORK_BANNER_H = 64;                          // reserved height of the banner (toasts stack below it)
-const FOLLOW_ZOOM = 16;
+const FOLLOW_ZOOM = 16.5;
+const FOLLOW_PITCH = 55; // tilted, on-route perspective (MapLibre max 60)
 const GROUP_VIEW_MS = 7000;                           // GROUP button: fit everyone for 7 s, then follow again
 const PRESENCE_MS = 15000;                            // own presence (riding) is refreshed this often while live
 const GAP_EVENT_M = 500;                              // the recorded "gap" event starts past this spread
@@ -153,11 +154,33 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // Ola vector style for the current theme; the MapView renders MapLibre's
   // default style for the moment before this resolves (tiles, not black).
   const [olaStyle, setOlaStyle] = useState<Record<string, unknown> | null>(null);
+  const [olaStyleError, setOlaStyleError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     loadOlaStyle(OLA_STYLE_NAMES[scheme], OLA_MAPS_API_KEY)
-      .then((s) => { if (alive) setOlaStyle(s); })
-      .catch((e) => console.warn('[map] Ola style load failed:', e));
+      .then((s) => {
+        if (!alive) return;
+        setOlaStyle(s);
+        setOlaStyleError(null);
+        // The style IS the map: MapLibre RN does not fire onDidFinishLoadingMap for a
+        // style passed as an object, and mapReady gates the camera (follow + fit).
+        // Without this the camera stayed at MapLibre's default world view.
+        setMapReady(true);
+        const sources = (s.sources ?? {}) as Record<string, { type?: string; tiles?: string[] }>;
+        console.error(
+          '[map] Ola style applied:',
+          s.name,
+          '| sources:',
+          Object.entries(sources)
+            .map(([k, v]) => `${k}(${v.type},${v.tiles?.length ?? 0} tiles)`)
+            .join(' '),
+        );
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setOlaStyleError(e.message);
+        console.error('[map] Ola style load failed:', e.message);
+      });
     return () => { alive = false; };
   }, [scheme]);
   const styles = useStyles(({ road: r, roadType: t }) => ({
@@ -175,6 +198,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     controls: { position: 'absolute', flexDirection: 'row', gap: CONTROL_GAP, zIndex: 25 },
     controlsRow: { flexDirection: 'row', gap: CONTROL_GAP },
     noGroup: { flex: 1, backgroundColor: r.bg, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 8 },
+    mapError: {position: 'absolute', top: 96, left: 16, right: 16, zIndex: 25, backgroundColor: 'rgba(180,40,40,0.92)', borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12},
+    mapErrorText: {color: '#fff', textAlign: 'center', fontSize: 13},
     noGroupTitle: { ...t.h2 },
     noGroupSub: { ...t.body, textAlign: 'center' },
   }));
@@ -203,7 +228,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const [rideName, setRideName] = useState<string | null>(null);
 
   const networkRef = useRef<NetworkTracker>({ everConnected: false, prev: null });
-
 
   useEffect(() => {
     // Guard: do not start tracking without a valid identity.
@@ -327,7 +351,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   );
   const fitPoints = useMemo(() => fitPointsFor(route, plan), [route, plan]);
   const signature = useMemo(() => fitSignature(plan, route != null), [plan, route]);
-  const following = followPref ?? fitPoints.length === 0;
+  // Follow the rider by default (the immersive on-route view: close zoom, tilted,
+  // heading-aligned). The FIT button frames the whole route on demand. FIT used to be
+  // the default whenever a route existed, which put the camera at zoom ~10 on a 30 km
+  // route — the rider was a 3-pixel arrow and panning/zooming looked like the rider
+  // was moving around.
+  const following = followPref ?? true;
   const padding = useMemo(
     () =>
       fitPadding({
@@ -345,6 +374,47 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     signature,
     padding,
   });
+
+  // No route to frame (yet): put the camera on the rider instead of leaving it at
+  // MapLibre's default world view.
+  useEffect(() => {
+    if (!mapReady || following) return;
+    if (fitPoints.length > 0) return; // useRouteFit frames the route
+    if (!lastValidLocation) return;
+    cameraRef.current?.setCamera({
+      centerCoordinate: [lastValidLocation.lng, lastValidLocation.lat],
+      zoomLevel: FOLLOW_ZOOM,
+      animationDuration: 600,
+    });
+  }, [mapReady, following, fitPoints.length, lastValidLocation]);
+
+
+  // (fly-over temporarily disabled — bisect F)
+
+  // Start of the ride: one glide out to the route overview, then the native follow
+  // camera flies back in and tracks the rider. One imperative camera call, then the
+  // platform takes over — repeated animated setCamera calls re-stop the native camera
+  // mid-animation and MapLibre RN dies with "Text strings must be rendered within a
+  // <Text> component" (crash on ride-screen open).
+  const previewDone = useRef(false);
+  useEffect(() => {
+    // Once per ride-screen open: the server hands every recalculation a NEW route_id
+    // (astar.js:489), so keying on it would yank the camera out of follow mode on
+    // every recalculation.
+    if (!mapReady || previewDone.current || fitPoints.length === 0) return;
+    const plan = planFitCenter(fitPoints);
+    if (!plan) return;
+    previewDone.current = true;
+    setFollowPref(false); // hold the overview
+    cameraRef.current?.setCamera({
+      centerCoordinate: plan.center,
+      zoomLevel: plan.zoom,
+      animationDuration: 1200,
+      animationMode: 'easeTo',
+    });
+    const t = setTimeout(() => setFollowPref(true), 1600); // resume native follow
+    return () => clearTimeout(t);
+  }, [mapReady, fitPoints]);
 
   // Recenter control: toggles between "frame the route" and "follow me".
   const toggleFollow = useCallback(() => {
@@ -412,14 +482,17 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     const pts: { lat: number; lng: number }[] = [];
     if (lastValidLocation) pts.push({ lat: lastValidLocation.lat, lng: lastValidLocation.lng });
     useRidersStore.getState().riders.forEach((r) => pts.push({ lat: r.location.lat, lng: r.location.lng }));
-    const fitPlan = planFit(pts);
+    const fitPlan = planFitCenter(pts);
     if (!fitPlan) {
       push('No riders to show yet', 'warn');
       return;
     }
     setGroupView(true);
-    if (fitPlan.kind === 'bounds') cameraRef.current?.fitBounds(fitPlan.ne, fitPlan.sw, padding, 600);
-    else cameraRef.current?.setCamera({ centerCoordinate: fitPlan.center, zoomLevel: fitPlan.zoom, animationDuration: 600 });
+    cameraRef.current?.setCamera({
+      centerCoordinate: fitPlan.center,
+      zoomLevel: fitPlan.zoom,
+      animationDuration: 600,
+    });
     if (groupTimer.current) clearTimeout(groupTimer.current);
     groupTimer.current = setTimeout(() => {
       groupTimer.current = null;
@@ -507,13 +580,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     const sos = sosEvents.find((e) => !e.resolved && !e.isSender);
     if (!sos || lastFitSos.current === sos.sos_id || !lastValidLocation) return;
     lastFitSos.current = sos.sos_id;
-    const fitPlan = planFit([
+    const fitPlan = planFitCenter([
       { lat: lastValidLocation.lat, lng: lastValidLocation.lng },
       { lat: sos.lat, lng: sos.lng },
     ]);
     if (!fitPlan) return;
-    if (fitPlan.kind === 'bounds') cameraRef.current?.fitBounds(fitPlan.ne, fitPlan.sw, padding, 600);
-    else cameraRef.current?.setCamera({ centerCoordinate: fitPlan.center, zoomLevel: fitPlan.zoom, animationDuration: 600 });
+    cameraRef.current?.setCamera({
+      centerCoordinate: fitPlan.center,
+      zoomLevel: fitPlan.zoom,
+      animationDuration: 600,
+    });
   }, [sosEvents, lastValidLocation, padding]);
   const sosActive = sosEvents.some((e) => e.isSender && !e.resolved);
   const speedKmh = lastValidLocation && Number.isFinite(lastValidLocation.speed_mps) ? Math.max(0, lastValidLocation.speed_mps * 3.6) : null;
@@ -606,34 +682,40 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
 
   return (
     <View style={styles.container}>
+      {/* A failed Ola style must not look like a working map: say so. */}
+      {olaStyleError ? (
+        <View style={styles.mapError} pointerEvents="none">
+          <Text style={styles.mapErrorText}>{`Map tiles unavailable: ${olaStyleError}`}</Text>
+        </View>
+      ) : null}
       {/* Layer 0 — Map */}
       <MapLibreGL.MapView
         style={styles.map}
         mapStyle={olaStyle ?? undefined}
-        onDidFinishLoadingMap={() => setMapReady(true)}
+        onDidFinishLoadingMap={() => {
+          setMapReady(true);
+        }}
       >
         <MapLibreGL.Camera
           ref={cameraRef}
-          // Gated on mapReady: engaging follow before the style has finished
-          // loading makes the native location component touch the
-          // `mapboxUserLocation` source while it is not in the style yet, which
-          // Mapbox reports as "Map load failed" (a dev LogBox error).
+          // Native follow (proven in the build that never crashed): the platform drives
+          // the camera. Re-setting the camera stop per GPS fix re-stops the native
+          // camera mid-animation and MapLibre RN renders a stray text node — the whole
+          // app died on ride-screen open.
           followUserLocation={mapReady && following && !groupView}
           followUserMode={MapLibreGL.UserTrackingMode.FollowWithHeading}
           followZoomLevel={FOLLOW_ZOOM}
+          pitch={following && !groupView ? FOLLOW_PITCH : 0}
           onUserTrackingModeChange={(e) => {
-            // The rider dragged the map out of follow mode: leave the camera
-            // where they put it instead of snapping back to the route.
+            // The rider panned or zoomed: MapLibre leaves native follow on the first
+            // gesture — keep the view they chose and keep the pill honest. State-only:
+            // no native camera calls here.
             if (!e.nativeEvent.payload.followUserLocation) {
               markFitted();
               setFollowPref(false);
             }
           }}
         />
-        {/* The system puck only until our own avatar (below) has a fix to sit on.
-            Mounting UserLocation before the style loads makes Mapbox report
-            "Source mapboxUserLocation is not in style" (a dev LogBox error), so
-            it waits for mapReady exactly like the camera follow below. */}
         {mapReady && !lastValidLocation ? (
           <MapLibreGL.UserLocation showsUserHeadingIndicator visible />
         ) : null}
@@ -734,8 +816,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       <View style={[styles.sideColumn, { top: topInset + layout.sideGap, right: hudX, gap: layout.sideGap }]} pointerEvents="box-none">
         <SideButton icon="group" label="GROUP" active={groupView} onPress={showGroup} accessibilityLabel="Show the whole group" testID="side-group" />
         <SideButton
-          icon={following ? 'gps' : 'target'}
-          label={following ? 'FOLLOW' : 'FIT'}
+          icon={following ? 'target' : 'gps'}
+          label={following ? 'FIT' : 'FOLLOW'}
           active={following}
           onPress={toggleFollow}
           accessibilityLabel={following ? 'Show the whole route' : 'Follow my location'}

@@ -27,7 +27,6 @@
     "qrcode-generator": "^2.0.4",
     "react": "18.2.0",
     "react-native": "^0.73.11",
-    "react-native-background-geolocation": "^4.16.0",
     "react-native-geolocation-service": "^5.3.1",
     "react-native-gesture-handler": "~2.20.2",
     "react-native-get-random-values": "^1.11.0",

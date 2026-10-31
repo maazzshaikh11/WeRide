@@ -48,7 +48,7 @@ function keyifyUrl(url: string, apiKey: string): string {
  * `GeoJsonSource.<init> parameter url`). Rewrite such sources by fetching the
  * TileJSON and inlining the tile templates instead — the spec-safe
  * representation. Every emitted URL carries the api_key (Ola's tile templates
- * do not include it).
+ * do not include it, and without it the tile requests answer 401).
  */
 async function resolveVectorSources(
   style: Record<string, unknown>,
@@ -64,11 +64,22 @@ async function resolveVectorSources(
       if (!res.ok) {
         throw new Error(`Ola TileJSON "${name}" → HTTP ${res.status}`);
       }
-      const tj = (await res.json()) as { tiles?: string[]; bounds?: number[] };
+      const tj = (await res.json()) as {
+        tiles?: string[];
+        bounds?: number[];
+        minzoom?: number;
+        maxzoom?: number;
+        attribution?: string;
+      };
       delete src.url;
       if (tj.tiles?.length) {
         src.tiles = tj.tiles.map((t) => keyifyUrl(t, apiKey));
+        // The style spec REQUIRES minzoom/maxzoom on a source that carries `tiles`;
+        // without them MapLibre drops the source and the map renders empty.
+        src.minzoom = tj.minzoom ?? 0;
+        src.maxzoom = tj.maxzoom ?? 14;
         if (tj.bounds) src.bounds = tj.bounds;
+        if (tj.attribution) src.attribution = tj.attribution;
       }
     }),
   );

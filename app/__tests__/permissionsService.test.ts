@@ -15,8 +15,6 @@ const mockStop = jest.fn();
 const mockGetUserMedia = jest.fn();
 jest.mock('react-native-webrtc', () => ({ mediaDevices: { getUserMedia: (...a: unknown[]) => mockGetUserMedia(...a) } }), { virtual: true });
 
-const mockGetProviderState = jest.fn();
-jest.mock('react-native-background-geolocation', () => ({ __esModule: true, default: { getProviderState: (...a: unknown[]) => mockGetProviderState(...a) } }), { virtual: true });
 
 import {
   __resetPermissionMemory, getPermissionStatus, hasAlwaysLocation, openSystemSettings, requestPermission,
@@ -147,17 +145,12 @@ describe('iOS', () => {
     expect(await requestPermission('location')).toBe('blocked');
   });
 
-  it('location status comes from the provider state without prompting', async () => {
-    mockGetProviderState.mockResolvedValue({ status: 3 });
-    expect(await getPermissionStatus('location')).toBe('granted');
-    expect(await hasAlwaysLocation()).toBe(true);
-    mockGetProviderState.mockResolvedValue({ status: 4 });
-    expect(await getPermissionStatus('location')).toBe('granted');
-    expect(await hasAlwaysLocation()).toBe(false);
-    mockGetProviderState.mockResolvedValue({ status: 2 });
-    expect(await getPermissionStatus('location')).toBe('blocked');
-    mockGetProviderState.mockResolvedValue({ status: 0 });
+  it('location status falls back to the remembered grant (iOS)', async () => {
+    // The Transistor BackgroundGeolocation module (which exposed the iOS provider state) is
+    // gone: it is a paid SDK that fails license validation in release builds. iOS therefore
+    // reports the remembered state instead of prompting.
     expect(await getPermissionStatus('location')).toBe('undetermined');
+    expect(await hasAlwaysLocation()).toBe(false);
     expect(Geo.requestAuthorization).not.toHaveBeenCalled();
   });
 

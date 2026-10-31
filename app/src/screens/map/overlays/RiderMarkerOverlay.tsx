@@ -10,9 +10,10 @@
  *        -> useGroupRideSocket (rAF LERP, see hooks/useGroupRideSocket.ts)
  *        -> ShapeSource.setNativeProps({ shape })      ← no React render
  *
- * There is deliberately NO `shape` prop on the ShapeSource: React re-applies
- * declarative props on every render and would wipe the frame that was just
- * painted (the classic "the marker jumps back" bug).
+ * The ShapeSource carries a STABLE empty FeatureCollection as its `shape` prop: the real
+ * geometry is painted imperatively via setNativeProps, and a constant reference means React
+ * never re-applies it (the classic "the marker jumps back" bug). The prop is not optional:
+ * MapLibre RN crashes when a ShapeSource has neither `shape` nor `url`.
  *
  * EVERY VALUE ON THE MAP IS LIVE — there is not a single constant coordinate,
  * fallback position or fake rider in this file:
@@ -38,6 +39,7 @@ import type { GroupRider } from '../../../hooks/useGroupRideSocket';
 import { useVoiceStore } from '../../../hooks/useVoiceChannel';
 import { getIdToken } from '../../../services/idToken';
 import { isUsableOwnFix } from '../../../utils/ownFix';
+import { EMPTY_FEATURE_COLLECTION } from '../../../utils/geoJson';
 import { useAppStore } from '../../../store/appStore';
 import { useProfileStore, riderInitials, riderName } from '../../../store/profileStore';
 import { useRidersStore } from '../../../store/ridersStore';
@@ -313,7 +315,15 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
         No `shape` prop: React must never touch the source data — the gateway
         paints it (positions, LERP) and the hook pushes it with setNativeProps.
       */}
-      <MapLibreGL.ShapeSource id="rider-markers" ref={shapeSourceRef} onPress={onPress}>
+      <MapLibreGL.ShapeSource
+        id="rider-markers"
+        ref={shapeSourceRef}
+        // MapLibre RN crashes when a ShapeSource has no shape/url (GeoJsonSource with a null
+        // url). The riders are painted imperatively right after, so start from an empty
+        // FeatureCollection instead of nothing.
+        shape={EMPTY_FEATURE_COLLECTION as any}
+        onPress={onPress}
+      >
         <MapLibreGL.CircleLayer
           id="rider-circles"
           style={{

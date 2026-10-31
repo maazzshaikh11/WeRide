@@ -23,10 +23,6 @@ export interface LatLng {
   lng: number;
 }
 
-export type FitPlan =
-  | { kind: 'bounds'; ne: LngLat; sw: LngLat }
-  | { kind: 'point'; center: LngLat; zoom: number };
-
 /** Below this box size (metres, longest side) we centre + zoom instead of fitting. */
 export const MIN_FIT_SPAN_M = 150;
 /** Street-level zoom used for 'point' plans (same start/end, very short routes). */
@@ -43,7 +39,14 @@ export function isUsableCoord(lat: number, lng: number): boolean {
   return true;
 }
 
-export function planFit(points: LatLng[]): FitPlan | null {
+/**
+ * Centre + zoom that shows every point — the "overview" of a route.
+ *
+ * We always use centre+zoom (with MapLibre's setCamera) instead of a bounds box
+ * (camera.fitBounds): one primitive, one animation path, and no dependence on how
+ * the native bounds setter interprets padding.
+ */
+export function planFitCenter(points: LatLng[]): { center: LngLat; zoom: number } | null {
   let minLat = Infinity;
   let maxLat = -Infinity;
   let minLng = Infinity;
@@ -64,11 +67,15 @@ export function planFit(points: LatLng[]): FitPlan | null {
   const midLng = (minLng + maxLng) / 2;
   const heightM = (maxLat - minLat) * M_PER_DEG_LAT;
   const widthM = (maxLng - minLng) * M_PER_DEG_LAT * Math.cos((midLat * Math.PI) / 180);
+  const spanM = Math.max(heightM, widthM);
 
-  if (Math.max(heightM, widthM) < MIN_FIT_SPAN_M) {
-    return { kind: 'point', center: [midLng, midLat], zoom: POINT_FIT_ZOOM };
+  if (spanM < MIN_FIT_SPAN_M) {
+    return { center: [midLng, midLat], zoom: POINT_FIT_ZOOM };
   }
-  return { kind: 'bounds', ne: [maxLng, maxLat], sw: [minLng, minLat] };
+  // ~1 degree of span per zoom level at the equator, with a little breathing room.
+  const spanDeg = Math.max(spanM / M_PER_DEG_LAT, 0.0005);
+  const zoom = Math.max(2, Math.min(16, Math.log2(360 / spanDeg) - 0.35));
+  return { center: [midLng, midLat], zoom };
 }
 
 /**

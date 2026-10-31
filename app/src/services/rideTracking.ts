@@ -118,6 +118,21 @@ export async function startRideTracking(opts: {
   const service = new TrackingService({ ekf, sensors, publisher, hlc, rawGps: USE_RAW_GPS, ekfInitialized });
   active = { groupId, uid, service };
 
+  // The crew's positions: subscribe to the server room and seed the last known
+  // ones, so the map is not empty when the rider joins.
+  //
+  // This runs BEFORE tracking starts, and unconditionally: it used to sit after
+  // the tracking start, which returns early when the start succeeds — so a
+  // successfully started ride never subscribed, and the live pill sat on OFFLINE
+  // with no crew positions on the map.
+  useRidersStore.getState().subscribe(groupId);
+  publisher
+    .fetchGroupLastKnown(groupId)
+    .then((docs) => useRidersStore.getState().seedRiders(docs))
+    .catch((e: unknown) => {
+      warn('[rideTracking] Rider seed failed:', e);
+    });
+
   // Prefer background tracking; fall back to foreground when the native
   // background module is unavailable (permissions, platform limits).
   try {
@@ -144,16 +159,6 @@ export async function startRideTracking(opts: {
   } catch (err: unknown) {
     warn('[rideTracking] TrackingService.start failed:', err);
   }
-
-  // The crew's positions: subscribe to the server room and seed the last known
-  // ones, so the map is not empty when the rider joins.
-  useRidersStore.getState().subscribe(groupId);
-  publisher
-    .fetchGroupLastKnown(groupId)
-    .then((docs) => useRidersStore.getState().seedRiders(docs))
-    .catch((e: unknown) => {
-      warn('[rideTracking] Rider seed failed:', e);
-    });
 }
 
 /** Test hook: forget the current tracking (the module is a singleton). */

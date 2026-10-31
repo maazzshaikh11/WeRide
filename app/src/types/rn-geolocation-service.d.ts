@@ -36,6 +36,7 @@ declare module 'react-native-geolocation-service' {
     options?: GeoWatchOptions,
   ): number;
   export function clearWatch(watchID: number): void;
+  /** v5 API: resolves with the grant result ('granted' | 'denied' | …). */
   export function requestAuthorization(
     authorizationLevel: 'always' | 'whenInUse',
   ): Promise<'granted' | 'denied' | 'restricted' | 'unspecified'>;

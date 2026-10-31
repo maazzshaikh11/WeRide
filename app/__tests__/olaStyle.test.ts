@@ -12,18 +12,16 @@ const TILEJSON = {
   bounds: [-180, -85, 180, 85],
 };
 
-describe('@/services/olaStyle', () => {
+describe('olaStyle', () => {
   beforeEach(() => {
     (global as { fetch?: unknown }).fetch = jest
       .fn()
       .mockImplementationOnce(async () => ({ ok: true, status: 200, json: async () => STYLE }))
       .mockImplementationOnce(async () => ({ ok: true, status: 200, json: async () => TILEJSON }));
   });
-  afterEach(() => {
-    jest.resetModules();
-  });
 
   it('keys every URL and inlines vector TileJSONs (no url sources left)', async () => {
+    // requireActual: jest.setup.js mocks this module to keep other suites offline.
     const { loadOlaStyle } = jest.requireActual('../src/services/olaStyle');
     const s = await loadOlaStyle('default-light-standard', 'KEY');
 
@@ -34,7 +32,6 @@ describe('@/services/olaStyle', () => {
       'https://tiles/data/planet/{z}/{x}/{y}.pbf?api_key=KEY',
     );
     expect(open.bounds).toEqual(TILEJSON.bounds);
-    // pre-defined tiles stay untouched
     const already = s.sources.already as Record<string, unknown>;
     expect(already.tiles).toEqual(['https://tiles/{z}/{x}/{y}.pbf?api_key=old']);
   });

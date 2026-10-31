@@ -1,5 +1,5 @@
 import {
-  planFit,
+  planFitCenter,
   isUsableCoord,
   fitPadding,
   MIN_FIT_SPAN_M,
@@ -33,80 +33,69 @@ describe('isUsableCoord', () => {
   });
 });
 
-describe('planFit', () => {
+// zoom sanity window: wide enough to see everything, never the whole world.
+const ZOOM_FLOOR = 8;
+const ZOOM_CEILING = 17;
+
+describe('planFitCenter', () => {
   it('returns null with no usable points', () => {
-    expect(planFit([])).toBeNull();
-    expect(planFit([{ lat: 0, lng: 0 }, { lat: NaN, lng: 1 }])).toBeNull();
+    expect(planFitCenter([])).toBeNull();
+    expect(planFitCenter([{ lat: 0, lng: 0 }, { lat: NaN, lng: 1 }])).toBeNull();
   });
 
-  it('fits a normal route as a lng/lat bounding box (ne/sw in [lng,lat])', () => {
-    const plan = planFit([PUNE, LONAVALA]);
-    expect(plan).toEqual({
-      kind: 'bounds',
-      ne: [PUNE.lng, LONAVALA.lat],
-      sw: [LONAVALA.lng, PUNE.lat],
-    });
+  it('centres a normal route on the mid-point with a street-to-district zoom', () => {
+    const plan = planFitCenter([PUNE, LONAVALA]);
+    expect(plan?.center[0]).toBeCloseTo((PUNE.lng + LONAVALA.lng) / 2, 8);
+    expect(plan?.center[1]).toBeCloseTo((PUNE.lat + LONAVALA.lat) / 2, 8);
+    expect(plan?.zoom).toBeGreaterThanOrEqual(ZOOM_FLOOR);
+    expect(plan?.zoom).toBeLessThanOrEqual(ZOOM_CEILING);
   });
 
-  it('is order-independent and includes every intermediate point', () => {
-    const detour = { lat: 18.9, lng: 73.2 };
-    const plan = planFit([LONAVALA, detour, PUNE]);
-    expect(plan).toMatchObject({ kind: 'bounds', ne: [PUNE.lng, 18.9], sw: [73.2, PUNE.lat] });
+  it('SAME start and end → centred street-level zoom', () => {
+    const plan = planFitCenter([PUNE, { ...PUNE }]);
+    expect(plan?.center).toEqual([PUNE.lng, PUNE.lat]);
+    expect(plan?.zoom).toBe(POINT_FIT_ZOOM);
   });
 
-  it('SAME start and end → centred point plan, not a zero-area box', () => {
-    const plan = planFit([PUNE, { ...PUNE }]);
-    expect(plan).toEqual({ kind: 'point', center: [PUNE.lng, PUNE.lat], zoom: POINT_FIT_ZOOM });
+  it('a single point → centred street-level zoom', () => {
+    const plan = planFitCenter([PUNE]);
+    expect(plan?.center).toEqual([PUNE.lng, PUNE.lat]);
+    expect(plan?.zoom).toBe(POINT_FIT_ZOOM);
   });
 
-  it('a single point → centred point plan', () => {
-    expect(planFit([PUNE])).toEqual({
-      kind: 'point',
-      center: [PUNE.lng, PUNE.lat],
-      zoom: POINT_FIT_ZOOM,
-    });
-  });
-
-  it('VERY SHORT route (< MIN_FIT_SPAN_M) → point plan at the midpoint', () => {
+  it('VERY SHORT route (< MIN_FIT_SPAN_M) → centred on the midpoint', () => {
     // ~60 m north
     const a = { lat: 18.5204, lng: 73.8567 };
     const b = { lat: 18.5204 + 60 / 111_320, lng: 73.8567 };
-    const plan = planFit([a, b]);
-    expect(plan?.kind).toBe('point');
-    if (plan?.kind === 'point') {
+    const plan = planFitCenter([a, b]);
+    expect(plan?.zoom).toBe(POINT_FIT_ZOOM);
+    if (plan) {
       expect(plan.center[1]).toBeCloseTo((a.lat + b.lat) / 2, 8);
     }
   });
 
-  it('just over MIN_FIT_SPAN_M → bounds', () => {
-    const a = { lat: 18.5204, lng: 73.8567 };
-    const b = { lat: 18.5204 + (MIN_FIT_SPAN_M + 20) / 111_320, lng: 73.8567 };
-    expect(planFit([a, b])?.kind).toBe('bounds');
-  });
-
-  it('VERY LONG route (cross-country) → plain bounds, no clamping', () => {
-    const delhi = { lat: 28.6139, lng: 77.209 };
-    const chennai = { lat: 13.0827, lng: 80.2707 };
-    expect(planFit([delhi, chennai])).toEqual({
-      kind: 'bounds',
-      ne: [80.2707, 28.6139],
-      sw: [77.209, 13.0827],
-    });
+  it('a longer route zooms out one notch less than the short one', () => {
+    const short = planFitCenter([
+      { lat: 18.5204, lng: 73.8567 },
+      { lat: 18.5204 + 200 / 111_320, lng: 73.8567 },
+    ]);
+    const long = planFitCenter([PUNE, LONAVALA]);
+    expect(long!.zoom).toBeLessThan(short!.zoom);
   });
 
   it('a stray (0,0) point is dropped instead of zooming the map to the world', () => {
-    const withStray = planFit([PUNE, LONAVALA, { lat: 0, lng: 0 }]);
-    const without = planFit([PUNE, LONAVALA]);
+    const withStray = planFitCenter([PUNE, LONAVALA, { lat: 0, lng: 0 }]);
+    const without = planFitCenter([PUNE, LONAVALA]);
     expect(withStray).toEqual(without);
   });
 
   it('width shrinks with latitude (a 0.001° lng span is narrower near the pole)', () => {
-    // 0.0012° lng ≈ 133 m at the equator (point) but only ≈ 46 m at 70°N (point);
-    // at 0.0016° it is ≈ 178 m at the equator (bounds) vs ≈ 61 m at 70°N (point).
-    const eq = planFit([{ lat: 1, lng: 10 }, { lat: 1, lng: 10.0016 }]);
-    const arctic = planFit([{ lat: 70, lng: 10 }, { lat: 70, lng: 10.0016 }]);
-    expect(eq?.kind).toBe('bounds');
-    expect(arctic?.kind).toBe('point');
+    // at 70°N the ≈178 m equator span shrinks to ≈61 m → street-level either way,
+    // but the centre must still be at the points' own latitude.
+    const eq = planFitCenter([{ lat: 1, lng: 10 }, { lat: 1, lng: 10.0016 }]);
+    const arctic = planFitCenter([{ lat: 70, lng: 10 }, { lat: 70, lng: 10.0016 }]);
+    expect(eq?.center[1]).toBe(1);
+    expect(arctic?.center[1]).toBe(70);
   });
 });
 

@@ -11,7 +11,7 @@
  */
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, Animated } from 'react-native';
-import MapboxGL from '@rnmapbox/maps';
+import MapLibreGL from '@maplibre/maplibre-react-native';
 import { useStyles, useTheme } from '../../../theme/ThemeProvider';
 import { useInfoCardStyles, INFO_CARD_RADIUS } from './infoCardStyles';
 import { Button, FadeIn, PressableCard, useReducedMotion } from '../../../ui';
@@ -21,7 +21,7 @@ import { sosDistanceLine } from '../live/liveGeometry';
 import { useAppStore } from '../../../store/appStore';
 import { subscribeToSosEvents, resolveSos, SOSElement } from '@hazard/services/sosService';
 
-const { MarkerView } = MapboxGL;
+const { MarkerView } = MapLibreGL;
 
 export interface ActiveSos {
   sos_id: string;

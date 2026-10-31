@@ -14,11 +14,6 @@
 -keep class io.invertase.firebase.** { *; }
 -dontwarn io.invertase.firebase.**
 
-# --- Mapbox (@rnmapbox/maps 10.x). The Mapbox Maps SDK AARs ship consumer rules; this covers the RN bridge/view managers. ---
--keep class com.rnmapbox.rnmbx.** { *; }
--keep class com.mapbox.** { *; }
--dontwarn com.mapbox.**
-
 # --- react-native-webrtc (JNI into libjingle_peerconnection_so). org.webrtc is looked up by name from native code. ---
 -keep class org.webrtc.** { *; }
 -keep class com.oney.WebRTCModule.** { *; }

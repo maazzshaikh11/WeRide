@@ -24,28 +24,55 @@ jest.mock('react-native-sensors', () => ({
   gyroscope: { subscribe: jest.fn() },
 }));
 
-jest.mock('@rnmapbox/maps', () => ({
-  MapView: 'MapView',
-  Camera: 'Camera',
-  ShapeSource: 'ShapeSource',
-  CircleLayer: 'CircleLayer',
-  LineLayer: 'LineLayer',
-  SymbolLayer: 'SymbolLayer',
-  MarkerView: 'MarkerView',
-  UserLocation: 'UserLocation',
-  UserTrackingMode: {
-    Follow: 'normal',
-    FollowWithHeading: 'compass',
-    FollowWithCourse: 'course',
-  },
-  StyleURL: { Dark: 'mapbox://styles/mapbox/dark-v11' },
-  setAccessToken: jest.fn(),
-}));
+jest.mock('@maplibre/maplibre-react-native', () => {
+  const React = require('react');
+  // The map sources are painted imperatively (setNativeProps), so the mock
+  // has to expose that handle and record what was pushed into it:
+  // global.__shapeSourceCalls → [{ id, props }].
+  const ShapeSource = React.forwardRef((props, ref) => {
+    React.useImperativeHandle(
+      ref,
+      () => ({
+        setNativeProps: (next) => {
+          const registry = (global.__shapeSourceCalls = global.__shapeSourceCalls || []);
+          registry.push({ id: props.id, props: next });
+        },
+      }),
+      [props.id],
+    );
+    return React.createElement('ShapeSource', props, props.children);
+  });
+  return {
+    MapView: 'MapView',
+    Camera: 'Camera',
+    ShapeSource,
+    CircleLayer: 'CircleLayer',
+    LineLayer: 'LineLayer',
+    SymbolLayer: 'SymbolLayer',
+    FillLayer: 'FillLayer',
+    MarkerView: 'MarkerView',
+    UserLocation: 'UserLocation',
+    UserTrackingMode: {
+      Follow: 'normal',
+      FollowWithHeading: 'compass',
+      FollowWithCourse: 'course',
+    },
+    StyleURL: { Dark: 'mapbox://styles/mapbox/dark-v11' },
+    setAccessToken: jest.fn(),
+  };
+});
 
 jest.mock('@env', () => ({
-  MAPBOX_TOKEN: 'pk.test-mapbox-token-placeholder',
   SOCKET_URL: 'http://localhost:3000',
   ROUTING_URL: 'http://localhost:3000',
+  WS_GATEWAY_URL: 'ws://localhost:8080',
+  GOOGLE_MAPS_API_KEY: undefined,
+  OLA_MAPS_API_KEY: 'test-ola-key',
+}));
+
+// MapScreen loads the Ola vector style; keep unit tests offline.
+jest.mock('./src/services/olaStyle', () => ({
+  loadOlaStyle: jest.fn(async () => ({ version: 8, sources: {}, layers: [] })),
 }));
 
 // Firebase's native packages are ESM and need a device. Suites that exercise them mock them (or the

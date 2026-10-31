@@ -13,13 +13,13 @@
  *  - waits for the map to finish loading (camera ref is not usable before).
  */
 import { RefObject, useCallback, useEffect, useRef } from 'react';
-import type MapboxGL from '@rnmapbox/maps';
+import type { CameraRef } from '@maplibre/maplibre-react-native';
 import { planFit, LatLng } from '../../utils/mapFit';
 
 type Padding = [number, number, number, number]; // top, right, bottom, left
 
 interface Args {
-  cameraRef: RefObject<MapboxGL.Camera>;
+  cameraRef: RefObject<CameraRef>;
   mapReady: boolean;
   following: boolean;
   points: LatLng[];

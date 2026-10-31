@@ -101,7 +101,7 @@ jest.mock('../src/services/socketService', () => ({
   }),
 }));
 
-jest.mock('@rnmapbox/maps', () => ({
+jest.mock('@maplibre/maplibre-react-native', () => ({
   __esModule: true,
   default: {
     setAccessToken: jest.fn(),

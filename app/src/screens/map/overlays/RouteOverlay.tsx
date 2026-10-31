@@ -11,7 +11,7 @@
  * - Prevents origin churn: Only recalcs when moved > 100m
  */
 import React, { useEffect, useMemo } from 'react';
-import MapboxGL from '@rnmapbox/maps';
+import MapLibreGL from '@maplibre/maplibre-react-native';
 
 import { ROUTING_BASE_URL } from '@app/services/endpoints';
 import { RoutingClient } from '@routing/client/routingClient';
@@ -350,8 +350,8 @@ export default function RouteOverlay({ groupId }: Props) {
   return (
     <>
       {routeGeoJson && (
-        <MapboxGL.ShapeSource id="routeSource" shape={routeGeoJson as any}>
-          <MapboxGL.LineLayer
+        <MapLibreGL.ShapeSource id="routeSource" shape={routeGeoJson as any}>
+          <MapLibreGL.LineLayer
             id="routeCasing"
             style={{
               lineColor: ROUTE_CASING_COLOR,
@@ -361,7 +361,7 @@ export default function RouteOverlay({ groupId }: Props) {
               lineOpacity: 0.9,
             }}
           />
-          <MapboxGL.LineLayer
+          <MapLibreGL.LineLayer
             id="routeLine"
             aboveLayerID="routeCasing"
             style={{
@@ -371,12 +371,12 @@ export default function RouteOverlay({ groupId }: Props) {
               lineJoin: 'round',
             }}
           />
-        </MapboxGL.ShapeSource>
+        </MapLibreGL.ShapeSource>
       )}
       {pins.features.length > 0 && (
-        <MapboxGL.ShapeSource id="ridePinsSource" shape={pins as any}>
+        <MapLibreGL.ShapeSource id="ridePinsSource" shape={pins as any}>
           {/* Stops: dark disc, ember ring, number inside */}
-          <MapboxGL.CircleLayer
+          <MapLibreGL.CircleLayer
             id="pinStop"
             filter={['==', ['get', 'kind'], 'stop']}
             style={{
@@ -386,7 +386,7 @@ export default function RouteOverlay({ groupId }: Props) {
               circleStrokeWidth: 2,
             }}
           />
-          <MapboxGL.SymbolLayer
+          <MapLibreGL.SymbolLayer
             id="pinStopNumber"
             filter={['==', ['get', 'kind'], 'stop']}
             style={{
@@ -398,7 +398,7 @@ export default function RouteOverlay({ groupId }: Props) {
             }}
           />
           {/* Start: white disc, ember ring */}
-          <MapboxGL.CircleLayer
+          <MapLibreGL.CircleLayer
             id="pinStart"
             filter={['==', ['get', 'kind'], 'start']}
             style={{
@@ -409,17 +409,17 @@ export default function RouteOverlay({ groupId }: Props) {
             }}
           />
           {/* Destination: ember disc inside a white ring — larger than the start */}
-          <MapboxGL.CircleLayer
+          <MapLibreGL.CircleLayer
             id="pinEndRing"
             filter={['==', ['get', 'kind'], 'end']}
             style={{ circleRadius: 14, circleColor: PIN_LIGHT }}
           />
-          <MapboxGL.CircleLayer
+          <MapLibreGL.CircleLayer
             id="pinEnd"
             filter={['==', ['get', 'kind'], 'end']}
             style={{ circleRadius: 9.5, circleColor: ROUTE_COLOR }}
           />
-          <MapboxGL.SymbolLayer
+          <MapLibreGL.SymbolLayer
             id="pinLabels"
             filter={['!=', ['get', 'kind'], 'stop']}
             style={{
@@ -435,7 +435,7 @@ export default function RouteOverlay({ groupId }: Props) {
               textOptional: true,
             }}
           />
-        </MapboxGL.ShapeSource>
+        </MapLibreGL.ShapeSource>
       )}
     </>
   );

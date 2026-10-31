@@ -10,7 +10,7 @@
  */
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { View, Text, TouchableOpacity, Alert } from 'react-native';
-import MapboxGL from '@rnmapbox/maps';
+import MapLibreGL from '@maplibre/maplibre-react-native';
 import { hazardColor } from '../../../theme/theme';
 import { Plates } from '../../../theme/palettes';
 import { useStyles, useTheme } from '../../../theme/ThemeProvider';
@@ -20,7 +20,7 @@ import { subscribeToHazardClusters, HazardCluster } from '@hazard/services/hazar
 import { voteGone } from '../../../services/hazardConfirmService';
 import { useToastStore } from '../../../store/toastStore';
 
-const { ShapeSource, FillLayer, MarkerView } = MapboxGL;
+const { ShapeSource, FillLayer, MarkerView } = MapLibreGL;
 
 interface MapLayerProps {
   groupId: string;
@@ -54,7 +54,7 @@ interface PolygonGeoJSON {
 
 /**
  * Map layer component — renders ShapeSource/MarkerView as direct children of MapScreen's MapView.
- * Does NOT wrap in its own MapboxGL.MapView.
+ * Does NOT wrap in its own MapLibreGL.MapView.
  */
 export function HazardOverlayMapLayer({ groupId, onHazardPress }: MapLayerProps) {
   const styles = useStyles(({ colors: c, type }) => ({

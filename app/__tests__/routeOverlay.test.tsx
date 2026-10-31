@@ -7,7 +7,7 @@
  * - drops the previous group's route on group change.
  * (RouteOverlay is mocked out in the screen-level suites, so it is covered here.)
  */
-jest.mock('@rnmapbox/maps', () => {
+jest.mock('@maplibre/maplibre-react-native', () => {
   const m = { ShapeSource: 'ShapeSource', LineLayer: 'LineLayer', CircleLayer: 'CircleLayer', SymbolLayer: 'SymbolLayer' };
   return { __esModule: true, default: m, ...m };
 });

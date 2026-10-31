@@ -22,7 +22,7 @@ jest.mock('@tracking/ekfStore', () => ({ loadEkfState: jest.fn().mockReturnValue
 const mockSocket = { on: jest.fn(), off: jest.fn(), emit: jest.fn(), connected: true };
 jest.mock('@app/services/socketService', () => ({ getLocationSocket: () => mockSocket }));
 jest.mock('../src/services/socketService', () => ({ getLocationSocket: () => mockSocket }));
-jest.mock('@rnmapbox/maps', () => {
+jest.mock('@maplibre/maplibre-react-native', () => {
   const m = {
     setAccessToken: jest.fn(), MapView: 'MapView', Camera: 'Camera', ShapeSource: 'ShapeSource', CircleLayer: 'CircleLayer',
     LineLayer: 'LineLayer', SymbolLayer: 'SymbolLayer', UserLocation: 'UserLocation', MarkerView: 'MarkerView',

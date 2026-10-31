@@ -1,3 +1,11 @@
+/**
+ * The rider markers are painted IMPERATIVELY: the gateway envelope drives the
+ * positions and the overlay pushes the GeoJSON into the map source with
+ * setNativeProps (no declarative `shape` prop — React would wipe the frame).
+ *
+ * These tests therefore drive a fake gateway socket and assert what was
+ * painted into the source.
+ */
 import React from 'react';
 import { create, act } from 'react-test-renderer';
 import RiderMarkerOverlay, { RiderInfoCard } from '../src/screens/map/overlays/RiderMarkerOverlay';
@@ -5,20 +13,90 @@ import { useRidersStore } from '../src/store/ridersStore';
 import { riderMarkerLook } from '../src/screens/map/overlays/riderMarkerState';
 import { useProfileStore } from '../src/store/profileStore';
 import { useRidesStore } from '../src/store/ridesStore';
+import { useAppStore } from '../src/store/appStore';
 import { useRouteStore } from '@routing/client/routeStore';
 import { AvatarColors, avatarColor } from '../src/theme/palettes';
 import { ThemeContext, buildTheme } from '../src/theme/ThemeProvider';
 import { THEMES, ThemeId, Scheme } from '../src/theme/palettes';
 
+// The gateway only accepts an authenticated handshake.
+jest.mock('../src/services/idToken', () => ({
+  getIdToken: jest.fn(async () => 'test-id-token'),
+}));
+
+/** The gateway socket, faked: the overlay opens it and we push envelopes into it. */
+class FakeWebSocket {
+  static OPEN = 1;
+  static instances: FakeWebSocket[] = [];
+  url: string;
+  readyState = 0;
+  sent: string[] = [];
+  onopen: ((event?: unknown) => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onerror: ((event?: unknown) => void) | null = null;
+  onclose: ((event?: unknown) => void) | null = null;
+
+  constructor(url: string) {
+    this.url = url;
+    FakeWebSocket.instances.push(this);
+  }
+  send(data: string) {
+    this.sent.push(data);
+  }
+  close() {
+    this.readyState = 3;
+  }
+  open() {
+    this.readyState = FakeWebSocket.OPEN;
+    this.onopen?.();
+  }
+  emit(payload: unknown) {
+    this.onmessage?.({ data: JSON.stringify(payload) });
+  }
+}
+
+type EnvelopeRider = { user_id: string; lat: number; lng: number; bearing?: number };
+
+/**
+ * The overlay opens the gateway only once the live ID token is in hand, so the
+ * test has to let the token promise settle before the socket exists.
+ */
+async function settle() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+/** Push a room snapshot through the socket and return what was painted. */
+function paint(riders: EnvelopeRider[]) {
+  act(() => {
+    const ws = FakeWebSocket.instances[0];
+    ws.open();
+    ws.emit({ ride_id: 'group-1', timestamp: new Date().toISOString(), riders });
+  });
+  const calls = (global as any).__shapeSourceCalls || [];
+  return calls[calls.length - 1];
+}
+
 describe('RiderMarkerOverlay', () => {
   beforeEach(() => {
-    // Clear the store before each test
+    FakeWebSocket.instances = [];
+    (global as any).WebSocket = FakeWebSocket as any;
+    (global as any).__shapeSourceCalls = [];
     act(() => {
       useRidersStore.getState().clear();
+      useAppStore.setState({ userId: 'me-1' });
     });
   });
 
-  it('Task 7.4 - renders a GREY marker for a rider older than 10 seconds (stale_marker_grey)', () => {
+  afterEach(() => {
+    act(() => {
+      useAppStore.setState({ userId: null });
+    });
+  });
+
+  it('paints a GREY marker for a rider older than 10 seconds (stale_marker_grey)', async () => {
     const NOW = Date.now();
     const staleTime = NOW - 11000; // 11 seconds ago
 
@@ -40,21 +118,25 @@ describe('RiderMarkerOverlay', () => {
       useRidersStore.getState().refreshStaleStates();
     });
 
-    const renderer = create(<RiderMarkerOverlay groupId="group-1" />);
-    const root = renderer.root;
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<RiderMarkerOverlay groupId="group-1" />);
+    });
+    await settle();
+    const root = tree.root;
     const { colors } = buildTheme('demo', THEMES.demo.dark);
 
-    // The mock for @rnmapbox/maps exports ShapeSource as the string 'ShapeSource'
+    // The mock for @maplibre/maplibre-react-native exposes a 'ShapeSource' host element.
     const shapeSource = root.findByType('ShapeSource' as unknown as React.ElementType);
-    const geojson = shapeSource.props.shape;
-    
-    // There should be exactly one feature
-    expect(geojson.features).toHaveLength(1);
-    
-    // The feature properties should have markerState 'GREY' and markerColor for GREY
-    const feature = geojson.features[0];
+    // The declarative conflict is gone: React never owns the source data.
+    expect(shapeSource.props.shape).toBeUndefined();
+
+    const painted = paint([{ user_id: 'rider-stale', lat: 37.7749, lng: -122.4194, bearing: 90 }]);
+    expect(painted.props.shape.features).toHaveLength(1);
+
+    const feature = painted.props.shape.features[0];
     expect(feature.properties.markerState).toBe('GREY');
-    
+
     // demo `.ld.stale`: a hollow dot (page colour fill) with an ink3 ring and initials
     expect(feature.properties.markerColor).toBe(colors.bg);
     expect(feature.properties.ringColor).toBe(colors.ink3);
@@ -63,10 +145,10 @@ describe('RiderMarkerOverlay', () => {
     // The CircleLayer should be bound to use the 'markerColor' property dynamically
     const circleLayer = root.findByType('CircleLayer' as unknown as React.ElementType);
     expect(circleLayer.props.style.circleColor).toEqual(['get', 'markerColor']);
-    
+
     // Clean up interval to prevent open handles
     act(() => {
-      renderer.unmount();
+      tree.unmount();
     });
   });
 
@@ -110,7 +192,13 @@ describe('RiderMarkerOverlay', () => {
       rider_id, group_id: 'group-1', timestamp_hlc: `${ts}:0`, lat, lng,
       speed_mps: 5, heading_deg: 90, spoof_flag, nis_score: 1, accuracy_m: 5,
     });
-  const mountMarkers = (theme: ReturnType<typeof buildTheme>, sosRiderIds?: string[]) => {
+
+  /** Mount the overlay and paint a snapshot; returns the painted properties per rider. */
+  const mountMarkers = async (
+    theme: ReturnType<typeof buildTheme>,
+    sosRiderIds?: string[],
+    riders: EnvelopeRider[] = [],
+  ) => {
     let tree!: ReturnType<typeof create>;
     act(() => {
       tree = create(
@@ -119,7 +207,9 @@ describe('RiderMarkerOverlay', () => {
         </ThemeContext.Provider>,
       );
     });
-    const feats = tree.root.findByType('ShapeSource' as unknown as React.ElementType).props.shape.features;
+    await settle();
+    const painted = paint(riders);
+    const feats = painted?.props?.shape?.features ?? [];
     return { tree, feat: (rid: string) => feats.find((f: any) => f.properties.rider_id === rid).properties };
   };
 
@@ -136,7 +226,7 @@ describe('RiderMarkerOverlay', () => {
     ['demo', 'light'],
     ['ember', 'dark'],
     ['ember', 'light'],
-  ] as [ThemeId, Scheme][])('markers follow the demo look: crew colour / hollow stale / bad flagged, page-bg ring (%s %s)', (id, scheme) => {
+  ] as [ThemeId, Scheme][])('markers follow the demo look: crew colour / hollow stale / bad flagged, page-bg ring (%s %s)', async (id, scheme) => {
     const theme = buildTheme(id, THEMES[id][scheme]);
     const now = Date.now();
     act(() => {
@@ -145,7 +235,11 @@ describe('RiderMarkerOverlay', () => {
       up('rider-stale', now - 20000);
       useRidersStore.getState().refreshStaleStates();
     });
-    const { tree, feat } = mountMarkers(theme);
+    const { tree, feat } = await mountMarkers(theme, undefined, [
+      { user_id: 'rider-ok', lat: 18.5, lng: 73.8, bearing: 90 },
+      { user_id: 'rider-bad', lat: 18.5, lng: 73.8, bearing: 90 },
+      { user_id: 'rider-stale', lat: 18.5, lng: 73.8, bearing: 90 },
+    ]);
     // not in any crew order: a stable palette colour, never random
     expect(AvatarColors).toContain(feat('rider-ok').markerColor);
     expect(feat('rider-ok').ringColor).toBe(theme.colors.bg);
@@ -158,7 +252,7 @@ describe('RiderMarkerOverlay', () => {
     act(() => tree.unmount());
   });
 
-  it('initials and colour come from the profile store and the ride\'s crew order', () => {
+  it('initials and colour come from the profile store and the ride\'s crew order', async () => {
     const theme = buildTheme('demo', THEMES.demo.dark);
     act(() => {
       useRidesStore.setState({ rides: [{ id: 'group-1', member_ids: ['me-1', 'seed-meera', 'seed-zoya'] }] as any });
@@ -167,7 +261,11 @@ describe('RiderMarkerOverlay', () => {
       up('seed-zoya', Date.now());
       up('seed-9f3a', Date.now());
     });
-    const { tree, feat } = mountMarkers(theme);
+    const { tree, feat } = await mountMarkers(theme, undefined, [
+      { user_id: 'seed-meera', lat: 18.5, lng: 73.8, bearing: 90 },
+      { user_id: 'seed-zoya', lat: 18.5, lng: 73.8, bearing: 90 },
+      { user_id: 'seed-9f3a', lat: 18.5, lng: 73.8, bearing: 90 },
+    ]);
     expect(feat('seed-meera').initials).toBe('MR');
     expect(feat('seed-meera').markerColor).toBe(avatarColor(1));
     expect(feat('seed-zoya').initials).toBe('ZO');
@@ -177,7 +275,22 @@ describe('RiderMarkerOverlay', () => {
     act(() => tree.unmount());
   });
 
-  it('a far rider gets the primary ring and a name chip; an SOS rider is bad-filled; nearby riders have no chip', () => {
+  it('the avatar icon id comes from the rider\'s live profile (never a constant)', async () => {
+    const theme = buildTheme('demo', THEMES.demo.dark);
+    act(() => {
+      useProfileStore.setState({
+        byId: { 'seed-avatar': { name: 'Avatar Rider', avatar_icon_id: 'avatar-kabir' } } as any,
+      });
+      up('seed-avatar', Date.now());
+    });
+    const { tree, feat } = await mountMarkers(theme, undefined, [
+      { user_id: 'seed-avatar', lat: 18.5, lng: 73.8, bearing: 90 },
+    ]);
+    expect(feat('seed-avatar').avatar_icon_id).toBe('avatar-kabir');
+    act(() => tree.unmount());
+  });
+
+  it('a far rider gets the primary ring and a name chip; an SOS rider is bad-filled; nearby riders have no chip', async () => {
     const theme = buildTheme('demo', THEMES.demo.dark);
     act(() => {
       useProfileStore.setState({ byId: { 'seed-kabir': { name: 'Kabir Shah' }, 'seed-near': { name: 'Nina' }, 'seed-help': { name: 'Dev' } } as any });
@@ -186,7 +299,11 @@ describe('RiderMarkerOverlay', () => {
       up('seed-near', Date.now(), false, 18.5 + 0.001, 73.8); // ~110 m
       up('seed-help', Date.now(), false, 18.5 + 0.002, 73.8);
     });
-    const { tree, feat } = mountMarkers(theme, ['seed-help']);
+    const { tree, feat } = await mountMarkers(theme, ['seed-help'], [
+      { user_id: 'seed-kabir', lat: 18.5 + 0.02, lng: 73.8, bearing: 90 },
+      { user_id: 'seed-near', lat: 18.5 + 0.001, lng: 73.8, bearing: 90 },
+      { user_id: 'seed-help', lat: 18.5 + 0.002, lng: 73.8, bearing: 90 },
+    ]);
     expect(feat('seed-kabir')).toMatchObject({ ringColor: theme.colors.pri, name: 'KABIR' });
     expect(feat('seed-near')).toMatchObject({ ringColor: theme.colors.bg, name: '' });
     expect(feat('seed-help')).toMatchObject({ markerColor: theme.colors.bad, initialsColor: '#FFFFFF', name: 'DEV' });

@@ -8,7 +8,7 @@ import React from 'react';
 import { Text } from 'react-native';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
 
-jest.mock('@rnmapbox/maps', () => ({
+jest.mock('@maplibre/maplibre-react-native', () => ({
   ShapeSource: 'ShapeSource',
   CircleLayer: 'CircleLayer',
   LineLayer: 'LineLayer',

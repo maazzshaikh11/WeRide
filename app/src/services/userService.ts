@@ -28,6 +28,10 @@ export function profileFromDoc(uid: string, data: Record<string, any> | undefine
     bike: typeof d.bike === 'string' && d.bike ? d.bike : 'Other',
     style: (RIDING_STYLES as readonly string[]).includes(d.style) ? (d.style as RidingStyle) : 'Steady',
     created_ms: typeof d.created_ms === 'number' ? d.created_ms : undefined,
+    // The avatar asset id is live profile data: absent means "no avatar image",
+    // never a made-up id.
+    avatar_icon_id:
+      typeof d.avatar_icon_id === 'string' && d.avatar_icon_id.trim() ? d.avatar_icon_id.trim() : undefined,
     stats,
   };
 }

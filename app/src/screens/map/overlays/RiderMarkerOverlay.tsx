@@ -1,35 +1,70 @@
 /**
- * Rider markers overlay — owned by Person A. Redesigned per master spec §4.1.
- * Avatar circles with initials, ringed in the page background like the demo
- * `.av`; verified / stale / flagged states are the theme's ok / ink3 / bad.
- * Info card uses the shared themed card family.
- * Reads from ridersStore (single source of truth); stale sweep every 1s.
+ * RiderMarkerOverlay — the crew's avatars on the live map.
+ *
+ * WHY THIS FILE IS IMPERATIVE
+ * The realtime gateway (Go, `server/`) broadcasts one `GroupLocationUpdate`
+ * per second per ride room. The map has to move a rider smoothly *between*
+ * those 1 Hz samples, so positions are painted imperatively:
+ *
+ *     gateway envelope
+ *        -> useGroupRideSocket (rAF LERP, see hooks/useGroupRideSocket.ts)
+ *        -> ShapeSource.setNativeProps({ shape })      ← no React render
+ *
+ * There is deliberately NO `shape` prop on the ShapeSource: React re-applies
+ * declarative props on every render and would wipe the frame that was just
+ * painted (the classic "the marker jumps back" bug).
+ *
+ * EVERY VALUE ON THE MAP IS LIVE — there is not a single constant coordinate,
+ * fallback position or fake rider in this file:
+ *   - position, bearing  : the gateway envelope (server -> client)
+ *   - speed / accuracy / spoof state / marker state : the verified-location
+ *     store, i.e. the EKF output of the tracking pipeline
+ *   - avatar asset id, initials, display name : the rider's live profile
+ *     document (Firestore)
+ *
+ * UPLINK: the EKF fix stream is forwarded to the gateway, throttled to one
+ * ping per second per rider (the gateway accepts one per second anyway, so
+ * more would only waste radio time).
  */
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { View, Text } from 'react-native';
-import MapboxGL from '@rnmapbox/maps';
-import { useRidersStore } from '@app/store/ridersStore';
-import { riderMarkerLook } from './riderMarkerState';
-import { useTheme } from '../../../theme/ThemeProvider';
-import { avatarColor } from '../../../theme/palettes';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
+// The map runtime. This repo ships @rnmapbox/maps (MapLibre-compatible API);
+// on a @maplibre/maplibre-react-native migration only this import changes —
+// ShapeSource / SymbolLayer / setNativeProps are the same API.
+import MapLibreGL, { type ShapeSourceRef } from '@maplibre/maplibre-react-native';
+import { useRouteStore } from '@routing/client/routeStore';
+import { useGroupRideSocket } from '../../../hooks/useGroupRideSocket';
+import type { GroupRider } from '../../../hooks/useGroupRideSocket';
+import { useVoiceStore } from '../../../hooks/useVoiceChannel';
+import { getIdToken } from '../../../services/idToken';
+import { isUsableOwnFix } from '../../../utils/ownFix';
 import { useAppStore } from '../../../store/appStore';
 import { useProfileStore, riderInitials, riderName } from '../../../store/profileStore';
+import { useRidersStore } from '../../../store/ridersStore';
 import { useRidesStore } from '../../../store/ridesStore';
-import { useRouteStore } from '@routing/client/routeStore';
-import { useVoiceStore } from '../../../hooks/useVoiceChannel';
+import { useTheme } from '../../../theme/ThemeProvider';
+import { avatarColor } from '../../../theme/palettes';
 import { haversineMeters } from '../../../utils/geoUtils';
+import type { VerifiedLocation } from '../../../models/verifiedLocation';
 import { GAP_THRESHOLD_M } from '../live/liveGeometry';
 import { useInfoCardStyles, INFO_CARD_RADIUS } from './infoCardStyles';
+import { riderMarkerLook } from './riderMarkerState';
 import { FadeIn, Pill, PressableCard } from '../../../ui';
 import type { PillTone } from '../../../ui';
-import { useThrottledValue } from '../../../hooks/useThrottledValue';
 
-/** How often the marker layer is fed (ms). The camera moves natively; the markers do not need more. */
-const MARKER_FEED_INTERVAL_MS = 250;
+/** The gateway takes one ping per user per second; matching it here keeps the radio quiet. */
+const UPLINK_INTERVAL_MS = 1000;
+/** Marker states are re-evaluated every second (a rider can go stale between samples). */
+const STALE_SWEEP_INTERVAL_MS = 1000;
+/**
+ * Firebase ID tokens expire after an hour. The handshake is validated once per
+ * connection, so a token that expired mid-ride would only be noticed on the
+ * next reconnect — refresh it well before that.
+ */
+const TOKEN_REFRESH_MS = 45 * 60 * 1000;
 
 const CIRCLE_RADIUS = 18; // demo .av is 36px
 const RING_WIDTH = 2.5; // demo .av ring: 2.5px in the page background
-const STALE_SWEEP_INTERVAL_MS = 1000;
 
 /** A stable colour for a rider who is not in the ride's crew order (should not happen; never random). */
 function hashedColor(id: string): string {
@@ -63,20 +98,180 @@ function statusLabel(markerState: string, speed: number): { label: string; tone:
   return { label: 'On pace', tone: 'ok' };
 }
 
-export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: string; sosRiderIds?: readonly string[] }) {
+export type RiderMarkerOverlayProps = {
+  /** The live ride room (from the ride context / route params). */
+  groupId: string;
+  /** Riders currently in an SOS — from the live SOS store. */
+  sosRiderIds?: readonly string[];
+};
+
+function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProps) {
   const { colors } = useTheme();
-  const profiles = useProfileStore((state) => state.byId);
-  const myUid = useAppStore((state) => state.userId);
+  // --- live identity ------------------------------------------------------
+  const userId = useAppStore((state) => state.userId);
+  // --- live ride context --------------------------------------------------
   const memberIds = useRidesStore((state) => state.rides.find((r) => r.id === groupId)?.member_ids);
-  const own = useRouteStore((state) => state.lastValidLocation);
+  // --- live crew metadata (EKF output) ------------------------------------
   const riders = useRidersStore((state) => state.riders);
   const refreshStaleStates = useRidersStore((state) => state.refreshStaleStates);
   const selectedRiderId = useRidersStore((state) => state.selectedRiderId);
   const selectRider = useRidersStore((state) => state.selectRider);
-  // Who is talking on the crew voice channel right now.
+  // --- live profiles ------------------------------------------------------
+  const profiles = useProfileStore((state) => state.byId);
+  const ensureProfiles = useProfileStore((state) => state.ensure);
+  // --- live crew voice ----------------------------------------------------
   const speakingPeerIds = useVoiceStore((state) => state.speakingPeerIds);
+  // --- our own verified position (EKF) ------------------------------------
+  const own = useRouteStore((state) => state.lastValidLocation);
 
-  // Stale sweep: re-evaluate marker states every 1 second
+  /**
+   * The map source. It is created once and never re-created: the gateway
+   * paints into it imperatively.
+   */
+  const shapeSourceRef = useRef<ShapeSourceRef | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+
+  // --- handshake: the live ID token from the auth provider -----------------
+  // The gateway rejects a connection without a valid token, so the socket is
+  // only opened once one is in hand; it is refreshed before it expires.
+  useEffect(() => {
+    if (!userId) {
+      setAuthToken(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const token = await getIdToken();
+        if (!cancelled && token) setAuthToken(token);
+      } catch {
+        // Keep the current token: the gateway will reject it when it expires.
+      }
+    };
+    refresh();
+    const timer = setInterval(refresh, TOKEN_REFRESH_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [userId]);
+
+  /**
+   * Live metadata merged into every painted feature. Called on every painted
+   * frame, so it only reads what the live stores already hold — it never
+   * invents a position, a name or an avatar.
+   */
+  const enrich = useCallback(
+    (riderId: string, rider: GroupRider) => {
+      const entry = riders.get(riderId);
+      const profile = profiles[riderId];
+      const idx = memberIds ? memberIds.indexOf(riderId) : -1;
+      // Crew colour = position in the ride's member order.
+      const avatar = idx >= 0 ? avatarColor(idx) : hashedColor(riderId);
+      const sos = sosRiderIds?.includes(riderId) ?? false;
+      const distM =
+        own && entry
+          ? haversineMeters(own.lat, own.lng, entry.location.lat, entry.location.lng)
+          : 0;
+      const far = entry?.markerState === 'GREEN' && own != null && distM > GAP_THRESHOLD_M;
+      // Without a verified payload a rider is never shown as fresh.
+      const state = entry?.markerState ?? 'GREY';
+      const look = riderMarkerLook(
+        { state, avatar, sos, far, speaking: speakingPeerIds.includes(riderId) },
+        colors,
+      );
+      const first = riderName(profiles, riderId, userId).split(/\s+/)[0];
+      // Heading: the verified fix when we have one, else the gateway sample.
+      const heading = entry?.location.heading_deg ?? rider.bearing;
+      return {
+        // The avatar asset is a live profile field (an image registered in the
+        // map style). Empty means "no avatar image" — never a made-up id.
+        avatar_icon_id: profile?.avatar_icon_id ?? '',
+        initials: riderInitials(profiles, riderId),
+        name: far || sos ? first.toUpperCase() : '',
+        markerColor: look.fill,
+        ringColor: look.ring,
+        initialsColor: look.text,
+        markerState: state,
+        ...(entry
+          ? {
+              speed_mps: entry.location.speed_mps,
+              nis_score: entry.location.nis_score,
+              accuracy_m: entry.location.accuracy_m,
+              spoof_flag: entry.location.spoof_flag,
+            }
+          : {}),
+        ...(Number.isFinite(heading) ? { heading_deg: heading } : {}),
+      };
+    },
+    [riders, profiles, memberIds, sosRiderIds, speakingPeerIds, own, colors, userId],
+  );
+
+  // --- the gateway connection ---------------------------------------------
+  const { sendLocationPing, riders: liveRiders } = useGroupRideSocket({
+    rideId: groupId,
+    userId: userId ?? '',
+    authToken: authToken ?? undefined,
+    mapSourceRef: shapeSourceRef,
+    // The gateway only accepts an authenticated handshake.
+    enabled: !!userId && !!groupId && !!authToken,
+    enrich,
+  });
+
+  // Load the live profiles of the riders we see (avatar assets, names).
+  useEffect(() => {
+    const ids = liveRiders.map((r) => r.user_id).filter((id) => id && !profiles[id]);
+    if (ids.length > 0) ensureProfiles(ids);
+  }, [liveRiders, profiles, ensureProfiles]);
+
+  // --- uplink: EKF fix stream -> gateway ---------------------------------
+  const lastSentAtRef = useRef(0);
+  const pendingFixRef = useRef<VerifiedLocation | null>(null);
+  const uplinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const flush = () => {
+      uplinkTimerRef.current = null;
+      const fix = pendingFixRef.current;
+      pendingFixRef.current = null;
+      if (!fix) return;
+      lastSentAtRef.current = Date.now();
+      sendLocationPing(fix.lat, fix.lng, fix.heading_deg);
+    };
+
+    const onFix = (fix: VerifiedLocation | null) => {
+      // A spoofed or too inaccurate fix is not a position we are willing to
+      // publish (same rule the routing/crew path uses).
+      if (!fix || !isUsableOwnFix(fix)) return;
+      // Keep only the freshest fix: GPS noise never queues up.
+      pendingFixRef.current = fix;
+      const wait = UPLINK_INTERVAL_MS - (Date.now() - lastSentAtRef.current);
+      if (wait <= 0) {
+        if (uplinkTimerRef.current) {
+          clearTimeout(uplinkTimerRef.current);
+          uplinkTimerRef.current = null;
+        }
+        flush();
+        return;
+      }
+      if (!uplinkTimerRef.current) uplinkTimerRef.current = setTimeout(flush, wait);
+    };
+
+    // The EKF output lands in the route store; subscribe to it instead of
+    // polling, so a fix never costs a render.
+    const unsubscribe = useRouteStore.subscribe((state, prev) => {
+      if (state.lastValidLocation !== prev.lastValidLocation) onFix(state.lastValidLocation);
+    });
+
+    return () => {
+      unsubscribe();
+      if (uplinkTimerRef.current) clearTimeout(uplinkTimerRef.current);
+      uplinkTimerRef.current = null;
+      pendingFixRef.current = null;
+    };
+  }, [sendLocationPing]);
+
+  // Marker states age: re-evaluate them every second.
   useEffect(() => {
     const intervalId = setInterval(() => {
       refreshStaleStates();
@@ -86,55 +281,6 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
       clearInterval(intervalId);
     };
   }, [refreshStaleStates]);
-
-  const geojson = useMemo(() => {
-    const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
-
-    const order = [...new Set(memberIds ?? [])];
-    riders.forEach((entry, riderId) => {
-      // Crew colour = position in the ride's member order (same as every other avatar in the app).
-      const idx = order.indexOf(riderId);
-      const avatar = idx >= 0 ? avatarColor(idx) : hashedColor(riderId);
-      const sos = sosRiderIds?.includes(riderId) ?? false;
-      const distM = own ? haversineMeters(own.lat, own.lng, entry.location.lat, entry.location.lng) : 0;
-      const far = entry.markerState === 'GREEN' && own != null && distM > GAP_THRESHOLD_M;
-      const look = riderMarkerLook({ state: entry.markerState, avatar, sos, far, speaking: speakingPeerIds.includes(riderId) }, colors);
-      const first = riderName(profiles, riderId, myUid).split(/\s+/)[0];
-      features.push({
-        type: 'Feature',
-        id: riderId,
-        geometry: {
-          type: 'Point',
-          coordinates: [entry.location.lng, entry.location.lat],
-        },
-        properties: {
-          rider_id: riderId,
-          markerColor: look.fill,
-          ringColor: look.ring,
-          initialsColor: look.text,
-          initials: riderInitials(profiles, riderId),
-          // demo `.ld .nm`: a name chip for the riders that need attention (far, no signal, SOS)
-          name: far || sos || entry.markerState === 'GREY' ? first.toUpperCase() : '',
-          speed_mps: entry.location.speed_mps,
-          heading_deg: entry.location.heading_deg,
-          nis_score: entry.location.nis_score,
-          accuracy_m: entry.location.accuracy_m,
-          spoof_flag: entry.location.spoof_flag,
-          markerState: entry.markerState,
-        },
-      });
-    });
-
-    return {
-      type: 'FeatureCollection' as const,
-      features,
-    };
-  }, [riders, colors, profiles, myUid, memberIds, own, sosRiderIds, speakingPeerIds]);
-
-  // The map is fed at a fixed rate: one rebuild per rider update makes it stutter.
-  const drawn = useThrottledValue(geojson, MARKER_FEED_INTERVAL_MS);
-
-  const shapeSourceRef = useRef<MapboxGL.ShapeSource>(null);
 
   const onPress = useCallback(
     (event: { features?: Array<{ properties?: unknown }> }) => {
@@ -154,26 +300,21 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
     [selectedRiderId, selectRider],
   );
 
-  // Dismiss info card when selected rider is removed from store
+  // Dismiss the info card when the selected rider is gone.
   useEffect(() => {
     if (selectedRiderId && !riders.has(selectedRiderId)) {
       selectRider(null);
     }
   }, [riders, selectedRiderId, selectRider]);
 
-  if (riders.size === 0) {
-    return null;
-  }
-
   return (
     <>
-      <MapboxGL.ShapeSource
-        id="rider-markers"
-        shape={drawn}
-        ref={shapeSourceRef}
-        onPress={onPress}
-      >
-        <MapboxGL.CircleLayer
+      {/*
+        No `shape` prop: React must never touch the source data — the gateway
+        paints it (positions, LERP) and the hook pushes it with setNativeProps.
+      */}
+      <MapLibreGL.ShapeSource id="rider-markers" ref={shapeSourceRef} onPress={onPress}>
+        <MapLibreGL.CircleLayer
           id="rider-circles"
           style={{
             circleRadius: CIRCLE_RADIUS,
@@ -182,16 +323,24 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
             circleStrokeColor: ['get', 'ringColor'],
           }}
         />
-        <MapboxGL.SymbolLayer
-          id="rider-initials"
+        {/*
+          One symbol layer for every rider: the avatar graphic is resolved per
+          feature from the rider's own live profile id, the initials come from
+          their live name. No per-rider layer, no hardcoded image list.
+        */}
+        <MapLibreGL.SymbolLayer
+          id="rider-avatars"
           style={{
+            iconImage: ['get', 'avatar_icon_id'] as any,
+            iconAllowOverlap: true,
+            iconSize: 1,
             textField: ['get', 'initials'] as any,
             textSize: 11,
             textColor: ['get', 'initialsColor'] as any,
             textAllowOverlap: true,
           }}
         />
-        <MapboxGL.SymbolLayer
+        <MapLibreGL.SymbolLayer
           id="rider-names"
           filter={['!=', ['get', 'name'], '']}
           style={{
@@ -205,19 +354,34 @@ export default function RiderMarkerOverlay({ groupId, sosRiderIds }: { groupId: 
             textAllowOverlap: true,
           }}
         />
-      </MapboxGL.ShapeSource>
-
-      {/* Info card — rendered outside MapView via MapScreen */}
-      {/* This component only renders the card if selectedEntry exists.
-          The actual rendering position is handled by MapScreen. */}
+      </MapLibreGL.ShapeSource>
     </>
   );
 }
 
 /**
+ * The map must not re-render because its parent re-rendered: only the ride
+ * and the SOS set can change what the overlay does.
+ */
+function propsEqual(prev: RiderMarkerOverlayProps, next: RiderMarkerOverlayProps): boolean {
+  if (prev.groupId !== next.groupId) return false;
+  const a = prev.sosRiderIds;
+  const b = next.sosRiderIds;
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+const RiderMarkerOverlay = React.memo(RiderMarkerOverlayImpl, propsEqual);
+export default RiderMarkerOverlay;
+
+/**
  * Rider info card component (spec §4.1).
  * Rendered as a sibling of MapView in MapScreen (not inside MapView).
- * Shared info-card style (infoCardStyles).
+ * Shared info-card styles (infoCardStyles).
  * Shows rider short ID, speed/heading/accuracy, status badge.
  */
 export function RiderInfoCard() {
@@ -227,13 +391,14 @@ export function RiderInfoCard() {
   const selectRider = useRidersStore((state) => state.selectRider);
 
   const entry = selectedRiderId ? riders.get(selectedRiderId) : null;
+  const speed = entry?.location.speed_mps ?? 0;
 
   if (!entry || !selectedRiderId) {
     return null;
   }
 
   const loc = entry.location;
-  const status = statusLabel(entry.markerState, loc.speed_mps);
+  const status = statusLabel(entry.markerState, speed);
 
   return (
     <FadeIn key={selectedRiderId} style={styles.cardWrap}>
@@ -262,9 +427,7 @@ export function RiderInfoCard() {
         {__DEV__ && (
           <View style={styles.row}>
             <Text style={styles.label}>NIS</Text>
-            <Text style={styles.value}>
-              {Number.isFinite(loc.nis_score) ? loc.nis_score.toFixed(2) : '--'}
-            </Text>
+            <Text style={styles.value}>{Number.isFinite(loc.nis_score) ? loc.nis_score.toFixed(2) : '--'}</Text>
           </View>
         )}
       </PressableCard>

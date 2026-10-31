@@ -15,25 +15,10 @@ import {
   VerifiedLocationPayload,
 } from '@tracking/locationPublisher';
 import { VerifiedLocation } from '../models/verifiedLocation';
-import { MAX_USABLE_ACCURACY_M } from '@tracking/fixConsensus';
 
-/**
- * The same limit the tracking filter applies: a fix the filter accepted is
- * usable, a worse one is not. (It used to be 50 m, which silently threw away
- * every urban fix — the rider then had no position at all: no marker, no
- * speed, no ETA and no hazard reports.)
- */
-export const ACCEPTABLE_ACCURACY_M = MAX_USABLE_ACCURACY_M;
-
-/** True when a fix may be used as the rider's position for routing/reporting. */
-export function isUsableOwnFix(fix: VerifiedLocation): boolean {
-  return (
-    Number.isFinite(fix.lat) &&
-    Number.isFinite(fix.lng) &&
-    !fix.spoof_flag &&
-    fix.accuracy_m <= ACCEPTABLE_ACCURACY_M
-  );
-}
+// The "may I publish this fix?" rule lives in utils/ownFix (no Firebase in
+// that import graph) and is re-exported here for the existing call sites.
+export { ACCEPTABLE_ACCURACY_M, isUsableOwnFix } from '../utils/ownFix';
 
 export class OwnLocationPublisher extends LocationPublisher {
   private _onOwnFix: (fix: VerifiedLocation) => void;

@@ -22,7 +22,7 @@ const mockSocket = {
 jest.mock('../src/services/socketService', () => ({ getLocationSocket: () => mockSocket, getVoxSocket: () => ({}) }));
 const mockFit = jest.fn();
 const mockSetCamera = jest.fn();
-jest.mock('@rnmapbox/maps', () => {
+jest.mock('@maplibre/maplibre-react-native', () => {
   const React = require('react');
   const Camera = React.forwardRef((_p: any, ref: any) => {
     React.useImperativeHandle(ref, () => ({ fitBounds: mockFit, setCamera: mockSetCamera }));

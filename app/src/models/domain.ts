@@ -17,6 +17,12 @@ export interface UserProfile {
   bike: string;
   style: RidingStyle;
   created_ms?: number;
+  /**
+   * Id of the rider's avatar image registered in the map style (e.g. an image
+   * added with MapView.addImage). Live data from the profile document — the
+   * map never invents one.
+   */
+  avatar_icon_id?: string;
   stats: UserStats;
 }
 

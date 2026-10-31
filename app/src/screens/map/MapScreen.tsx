@@ -25,10 +25,10 @@
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { View, Text, Linking, ScrollView, Animated } from 'react-native';
-import MapboxGL from '@rnmapbox/maps';
+import MapLibreGL, { type CameraRef } from '@maplibre/maplibre-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MAPBOX_TOKEN } from '@env';
+import { GOOGLE_MAPS_API_KEY, OLA_MAPS_API_KEY } from '@env';
 import { Plate } from '../../ui';
 import RiderMarkerOverlay, { RiderInfoCard } from './overlays/RiderMarkerOverlay';
 import { extractHlcPhysical } from './overlays/riderMarkerState';
@@ -83,15 +83,17 @@ import { rideRecorder } from '../../services/rideRecorder';
 import { setPresence } from '../../services/rideService';
 import { triggerSosFlow } from '../../services/sosFlowService';
 import { toggleMuted, startVoice, useVoiceChannel } from '../../hooks/useVoiceChannel';
-import { validateMapboxToken } from '../../services/mapboxConfig';
+import { loadOlaStyle } from '../../services/olaStyle';
 
 // Phase 6 — tracking service wiring (Person A, unchanged)
 import { startRideTracking } from '../../services/rideTracking';
 
-// A missing or malformed token renders no tiles at all; fail loudly here instead of at the first tile request.
-const tokenOk = validateMapboxToken(MAPBOX_TOKEN);
-MapboxGL.setAccessToken(tokenOk ? MAPBOX_TOKEN : '');
-if (!tokenOk) console.warn('[map] MAPBOX_TOKEN missing or malformed — tiles/turn-guidance will not render');
+// Ola Maps vector styles (Krutrim cloud) replace the Mapbox style URLs. The style is loaded per theme —
+// the api_key must ride on every URL inside the style JSON, which loadOlaStyle handles.
+const OLA_STYLE_NAMES = {
+  dark: 'default-dark-standard',
+  light: 'default-light-standard',
+} as const;
 
 // Floating-UI footprint the route must stay clear of when the camera frames it. The numbers are height-aware and
 // come from liveLayout() (live/liveLayout.ts): the header, status plate, side buttons, cluster and controls below are
@@ -148,6 +150,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const hudX = layout.sideMargin + layout.gutter;
   // Height of the header + plate block as laid out (it grows if the plate wraps); the side column, banner and toasts hang off it.
   const [topH, setTopH] = useState(0);
+  // Ola vector style for the current theme; the MapView renders MapLibre's
+  // default style for the moment before this resolves (tiles, not black).
+  const [olaStyle, setOlaStyle] = useState<Record<string, unknown> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadOlaStyle(OLA_STYLE_NAMES[scheme], OLA_MAPS_API_KEY)
+      .then((s) => { if (alive) setOlaStyle(s); })
+      .catch((e) => console.warn('[map] Ola style load failed:', e));
+    return () => { alive = false; };
+  }, [scheme]);
   const styles = useStyles(({ road: r, roadType: t }) => ({
     container: { flex: 1, backgroundColor: r.bg },
     map: { flex: 1 },
@@ -173,7 +185,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const groupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Camera: frame the route (Google Maps style); follow the rider only on request.
-  const cameraRef = useRef<MapboxGL.Camera>(null);
+  const cameraRef = useRef<CameraRef | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const planStart = useRidePlanStore((s) => s.start);
   const planStops = useRidePlanStore((s) => s.stops);
@@ -595,20 +607,19 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   return (
     <View style={styles.container}>
       {/* Layer 0 — Map */}
-      <MapboxGL.MapView
+      <MapLibreGL.MapView
         style={styles.map}
-        styleURL={scheme === 'dark' ? MapboxGL.StyleURL.Dark : MapboxGL.StyleURL.Light}
-        scaleBarEnabled={false}
+        mapStyle={olaStyle ?? undefined}
         onDidFinishLoadingMap={() => setMapReady(true)}
       >
-        <MapboxGL.Camera
+        <MapLibreGL.Camera
           ref={cameraRef}
           // Gated on mapReady: engaging follow before the style has finished
           // loading makes the native location component touch the
           // `mapboxUserLocation` source while it is not in the style yet, which
           // Mapbox reports as "Map load failed" (a dev LogBox error).
           followUserLocation={mapReady && following && !groupView}
-          followUserMode={MapboxGL.UserTrackingMode.FollowWithHeading}
+          followUserMode={MapLibreGL.UserTrackingMode.FollowWithHeading}
           followZoomLevel={FOLLOW_ZOOM}
           onUserTrackingModeChange={(e) => {
             // The rider dragged the map out of follow mode: leave the camera
@@ -624,7 +635,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             "Source mapboxUserLocation is not in style" (a dev LogBox error), so
             it waits for mapReady exactly like the camera follow below. */}
         {mapReady && !lastValidLocation ? (
-          <MapboxGL.UserLocation showsUserHeadingIndicator visible />
+          <MapLibreGL.UserLocation showsUserHeadingIndicator visible />
         ) : null}
         {/* Layer 1 — map overlays */}
         <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
@@ -633,16 +644,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         <RouteOverlay groupId={groupId} />
         {/* The rider's own navigator arrow, with the live distance label to its right. */}
         {lastValidLocation ? (
-          <MapboxGL.MarkerView
+          <MapLibreGL.MarkerView
             id="own-avatar"
             coordinate={[lastValidLocation.lng, lastValidLocation.lat]}
             anchor={{ x: 0.5, y: 0.5 }}
             allowOverlap
           >
             <LiveAvatar label={gapLabel} talking={voice.talking} headingDeg={lastValidLocation.heading_deg} />
-          </MapboxGL.MarkerView>
+          </MapLibreGL.MarkerView>
         ) : null}
-      </MapboxGL.MapView>
+      </MapLibreGL.MapView>
 
       <Vignettes />
 

@@ -1,6 +1,9 @@
 declare module '@env' {
-  export const MAPBOX_TOKEN: string;
   export const SOCKET_URL: string;
   export const ROUTING_URL: string;
+  /** Go realtime gateway (native WebSocket), e.g. ws://10.0.2.2:8080 */
+  export const WS_GATEWAY_URL: string;
   export const GOOGLE_MAPS_API_KEY: string;
+  /** Ola Maps (Krutrim) API key — map tiles, routing provider auth */
+  export const OLA_MAPS_API_KEY: string;
 }

@@ -101,9 +101,6 @@ const OLA_STYLE_NAMES = {
 const NETWORK_BANNER_H = 64;                          // reserved height of the banner (toasts stack below it)
 const FOLLOW_ZOOM = 16.5;
 const FOLLOW_PITCH = 55; // tilted, on-route perspective (MapLibre max 60)
-const FLYOVER_STEPS = 14;          // camera steps along the route at the start of a ride
-const FLYOVER_STEP_MS = 260;       // each step's animation
-const FLYOVER_ZOOM = 15.5;         // zoom while flying the route
 const GROUP_VIEW_MS = 7000;                           // GROUP button: fit everyone for 7 s, then follow again
 const PRESENCE_MS = 15000;                            // own presence (riding) is refreshed this often while live
 const GAP_EVENT_M = 500;                              // the recorded "gap" event starts past this spread
@@ -231,7 +228,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const [rideName, setRideName] = useState<string | null>(null);
 
   const networkRef = useRef<NetworkTracker>({ everConnected: false, prev: null });
-
 
   useEffect(() => {
     // Guard: do not start tracking without a valid identity.
@@ -393,75 +389,31 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   }, [mapReady, following, fitPoints.length, lastValidLocation]);
 
   const flyoverDone = useRef<string | null>(null);
-  const flyingRef = useRef(false);
-  const locRef = useRef(lastValidLocation);
-  locRef.current = lastValidLocation;
 
-  // Immersive follow: our own EKF-filtered fix drives the camera — the rider stays
-  // centred, the map is tilted and rotated to the direction of travel. MapLibre's own
-  // follow-camera needs its native location puck mounted (which would double our
-  // marker) and, without it, stayed at the default world view.
-  useEffect(() => {
-    if (!mapReady || !following || groupView) return;
-    if (flyingRef.current) return; // the start-of-ride fly-over owns the camera
-    const loc = lastValidLocation;
-    if (!loc) return;
-    cameraRef.current?.setCamera({
-      centerCoordinate: [loc.lng, loc.lat],
-      zoomLevel: FOLLOW_ZOOM,
-      pitch: FOLLOW_PITCH,
-      heading: loc.heading_deg ?? 0,
-      animationDuration: 900,
-      animationMode: 'easeTo',
-    });
-  }, [mapReady, following, groupView, lastValidLocation]);
+  // (fly-over temporarily disabled — bisect F)
 
-  // Start of the ride: glide the camera along the route ("here is where we are going")
-  // and then hand it back to the follow camera. Runs once per route.
+  // Start of the ride: one glide out to the route overview, then the native follow
+  // camera flies back in and tracks the rider. One imperative camera call, then the
+  // platform takes over — repeated animated setCamera calls re-stop the native camera
+  // mid-animation and MapLibre RN dies with "Text strings must be rendered within a
+  // <Text> component" (crash on ride-screen open).
+  const previewDone = useRef<string | null>(null);
   useEffect(() => {
     const routeId = route?.route_id ?? null;
-    if (!mapReady || !routeId || flyoverDone.current === routeId) return;
-    const path = routeLatLngs(route);
-    if (path.length < 2) return;
-    flyoverDone.current = routeId;
-    flyingRef.current = true;
-
-    const steps = Math.min(FLYOVER_STEPS, path.length);
-    const sampled: { lat: number; lng: number }[] = [];
-    for (let i = 0; i < steps; i += 1) {
-      sampled.push(path[Math.floor((i * (path.length - 1)) / (steps - 1))]);
-    }
-    let i = 0;
-    const timer = setInterval(() => {
-      const camera = cameraRef.current;
-      if (!camera || i >= sampled.length) {
-        clearInterval(timer);
-        const loc = locRef.current;
-        if (loc) {
-          cameraRef.current?.setCamera({
-            centerCoordinate: [loc.lng, loc.lat],
-            zoomLevel: FOLLOW_ZOOM,
-            pitch: FOLLOW_PITCH,
-            heading: loc.heading_deg ?? 0,
-            animationDuration: 900,
-            animationMode: 'easeTo',
-          });
-        }
-        flyingRef.current = false;
-        return;
-      }
-      const p = sampled[i];
-      i += 1;
-      camera.setCamera({
-        centerCoordinate: [p.lng, p.lat],
-        zoomLevel: FLYOVER_ZOOM,
-        pitch: FOLLOW_PITCH,
-        animationDuration: FLYOVER_STEP_MS,
-        animationMode: 'easeTo',
-      });
-    }, FLYOVER_STEP_MS);
-    return () => clearInterval(timer);
-  }, [mapReady, route?.route_id]);
+    if (!mapReady || !routeId || previewDone.current === routeId) return;
+    const plan = planFitCenter(fitPoints);
+    if (!plan) return;
+    previewDone.current = routeId;
+    setFollowPref(false); // hold the overview
+    cameraRef.current?.setCamera({
+      centerCoordinate: plan.center,
+      zoomLevel: plan.zoom,
+      animationDuration: 1200,
+      animationMode: 'easeTo',
+    });
+    const t = setTimeout(() => setFollowPref(true), 1600); // resume native follow
+    return () => clearTimeout(t);
+  }, [mapReady, route?.route_id, fitPoints]);
 
   // Recenter control: toggles between "frame the route" and "follow me".
   const toggleFollow = useCallback(() => {
@@ -742,24 +694,21 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         onDidFinishLoadingMap={() => {
           setMapReady(true);
         }}
-        onRegionDidChange={(e) => {
-          const p = e?.properties as unknown as
-            | { zoomLevel?: number; isUserInteraction?: boolean; animated?: boolean }
-            | undefined;
-          // A gesture by the rider takes the camera off follow: keep the view they
-          // chose instead of snapping back on the next fix.
-          if (p?.isUserInteraction && !p?.animated) {
-            markFitted();
-            setFollowPref(false);
-          }
-        }}
       >
-        {/* The native location puck is NOT mounted: the camera is driven by our own
-            EKF-filtered fix (see the follow effect), so the only marker is our avatar. */}
-        {/* Immersive follow: our own filtered fix drives the camera, so the rider is
-            always centred, tilted and rotated to the direction of travel. MapLibre's own
-            follow-camera needs the native location puck mounted, which would double the
-            marker and left the camera at the default world view when it was not. */}        <MapLibreGL.Camera ref={cameraRef} />
+        <MapLibreGL.Camera
+          ref={cameraRef}
+          // Native follow (proven in the build that never crashed): the platform drives
+          // the camera. Re-setting the camera stop per GPS fix re-stops the native
+          // camera mid-animation and MapLibre RN renders a stray text node — the whole
+          // app died on ride-screen open.
+          followUserLocation={mapReady && following && !groupView}
+          followUserMode={MapLibreGL.UserTrackingMode.FollowWithHeading}
+          followZoomLevel={FOLLOW_ZOOM}
+          pitch={following && !groupView ? FOLLOW_PITCH : 0}
+        />
+        {mapReady && !lastValidLocation ? (
+          <MapLibreGL.UserLocation showsUserHeadingIndicator visible />
+        ) : null}
         {/* Layer 1 — map overlays */}
         <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
         <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />

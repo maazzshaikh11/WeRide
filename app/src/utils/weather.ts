@@ -85,6 +85,45 @@ export function weatherUrl(lat: number, lng: number): string {
   );
 }
 
+/** OpenWeatherMap "current weather" (metric): the card's primary source when a key is present. */
+export function owmUrl(lat: number, lng: number, apiKey: string): string {
+  return (
+    'https://api.openweathermap.org/data/2.5/weather' +
+    `?lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}&appid=${apiKey}` +
+    '&units=metric'
+  );
+}
+
+/** Fair-weather OWM condition ids (clear / few / scattered clouds). */
+function owmFair(id: number): boolean {
+  return id === 800 || id === 801 || id === 802;
+}
+
+/** Capitalises the OWM description, e.g. "few clouds" → "Few clouds". */
+function describeOwm(id: number, description: unknown): string {
+  const d = typeof description === 'string' ? description.trim() : '';
+  return d ? d[0].toUpperCase() + d.slice(1) : skyFromCode(null);
+}
+
+/** Parses an OpenWeatherMap /data/2.5/weather response. Null when unusable. */
+export function parseOwmWeather(json: any): Weather | null {
+  if (!json || typeof json !== 'object') return null;
+  const tempC = num(json.main?.temp);
+  if (tempC == null) return null;
+  const w = Array.isArray(json.weather) ? json.weather[0] ?? null : null;
+  const id = num(w?.id) ?? -1;
+  const sunriseEpoch = num(json.sys?.sunrise);
+  return {
+    tempC,
+    code: null, // OWM uses its own id scheme, not WMO codes
+    sky: describeOwm(id, w?.description),
+    fair: id >= 800 && owmFair(id),
+    windKmh: (num(json.wind?.speed) ?? 0) * 3.6,
+    precipMm: num(json.rain?.['1h']) ?? num(json.snow?.['1h']) ?? 0,
+    sunrise: sunriseEpoch == null ? null : formatSunrise(new Date(sunriseEpoch * 1000).toISOString()),
+  };
+}
+
 const cache = new Map<string, { at: number; value: Weather }>();
 const cellKey = (lat: number, lng: number) => `${lat.toFixed(2)},${lng.toFixed(2)}`;
 
@@ -94,7 +133,12 @@ export function clearWeatherCache(): void {
 }
 
 /** Current weather at a point, or null on any failure (offline, HTTP error, unexpected body, timeout). */
-export async function fetchWeather(lat: number, lng: number, now: number = Date.now()): Promise<Weather | null> {
+export async function fetchWeather(
+  lat: number,
+  lng: number,
+  now: number = Date.now(),
+  owmApiKey?: string | null,
+): Promise<Weather | null> {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const key = cellKey(lat, lng);
   const hit = cache.get(key);
@@ -102,6 +146,21 @@ export async function fetchWeather(lat: number, lng: number, now: number = Date.
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
   try {
+    // OpenWeatherMap first (keyed), Open-Meteo as the keyless fallback.
+    if (owmApiKey && owmApiKey.trim()) {
+      try {
+        const owm = await fetch(owmUrl(lat, lng, owmApiKey.trim()), controller ? { signal: controller.signal } : undefined);
+        if (owm.ok) {
+          const w = parseOwmWeather(await owm.json());
+          if (w) {
+            cache.set(key, { at: now, value: w });
+            return w;
+          }
+        }
+      } catch {
+        // fall through to Open-Meteo
+      }
+    }
     const res = await fetch(weatherUrl(lat, lng), controller ? { signal: controller.signal } : undefined);
     if (!res.ok) return null;
     const w = parseWeather(await res.json());

@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WeRide — Icon &amp; Splash concept</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ember:#FF4D00; --ember-hi:#FFA524; --ember-mid:#FF7C16; --ember-lo:#FF5A0A;
+    --yellow:#FFC20E; --bg:#0A0A0A; --ink:#F0F0F0; --ink2:#B4B4B4; --ink3:#808080;
+    --card:#141414; --line:#262626; --radius:22px;
+    font-family:'Overpass', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+  body{background:
+    radial-gradient(900px 600px at 15% -5%, rgba(255,77,0,.10), transparent 60%),
+    radial-gradient(700px 500px at 100% 100%, rgba(255,194,14,.05), transparent 55%),
+    var(--bg); min-height:100vh; padding:0 0 80px;}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 28px}
+  header.top{padding:56px 0 8px}
+  .eyebrow{font-weight:800;font-size:12px;letter-spacing:3px;color:var(--ember);text-transform:uppercase}
+  h1{font-weight:900;font-size:clamp(30px,5vw,52px);line-height:1.02;letter-spacing:-1.5px;margin:12px 0 10px}
+  h1 .dim{color:var(--ink3)}
+  .lede{font-size:17px;color:var(--ink2);max-width:62ch;line-height:1.55;margin:0}
+  section{padding:44px 0 8px}
+  .sec-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+  h2{font-weight:800;font-size:23px;letter-spacing:-.5px;margin:0}
+  .tag{font-size:12px;font-weight:700;letter-spacing:.4px;color:var(--ink3);text-transform:uppercase}
+  .note{color:var(--ink2);font-size:15px;line-height:1.55;max-width:68ch;margin:8px 0 22px}
+  .note b{color:var(--ink)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+  @media(max-width:820px){.grid2{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,#161616,#0f0f0f);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
+  .card h3{margin:0 0 4px;font-size:15px;font-weight:800;letter-spacing:.2px}
+  .card p.sub{margin:0 0 18px;color:var(--ink3);font-size:13px}
+  .center{display:flex;align-items:center;justify-content:center}
+  .btn{font-family:inherit;font-weight:800;font-size:14px;letter-spacing:.3px;color:#140A05;
+    background:linear-gradient(180deg,var(--ember-hi),var(--ember-lo));border:0;border-radius:12px;
+    padding:12px 22px;cursor:pointer;box-shadow:0 10px 26px rgba(255,77,0,.28);transition:transform .12s ease, box-shadow .12s ease}
+  .btn:hover{transform:translateY(-1px);box-shadow:0 14px 30px rgba(255,77,0,.4)}
+  .btn:active{transform:translateY(0)}
+  /* ── phone ─────────────────────────────────────────────────────────────── */
+  .phone{position:relative;width:272px;height:586px;border-radius:48px;background:#000;
+    border:1px solid #262626;box-shadow:0 30px 70px rgba(0,0,0,.6), inset 0 0 0 8px #0c0c0c;overflow:hidden}
+  .screen{position:absolute;inset:8px;border-radius:40px;overflow:hidden;background:var(--bg)}
+  .statusbar{position:absolute;top:0;left:0;right:0;height:46px;display:flex;align-items:center;
+    justify-content:space-between;padding:0 26px;font-size:13px;font-weight:700;color:var(--ink);z-index:40}
+  .statusbar .icons{display:flex;gap:5px;align-items:center;opacity:.9}
+  .statusbar .bar{width:3px;background:var(--ink);border-radius:1px}
+  .home-ind{position:absolute;bottom:9px;left:50%;transform:translateX(-50%);width:120px;height:5px;
+    border-radius:3px;background:rgba(240,240,240,.5);z-index:40}
+  /* ── splash ────────────────────────────────────────────────────────────── */
+  .splash{position:absolute;inset:0;overflow:hidden;background:#0A0A0A}
+  .splash .glow{position:absolute;left:50%;top:40%;width:150%;height:78%;transform:translate(-50%,-50%);
+    background:radial-gradient(closest-side, rgba(255,194,14,.12), rgba(255,194,14,0));pointer-events:none}
+  .stack{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:22px;padding-bottom:70px}
+  .logo-slot{position:relative;width:152px;height:106px;filter:drop-shadow(0 18px 34px rgba(255,165,36,.30))}
+  .logo-slot img{width:100%;height:100%;object-fit:contain;display:block}
+  /* travelling light sheen, masked to the mark's pixels so it never touches empty background */
+  .sweep{position:absolute;inset:-4px;mix-blend-mode:screen;opacity:0;
+    background:linear-gradient(115deg, transparent 38%, rgba(255,214,140,.9) 50%, transparent 62%);
+    background-size:280% 280%;pointer-events:none;
+    -webkit-mask:url(app/assets/images/logo-notile.png) center/contain no-repeat;
+    mask:url(app/assets/images/logo-notile.png) center/contain no-repeat}
+  .pinlayer{position:absolute;inset:0;pointer-events:none}
+  .ring{position:absolute;border-radius:50%;border:2px solid rgba(255,177,60,.75);pointer-events:none;opacity:0}
+  .wordmark{font-weight:900;font-size:46px;letter-spacing:-1.84px;color:var(--ink);line-height:1;opacity:0;
+    transform:perspective(520px) rotateX(68deg) translateY(16px)}
+  .tagline{font-weight:600;font-size:11px;letter-spacing:3.3px;color:var(--ink3);margin-top:10px;opacity:0}
+  .wordwrap{display:flex;flex-direction:column;align-items:center}
+  .road-strip{position:absolute;left:0;right:0;bottom:120px;height:4px;overflow:hidden;opacity:0}
+  .road-strip .dash{height:4px;width:calc(100% + 84px);
+    background:repeating-linear-gradient(90deg,var(--yellow) 0 22px, transparent 22px 42px)}
+  /* ── icon study ────────────────────────────────────────────────────────── */
+  .tilewrap{position:relative;border-radius:24px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.55)}
+  .tilewrap img{display:block;width:100%;height:auto}
+  .rim{position:absolute;inset:0;border-radius:24px;pointer-events:none;
+    box-shadow:inset 0 0 0 1.5px rgba(255,177,60,.42), inset 0 0 34px rgba(255,106,0,.16)}
+  .verdict{margin-top:18px;font-size:13.5px;line-height:1.5;color:var(--ink2)}
+  .verdict b{color:var(--ink)}
+  .ladder{display:flex;align-items:flex-end;gap:26px;flex-wrap:wrap;margin-top:6px}
+  .ladder .step{display:flex;flex-direction:column;align-items:center;gap:10px}
+  .ladder .lbl{font-size:11px;color:var(--ink3);font-weight:700;letter-spacing:.5px}
+  .ladder img{display:block;border-radius:22%;box-shadow:0 10px 26px rgba(0,0,0,.4)}
+  .circle-mask{border-radius:50% !important}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+  @media(max-width:1000px){.grid3{grid-template-columns:1fr}}
+  /* ── RIDE concept v2 · perspective road anchored to the bottom edge ──────────
+     Everything lives in the 256×570 screen. Horizon (vanishing point) sits at
+     HORIZON. The road is a CSS-gradient trapezoid (ground), lane dashes are
+     divs positioned by a depth→screen() map, bikes are rear-view glyphs that
+     race from the bottom edge toward the horizon. After the burst the road
+     shatters into embers that rise into the WR. */
+  .r-scene{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+  .r-ground{position:absolute;inset:0;
+    background:
+      radial-gradient(90% 55% at 50% 46%, rgba(255,120,30,.16), transparent 60%),
+      linear-gradient(180deg,#0d0c0e 0%,#0a090b 100%);
+    opacity:0}
+  /* road surface: trapezoid via clip-path, wide at bottom, converging to horizon */
+  .r-surface{position:absolute;inset:0;
+    clip-path:polygon(1% 100%, 99% 100%, 53.5% 46%, 46.5% 46%);
+    background:linear-gradient(180deg,#241f28 0%,#2f2833 45%,#38303d 100%);
+    box-shadow:0 0 40px rgba(255,120,30,.25);
+    opacity:0}
+  .r-surface::after{content:"";position:absolute;inset:0;
+    background:
+      radial-gradient(60% 40% at 50% 46%, rgba(255,190,90,.45), transparent 55%),
+      linear-gradient(180deg, rgba(255,150,50,.22), transparent 40%)}
+  /* bright shoulder lines hugging the road edges (SVG, matches clip-path taper) */
+  .r-edge{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
+  /* lane dashes: children of the road, scaled/positioned by JS via screen() */
+  .r-dash{position:absolute;left:50%;border-radius:2px;background:#F5F2EC;
+    transform:translateX(-50%);opacity:0}
+  /* bikes (rear view, racing away) */
+  .bike{position:absolute;opacity:0;will-change:transform;
+    filter:drop-shadow(0 6px 10px rgba(0,0,0,.6))}
+  .bike .tail{filter:drop-shadow(0 0 6px rgba(255,60,10,.95))}
+  /* the burst at the vanishing point */
+  .r-flash{position:absolute;left:50%;top:46%;width:150px;height:150px;margin:-75px 0 0 -75px;
+    border-radius:50%;opacity:0;
+    background:radial-gradient(closest-side, rgba(255,240,210,.98), rgba(255,165,36,.5) 40%, transparent 72%)}
+  /* rising embers that the road shatters into */
+  .r-ember{position:absolute;border-radius:50%;opacity:0;will-change:transform}
+  .r-dissolve{position:absolute;inset:0;opacity:0;
+    background:linear-gradient(180deg,#0A0A0A 20%, rgba(10,10,10,0) 70%)}
+  /* WR rides out of the horizon, then the wordmark settles beneath it */
+  .ride-logo{position:absolute;left:50%;top:46%;width:158px;height:110px;
+    margin:-92px 0 0 -79px;opacity:0;filter:drop-shadow(0 20px 38px rgba(255,165,36,.32))}
+  .ride-logo img{width:100%;height:100%;object-fit:contain;display:block}
+  .ride-word{position:absolute;left:0;right:0;top:56%;display:flex;flex-direction:column;align-items:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow">Concept · v2 · not shipped</div>
+    <h1>WeRide icon &amp; splash, <span class="dim">on the real logo</span></h1>
+    <p class="lede">Same polished mark you already have — no redraw. This pass upgrades how it's
+      <b>presented and animated</b>: a cleaner tile finish and a splash that brings the logo's own road to life.
+      Still a demo only; nothing in the app was touched.</p>
+  </header>
+
+  <section>
+    <div class="sec-head"><h2>1 · The icon</h2><span class="tag">Current vs a refined finish</span></div>
+    <p class="note">Your instinct was right: the mark is strong, so the win isn't redrawing it — it's presentation.
+      Left is what ships today. Right is the <b>same logo</b> on a deeper tile with a controlled ember rim-glow and a
+      touch more contrast, which helps it hold on both dark and light home screens. You be the judge.</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>Current</h3>
+        <p class="sub">app/assets/images/logo.jpeg — full tile artwork</p>
+        <div class="center"><div class="tilewrap"><img src="app/assets/images/logo.jpeg" alt="Current WeRide app tile" /></div></div>
+        <p class="verdict"><b>Already polished.</b> The 3D bevels, the W going white→orange, the dashed road landing on the crew pin — that's the asset. Its only weakness is small sizes, where the bevels start to blur together.</p>
+      </div>
+      <div class="card">
+        <h3>Refined finish</h3>
+        <p class="sub">same logo · deeper tile · ember rim · +contrast</p>
+        <div class="center"><div class="tilewrap"><img src="app/assets/images/logo.jpeg" alt="Refined WeRide app tile" /><div class="rim"></div></div></div>
+        <p class="verdict"><b>Same mark, crisper presence.</b> The rim-glow gives the tile an edge on light backgrounds and the added contrast keeps the pin and dashes legible a little smaller. No geometry changed.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>2 · Does it hold small?</h2><span class="tag">Size ladder 180 → 20 px</span></div>
+    <p class="note">The honest test for any app icon is the home screen, not the store. Here's the real logo at every size
+      that matters — then under a circular mask (Android adaptive / iOS avatar). Watch where the bevels start to soften.</p>
+    <div class="card">
+      <div class="ladder" id="ladder"></div>
+      <p class="verdict" style="margin-top:22px"><b>Stays a confident WR mark to roughly 44&nbsp;px.</b> Below that the bevels and the
+        pin's crew blur first — which is expected for a detailed 3D mark, and why the refined finish leans on the rim to keep an edge.</p>
+    </div>
+    <div class="card" style="margin-top:24px">
+      <h3>Circular mask</h3>
+      <p class="sub">notification / adaptive-avatar contexts</p>
+      <div class="center" style="gap:28px;flex-wrap:wrap" id="circleMask"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>3 · The splash</h2><span class="tag">Static today → animated</span></div>
+    <p class="note">Today the splash is one held frame with a faint scrolling dash at the bottom. The proposals keep the
+      <b>exact same logo</b> and add a short, brand-true entrance. Two flavors below — press <b>Replay</b> on either.
+      Both respect reduced-motion.</p>
+    <div class="grid3">
+      <div class="card">
+        <h3>Current</h3>
+        <p class="sub">held frame · subtle scrolling dashes</p>
+        <div class="center" id="splashCurrent"></div>
+      </div>
+      <div class="card">
+        <h3>A · Road sweep</h3>
+        <p class="sub">glow → sheen on the mark → pin bounce → wordmark rise</p>
+        <div class="center" id="splashProposed"></div>
+        <div class="center" style="margin-top:20px">
+          <button id="replayBtn" class="btn">▶&nbsp;&nbsp;Replay</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>B · Ride the road</h3>
+        <p class="sub">bikes ride the road → light trail → the WR is revealed</p>
+        <div class="center" id="splashRide"></div>
+        <div class="center" style="margin-top:20px">
+          <button id="replayRideBtn" class="btn">▶&nbsp;&nbsp;Replay</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>4 · If you approve</h2><span class="tag">What porting looks like</span></div>
+    <p class="note">This is a demo only. On your go-ahead the port is small: keep <code>logo.jpeg</code> as the mark, drive
+      the entrance with <code>Animated</code>/<code>Reanimated</code> in <code>SplashScreen.tsx</code> (the road sweep maps to a
+      masked gradient translate, the rest to opacity + transform), and keep the existing <code>SPLASH_MS = 2300</code> handover
+      and reduced-motion path. The refined icon finish would come from regenerating launcher PNGs via
+      <code>scripts/generate-brand-assets.py</code> with the new tile treatment.</p>
+  </section>
+</div>
+
+<script>
+/* ── size ladder + circular mask (real logo raster) ────────────────────────── */
+const LOGO='app/assets/images/logo.jpeg';
+const LOGO_NOTILE='app/assets/images/logo-notile.png';
+const ladderSizes=[180,128,80,58,44,32,20];
+document.getElementById('ladder').innerHTML=ladderSizes.map(s=>
+  `<div class="step"><img src="${LOGO}" width="${s}" height="${s}" alt="logo at ${s}px"><div class="lbl">${s}px</div></div>`).join('');
+document.getElementById('circleMask').innerHTML=[96,64,40].map(s=>
+  `<div class="step"><div class="circle-mask" style="width:${s}px;height:${s}px;overflow:hidden"><img src="${LOGO}" style="width:100%;height:100%;object-fit:cover;display:block" alt=""></div><div class="lbl">${s}px</div></div>`).join('');
+
+/* ── shared phone chrome ───────────────────────────────────────────────────── */
+function statusBar(){
+  return `<div class="statusbar"><span>9:41</span>
+    <span class="icons"><span class="bar" style="height:6px"></span><span class="bar" style="height:9px"></span>
+    <span class="bar" style="height:12px"></span><span style="margin-left:6px;width:22px;height:11px;border:1.5px solid var(--ink);border-radius:3px;position:relative;display:inline-block">
+    <span style="position:absolute;inset:1.5px;right:6px;background:var(--ink);border-radius:1px"></span></span></span></div>`;
+}
+
+/* ── CURRENT splash: held frame + faint scrolling dashes ───────────────────── */
+document.getElementById('splashCurrent').innerHTML=`
+  <div class="phone"><div class="screen">
+    ${statusBar()}
+    <div class="splash">
+      <div class="glow"></div>
+      <div class="stack">
+        <div class="logo-slot"><img src="${LOGO_NOTILE}" alt="WeRide logo"></div>
+        <div class="wordwrap">
+          <div class="wordmark" style="opacity:1;transform:none">WeRide</div>
+          <div class="tagline" style="opacity:1">EVERYONE HOME</div>
+        </div>
+      </div>
+      <div class="road-strip" style="opacity:1"><div class="dash" style="animation:curDash 1s linear infinite"></div></div>
+    </div>
+    <div class="home-ind"></div></div></div>`;
+
+/* ── PROPOSED splash: same logo, animated entrance ─────────────────────────── */
+document.getElementById('splashProposed').innerHTML=`
+  <div class="phone"><div class="screen">
+    ${statusBar()}
+    <div class="splash">
+      <div class="glow" id="aGlow"></div>
+      <div class="stack">
+        <div class="logo-slot" id="aLogo">
+          <img src="${LOGO_NOTILE}" alt="WeRide logo">
+          <div class="sweep" id="aSweep"></div>
+          <div class="pinlayer" id="aPinLayer"></div>
+        </div>
+        <div class="wordwrap">
+          <div class="wordmark" id="aWord">WeRide</div>
+          <div class="tagline" id="aTag">EVERYONE HOME</div>
+        </div>
+      </div>
+      <div class="road-strip" id="aStrip"><div class="dash"></div></div>
+    </div>
+    <div class="home-ind"></div></div></div>`;
+
+/* ── RIDE concept v2: perspective road from the bottom edge, bikes race away
+   toward the horizon, burst, WR rides out — then the road dissolves into embers.
+   The 256×570 screen is the coordinate space for the depth map below. */
+const SW=256, SH=570, HORIZON=0.46;   // vanishing point at 46% down the screen
+document.getElementById('splashRide').innerHTML=`
+  <div class="phone"><div class="screen">
+    ${statusBar()}
+    <div class="splash">
+      <div class="glow" id="rGlow"></div>
+      <div class="r-scene">
+        <div class="r-ground" id="rGround"></div>
+        <div class="r-surface" id="rSurface"></div>
+        <svg class="r-edge" viewBox="0 0 100 100" preserveAspectRatio="none" id="rEdge">
+          <line x1="1" y1="100" x2="46.5" y2="46" stroke="#FFA524" stroke-width=".7" opacity=".9"/>
+          <line x1="99" y1="100" x2="53.5" y2="46" stroke="#FFA524" stroke-width=".7" opacity=".9"/>
+        </svg>
+        <div id="rDashes"></div>
+        <div id="rBikes"></div>
+        <div class="r-flash" id="rFlash"></div>
+        <div class="r-dissolve" id="rDissolve"></div>
+        <div id="rEmbers"></div>
+        <div class="ride-logo" id="rLogo">
+          <img src="${LOGO_NOTILE}" alt="WeRide logo">
+          <div class="pinlayer" id="rPinLayer"></div>
+        </div>
+        <div class="ride-word">
+          <div class="wordmark" id="rWord">WeRide</div>
+          <div class="tagline" id="rTag">EVERYONE HOME</div>
+        </div>
+      </div>
+    </div>
+    <div class="home-ind"></div></div></div>`;
+
+/* pin sits in the logo's upper-right; pulse rings radiate from it.
+   Coords in % of the 132px slot, tuned to the logo's pin position. */
+const PIN={x:72,y:20};
+
+/* ── animation engine ──────────────────────────────────────────────────────── */
+(function(){
+  const el={
+    glow:document.getElementById('aGlow'), sweep:document.getElementById('aSweep'),
+    logo:document.getElementById('aLogo'), pinLayer:document.getElementById('aPinLayer'),
+    word:document.getElementById('aWord'), tag:document.getElementById('aTag'),
+    strip:document.getElementById('aStrip')
+  };
+  let timers=[],anims=[];
+  const clearAll=()=>{timers.forEach(clearTimeout);timers=[];anims.forEach(a=>{try{a.cancel()}catch(e){}});anims=[];};
+  const at=(ms,fn)=>timers.push(setTimeout(fn,ms));
+
+  function reset(){
+    el.glow.style.opacity=0;
+    el.sweep.style.opacity=0; el.sweep.style.backgroundPosition='180% 180%';
+    el.logo.style.transform='translateY(22px) scale(.9)'; el.logo.style.opacity=0;
+    el.word.style.opacity=0; el.word.style.transform='perspective(520px) rotateX(68deg) translateY(16px)';
+    el.tag.style.opacity=0; el.tag.style.letterSpacing='12px';
+    el.strip.style.opacity=0;
+    el.pinLayer.innerHTML='';
+  }
+
+  function finalFrame(){
+    el.glow.style.opacity=1; el.sweep.style.opacity=0;
+    el.logo.style.opacity=1; el.logo.style.transform='none';
+    el.word.style.opacity=1; el.word.style.transform='none';
+    el.tag.style.opacity=1; el.tag.style.letterSpacing='3.3px';
+    el.strip.style.opacity=1;
+  }
+
+  function ring(delay,scaleTo,px){
+    at(delay,()=>{
+      const r=document.createElement('div'); r.className='ring';
+      const size=px;
+      r.style.width=size+'px'; r.style.height=size+'px';
+      r.style.left=PIN.x+'%'; r.style.top=PIN.y+'%';
+      r.style.transform='translate(-50%,-50%) scale(.4)';
+      el.pinLayer.appendChild(r);
+      const a=r.animate(
+        [{transform:`translate(-50%,-50%) scale(.4)`,opacity:.9},
+         {transform:`translate(-50%,-50%) scale(${scaleTo})`,opacity:0}],
+        {duration:820,easing:'ease-out'});
+      a.onfinish=()=>r.remove(); anims.push(a);
+    });
+  }
+
+  function play(){
+    clearAll(); reset();
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){ finalFrame(); return; }
+
+    /* 1 · glow breathes in */
+    at(60,()=>{ el.glow.style.transition='opacity 620ms ease-out'; el.glow.style.opacity=1;
+      anims.push(el.glow.animate([{opacity:.4},{opacity:1}],{duration:900,easing:'ease-out',fill:'forwards'})); });
+
+    /* 2 · logo rises into place */
+    at(140,()=>{ el.logo.style.transition='transform 760ms cubic-bezier(.18,.9,.24,1), opacity 520ms ease-out';
+      el.logo.style.opacity=1; el.logo.style.transform='translateY(0) scale(1)'; });
+
+    /* 3 · light sweeps along the logo's own road (clipped to the tile) */
+    at(760,()=>{ el.sweep.style.opacity=1;
+      anims.push(el.sweep.animate(
+        [{backgroundPosition:'180% 180%',opacity:0},{backgroundPosition:'50% 50%',opacity:.9,offset:.5},{backgroundPosition:'-40% -40%',opacity:0}],
+        {duration:900,easing:'cubic-bezier(.4,0,.2,1)'})); });
+
+    /* 4 · pin lands: bounce + two pulse rings */
+    at(1180,()=>{ anims.push(el.logo.animate(
+        [{transform:'translateY(0) scale(1)'},{transform:'translateY(-4px) scale(1.02)'},{transform:'translateY(0) scale(1)'}],
+        {duration:520,easing:'cubic-bezier(.3,1.4,.5,1)'})); });
+    ring(1220,2.6,26); ring(1560,2.2,22);
+
+    /* 5 · wordmark rises out of the rotateX */
+    at(1360,()=>{ el.word.style.transition='transform 640ms cubic-bezier(.2,.9,.2,1), opacity 480ms ease-out';
+      el.word.style.opacity=1; el.word.style.transform='perspective(520px) rotateX(0deg) translateY(0)'; });
+
+    /* 6 · tagline tracks in */
+    at(1660,()=>{ el.tag.style.transition='letter-spacing 560ms cubic-bezier(.2,.8,.2,1), opacity 460ms ease-out';
+      el.tag.style.opacity=1; el.tag.style.letterSpacing='3.3px'; });
+
+    /* 7 · bottom road strip lights up + scrolls */
+    at(1560,()=>{ el.strip.style.transition='opacity 500ms ease-out'; el.strip.style.opacity=1;
+      el.strip.querySelector('.dash').style.animation='aDashScroll 1s linear infinite'; });
+
+    /* 8 · settle into a gentle float + glow pulse */
+    at(2000,()=>{ anims.push(el.logo.animate(
+        [{transform:'translateY(0)'},{transform:'translateY(-5px)'},{transform:'translateY(0)'}],
+        {duration:3600,easing:'ease-in-out',iterations:Infinity}));
+      anims.push(el.glow.animate([{opacity:.78},{opacity:1},{opacity:.78}],
+        {duration:3600,easing:'ease-in-out',iterations:Infinity})); });
+  }
+
+  document.getElementById('replayBtn').addEventListener('click',play);
+  if(document.fonts&&document.fonts.ready){document.fonts.ready.then(play);}else{play();}
+})();
+
+/* ── RIDE engine v2 · perspective road, racing bikes, burst, ember dissolve ── */
+(function(){
+  const HOR=SH*HORIZON;                       // horizon y in px (≈262)
+  const el={
+    glow:document.getElementById('rGlow'), ground:document.getElementById('rGround'),
+    surface:document.getElementById('rSurface'), edge:document.getElementById('rEdge'),
+    dashes:document.getElementById('rDashes'),
+    bikes:document.getElementById('rBikes'), flash:document.getElementById('rFlash'),
+    dissolve:document.getElementById('rDissolve'), embers:document.getElementById('rEmbers'),
+    logo:document.getElementById('rLogo'), pinLayer:document.getElementById('rPinLayer'),
+    word:document.getElementById('rWord'), tag:document.getElementById('rTag')
+  };
+  const SLOW=0.5;                              // playback rate: 0.5 = half speed
+  let timers=[],anims=[];
+  const clearAll=()=>{timers.forEach(clearTimeout);timers=[];anims.forEach(a=>{try{a.cancel()}catch(e){}});anims=[];};
+  const at=(ms,fn)=>timers.push(setTimeout(fn,ms*SLOW));
+  const dur=ms=>ms*SLOW;                        // scale animation durations too
+
+  /* depth map: d=0 at the horizon (far), d=1 at the bottom edge (near).
+     screenY and scale both fall out of d, so dashes/bikes/road stay glued. */
+  const screenY=d=>HOR+(SH-HOR)*Math.pow(d,1.7);
+  const scaleAt=d=>0.14+0.86*Math.pow(d,1.7);
+  const roadHalfW=d=>10+(SW*0.47-10)*Math.pow(d,0.9);   // half-width of road at depth d
+
+  // rear-view bike glyph: two wheels, a rider hump, a glowing tail light
+  const BIKE=`<svg viewBox="0 0 26 30" width="26" height="30" aria-hidden="true">
+    <g fill="#0c0b0d" stroke="#3a353d" stroke-width="1.2">
+      <circle cx="7" cy="24" r="4.6"/><circle cx="19" cy="24" r="4.6"/>
+    </g>
+    <path d="M7 24 L11 15 L15 15 L19 24" fill="#16141a" stroke="#453f49" stroke-width="1.2" stroke-linejoin="round"/>
+    <ellipse cx="13" cy="12" rx="5.2" ry="6.4" fill="#1c1a20"/>
+    <circle cx="13" cy="6.2" r="3.4" fill="#242129"/>
+    <rect class="tail" x="9.5" y="19" width="7" height="2.6" rx="1.3" fill="#FF3D0A"/>
+  </svg>`;
+
+  // build lane dashes along the road, each tagged with its depth
+  const DASHES=[];
+  function buildDashes(){
+    el.dashes.innerHTML=''; DASHES.length=0;
+    const N=9;
+    for(let i=0;i<N;i++){
+      const d=0.06+ (i/N)*0.94;                 // near-horizon → near-viewer
+      const el2=document.createElement('div'); el2.className='r-dash';
+      const w=Math.max(2,14*scaleAt(d));
+      el2.style.width=w+'px'; el2.style.height=Math.max(3,16*scaleAt(d))+'px';
+      el2.style.top=screenY(d)+'px';
+      el2.dataset.d=d;
+      el.dashes.appendChild(el2); DASHES.push(el2);
+    }
+  }
+
+  // spawn n bikes at staggered depths, offset laterally so they don't overlap
+  function makeBike(laneX,d){
+    const b=document.createElement('div'); b.className='bike'; b.innerHTML=BIKE;
+    b.style.width='26px'; b.style.height='30px';
+    b.style.marginLeft='-13px'; b.style.marginTop='-30px';
+    el.bikes.appendChild(b);
+    placeBike(b,laneX,d);
+    return b;
+  }
+  function placeBike(b,laneX,d){
+    const s=scaleAt(d), y=screenY(d);
+    const x=SW/2 + laneX*roadHalfW(d);          // laneX in [-1,1] across the road
+    b.style.transform=`translate(${x}px,${y}px) scale(${s})`;
+    b.style.opacity=Math.min(1,d*4);
+  }
+
+  function reset(){
+    el.glow.style.opacity=0;
+    el.ground.style.opacity=0; el.surface.style.opacity=0;
+    el.edge.style.opacity=0;
+    el.flash.style.opacity=0; el.flash.style.transform='scale(0)';
+    el.dissolve.style.opacity=0;
+    el.bikes.innerHTML=''; el.embers.innerHTML='';
+    el.logo.style.opacity=0; el.logo.style.transform='translateY(30px) scale(.82)';
+    el.word.style.opacity=0; el.word.style.transform='perspective(520px) rotateX(70deg) translateY(14px)';
+    el.tag.style.opacity=0; el.tag.style.letterSpacing='12px';
+    el.pinLayer.innerHTML='';
+    DASHES.forEach(x=>x.style.opacity=0);
+  }
+
+  function finalFrame(){
+    el.glow.style.opacity=1; el.ground.style.opacity=1; el.surface.style.opacity=1;
+    el.edge.style.opacity=1;
+    DASHES.forEach(x=>x.style.opacity=.7);
+    el.logo.style.opacity=1; el.logo.style.transform='none';
+    el.word.style.opacity=1; el.word.style.transform='none';
+    el.tag.style.opacity=1; el.tag.style.letterSpacing='3.3px';
+    el.flash.style.opacity=0; el.dissolve.style.opacity=0; el.bikes.innerHTML='';
+  }
+
+  function ring(delay,scaleTo,px){
+    at(delay,()=>{
+      const r=document.createElement('div'); r.className='ring';
+      r.style.width=px+'px'; r.style.height=px+'px';
+      r.style.left='50%'; r.style.top='30%';
+      r.style.transform='translate(-50%,-50%) scale(.4)';
+      el.pinLayer.appendChild(r);
+      const a=r.animate(
+        [{transform:'translate(-50%,-50%) scale(.4)',opacity:.9},
+         {transform:`translate(-50%,-50%) scale(${scaleTo})`,opacity:0}],
+        {duration:dur(820),easing:'ease-out'});
+      a.onfinish=()=>r.remove(); anims.push(a);
+    });
+  }
+
+  // the road shatters: embers spawn across the surface and rise toward the WR
+  function shatter(){
+    const N=26;
+    for(let i=0;i<N;i++){
+      const d=0.1+Math.random()*0.9;
+      const e=document.createElement('div'); e.className='r-ember';
+      const sz=2+Math.random()*3.5;
+      e.style.width=sz+'px'; e.style.height=sz+'px';
+      e.style.background=i%3?'#FF8A2A':'#FFD9A0';
+      e.style.boxShadow='0 0 6px rgba(255,120,30,.9)';
+      el.embers.appendChild(e);
+      const x=SW/2+(Math.random()*2-1)*roadHalfW(d)*0.9;
+      const y=screenY(d);
+      const drift=(Math.random()*2-1)*30;
+      const riseTo=HOR-40-Math.random()*70;      // up toward where the WR sits
+      const a=e.animate(
+        [{transform:`translate(${x}px,${y}px) scale(1)`,opacity:0},
+         {transform:`translate(${x}px,${y}px) scale(1)`,opacity:.95,offset:.12},
+         {transform:`translate(${x+drift}px,${(y+riseTo)/2}px) scale(.9)`,opacity:.8,offset:.55},
+         {transform:`translate(${SW/2+drift*0.4}px,${riseTo}px) scale(.2)`,opacity:0}],
+        {duration:dur(900+Math.random()*500),delay:dur(Math.random()*260),easing:'cubic-bezier(.3,.6,.4,1)'});
+      anims.push(a);
+      a.onfinish=()=>e.remove();
+    }
+  }
+
+  function play(){
+    clearAll(); reset(); buildDashes();
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){ finalFrame(); return; }
+
+    /* 1 · glow + ground fade in */
+    at(40,()=>{ el.glow.style.transition=`opacity ${dur(700)}ms ease-out`; el.glow.style.opacity=1; });
+    at(60,()=>{ el.ground.style.transition=`opacity ${dur(600)}ms ease-out`; el.ground.style.opacity=1; });
+
+    /* 2 · the road paves itself outward from the horizon toward the viewer */
+    at(240,()=>{ el.surface.style.transition=`opacity ${dur(520)}ms ease-out`; el.surface.style.opacity=1; });
+    at(320,()=>{ el.edge.style.transition=`opacity ${dur(760)}ms cubic-bezier(.3,.8,.3,1)`; el.edge.style.opacity=1; });
+
+    /* 3 · lane dashes light up, far ones first */
+    DASHES.forEach((x,i)=>at(420+i*38,()=>{ x.style.transition=`opacity ${dur(260)}ms ease-out`; x.style.opacity=.7; }));
+
+    /* 4 · three bikes launch from behind the camera and race toward the horizon */
+    const lanes=[-0.55,0.15,0.62];
+    const bikes=lanes.map(laneX=>({b:makeBike(laneX,1.0),laneX,d:1.0}));
+    const RIDE=dur(1500), START=520;
+    bikes.forEach((bk,i)=>{
+      at(START+i*130,()=>{
+        const t0=performance.now();
+        const step=()=>{
+          const p=Math.min(1,(performance.now()-t0)/RIDE);
+          bk.d=1.0-0.94*p;                        // ease from near → horizon
+          placeBike(bk.b,bk.laneX,bk.d);
+          if(p<1 && bk.d>0.06) requestAnimationFrame(step);
+          else bk.b.style.opacity=0;
+        };
+        requestAnimationFrame(step);
+      });
+    });
+    const LEAD=START+1500+260;                    // when the lead bike hits the horizon
+
+    /* 5 · lead bike reaches the horizon → flash burst */
+    at(LEAD,()=>{
+      el.flash.style.opacity=1;
+      anims.push(el.flash.animate(
+        [{transform:'scale(.2)',opacity:0},{transform:'scale(1.1)',opacity:.95,offset:.4},
+         {transform:'scale(1.7)',opacity:0}],
+        {duration:dur(640),easing:'cubic-bezier(.2,.7,.3,1)'}));
+    });
+
+    /* 6 · the road shatters into embers that rise into the WR */
+    at(LEAD+60,()=>{ shatter();
+      el.surface.style.transition=`opacity ${dur(700)}ms ease-out`; el.surface.style.opacity=0;
+      el.edge.style.transition=`opacity ${dur(600)}ms ease-out`; el.edge.style.opacity=0;
+      DASHES.forEach(x=>{ x.style.transition=`opacity ${dur(500)}ms ease-out`; x.style.opacity=0; });
+    });
+    at(LEAD+120,()=>{ el.bikes.innerHTML=''; });
+    at(LEAD+300,()=>{ el.dissolve.style.transition=`opacity ${dur(700)}ms ease-out`; el.dissolve.style.opacity=1; });
+
+    /* 7 · WR rides out of the horizon */
+    at(LEAD+180,()=>{ el.logo.style.transition=`transform ${dur(780)}ms cubic-bezier(.16,1.02,.3,1), opacity ${dur(480)}ms ease-out`;
+      el.logo.style.opacity=1; el.logo.style.transform='translateY(0) scale(1)'; });
+
+    /* 8 · pin pulse */
+    at(LEAD+760,()=>{ anims.push(el.logo.animate(
+        [{transform:'translateY(0) scale(1)'},{transform:'translateY(-4px) scale(1.03)'},{transform:'translateY(0) scale(1)'}],
+        {duration:dur(520),easing:'cubic-bezier(.3,1.4,.5,1)'})); });
+    ring(LEAD+800,2.6,26); ring(LEAD+1140,2.2,22);
+
+    /* 9 · wordmark + tagline settle */
+    at(LEAD+760,()=>{ el.word.style.transition=`transform ${dur(640)}ms cubic-bezier(.2,.9,.2,1), opacity ${dur(480)}ms ease-out`;
+      el.word.style.opacity=1; el.word.style.transform='perspective(520px) rotateX(0deg) translateY(0)'; });
+    at(LEAD+1060,()=>{ el.tag.style.transition=`letter-spacing ${dur(560)}ms cubic-bezier(.2,.8,.2,1), opacity ${dur(460)}ms ease-out`;
+      el.tag.style.opacity=1; el.tag.style.letterSpacing='3.3px'; });
+
+    /* 10 · settle into float + glow pulse */
+    at(LEAD+1400,()=>{ anims.push(el.logo.animate(
+        [{transform:'translateY(0)'},{transform:'translateY(-5px)'},{transform:'translateY(0)'}],
+        {duration:dur(3600),easing:'ease-in-out',iterations:Infinity}));
+      anims.push(el.glow.animate([{opacity:.8},{opacity:1},{opacity:.8}],
+        {duration:dur(3600),easing:'ease-in-out',iterations:Infinity})); });
+  }
+
+  document.getElementById('replayRideBtn').addEventListener('click',play);
+  if(document.fonts&&document.fonts.ready){document.fonts.ready.then(play);}else{play();}
+})();
+</script>
+<style>
+@keyframes curDash{from{transform:translateX(0)}to{transform:translateX(-42px)}}
+@keyframes aDashScroll{from{transform:translateX(0)}to{transform:translateX(-84px)}}
+</style>
+</body>
+</html>

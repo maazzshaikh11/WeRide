@@ -1,0 +1,149 @@
+
+> weride@0.1.0 test
+> jest --workers=2 --runInBand --silent
+
+PASS __tests__/permsScreen.test.tsx
+PASS __tests__/planFlow.test.tsx (6.564 s)
+PASS __tests__/liveFlow.test.tsx (5.862 s)
+PASS __tests__/crewScreens.test.tsx
+PASS __tests__/sosOverlays.test.tsx
+PASS __tests__/meScreens.test.tsx (16.692 s)
+PASS __tests__/contactScreen.test.tsx
+PASS __tests__/RouteSheet.test.tsx
+PASS __tests__/rideHomeScreen.test.tsx (15.326 s)
+PASS __tests__/splashPromiseScreens.test.tsx (13.926 s)
+PASS __tests__/profileScreen.test.tsx
+PASS __tests__/authPhoneScreen.test.tsx
+PASS __tests__/authOtpScreen.test.tsx
+PASS __tests__/security.test.ts
+PASS __tests__/liveScreen.test.tsx (13.94 s)
+PASS __tests__/rollCall.test.ts
+PASS __tests__/permissionsService.test.ts
+PASS __tests__/phoneDigits.test.ts
+PASS __tests__/mapScreen.test.tsx (5.424 s)
+PASS __tests__/stopArriveScreens.test.tsx
+PASS __tests__/responsiveLayouts.test.tsx
+PASS __tests__/meetupScreen.test.tsx
+PASS __tests__/authEmailScreen.test.tsx
+PASS __tests__/logRecapScreens.test.tsx (10.965 s)
+PASS __tests__/sosFab.test.tsx
+PASS __tests__/rideSheets.test.tsx
+PASS __tests__/crashWatcher.test.tsx
+PASS __tests__/routeOverlay.test.tsx
+PASS __tests__/hazardSheet.test.tsx
+PASS __tests__/drillScreen.test.tsx
+PASS __tests__/flGating.test.tsx
+PASS __tests__/rollOutOverlay.test.tsx
+PASS __tests__/eta_panel_updates.test.tsx
+PASS __tests__/weather.test.ts
+PASS __tests__/crewStartScreen.test.tsx
+PASS __tests__/permsSheet.test.tsx
+PASS __tests__/rideTracking.test.ts
+PASS __tests__/networkBanner.test.ts
+PASS __tests__/useRouteFit.test.tsx
+PASS __tests__/zzEp.test.ts
+PASS __tests__/sosFlowService.test.ts
+PASS __tests__/rideSession.test.ts
+PASS __tests__/responsiveScreens.test.tsx
+PASS __tests__/liveControls.test.tsx
+PASS __tests__/crewRides.test.ts
+PASS __tests__/overlayTheme.test.tsx
+PASS __tests__/units.test.ts
+PASS __tests__/seedAccount.test.ts
+PASS __tests__/zzPlt.test.ts
+PASS __tests__/rideFlowServices.test.ts
+PASS __tests__/turnService.test.ts
+PASS __tests__/voiceChannel.test.ts
+PASS __tests__/rideMembershipLost.test.tsx
+PASS __tests__/routeAlternatives.test.tsx
+PASS __tests__/sheetAboveTabs.test.tsx
+PASS __tests__/themeSystem.test.tsx
+PASS __tests__/rideRecorder.test.ts
+PASS __tests__/riderMarker.test.tsx
+PASS __tests__/toast.test.tsx
+PASS __tests__/signalSheet.test.tsx
+PASS __tests__/ownLocationPublisher.test.ts
+PASS __tests__/authService.test.ts
+PASS __tests__/secureStorage.test.ts
+PASS __tests__/uiBlocks.test.tsx
+PASS __tests__/bootScreen.test.tsx
+PASS __tests__/joinCodes.test.ts
+PASS __tests__/typography.test.ts
+PASS __tests__/rideHero.test.ts
+
+ReferenceError: You are trying to `import` a file after the Jest environment has been torn down. From __tests__/rideLifecycle.test.tsx.
+
+      64 |   if (client && clientKey === key) return Promise.resolve();
+      65 |   // A join for this very ride is already in flight (the screen and the ride
+    > 66 |   // bridge both ask for it): wait for that one instead of opening a second mic.
+         |                   ^
+      67 |   if (starting && startingKey === key) return starting;
+      68 |   // Another ride: release the old microphone before taking the new one.
+      69 |   if (client && clientKey !== key) void stopVoice();
+
+      at src/hooks/useVoiceChannel.ts:66:19
+      at asyncGeneratorStep (node_modules/@babel/runtime/helpers/asyncToGenerator.js:3:17)
+      at _next (node_modules/@babel/runtime/helpers/asyncToGenerator.js:17:9)
+PASS __tests__/rideLifecycle.test.tsx
+PASS __tests__/rideRequestService.test.ts
+PASS __tests__/loudspeaker.test.ts
+PASS __tests__/liveAvatar.test.tsx
+PASS __tests__/geoUtils.test.ts
+PASS __tests__/ui.test.tsx
+PASS __tests__/zzBoth.test.ts
+PASS __tests__/globalToasts.test.tsx
+PASS __tests__/infoCards.test.tsx
+PASS __tests__/rideService.test.ts
+PASS __tests__/sosFormat.test.ts
+PASS __tests__/sosDistanceLine.test.ts
+PASS __tests__/crewUtils.test.ts
+PASS __tests__/liveGeometry.test.ts
+PASS __tests__/mapFit.test.ts
+PASS __tests__/mapboxConfig.test.ts
+PASS __tests__/logo.test.tsx
+PASS __tests__/theme.test.ts
+PASS __tests__/crewService.test.ts
+PASS __tests__/rideLogService.test.ts
+PASS __tests__/prefsStore.test.ts
+PASS __tests__/appStore.test.ts
+PASS __tests__/textPolicy.test.ts
+PASS __tests__/ridersStore.test.ts
+PASS __tests__/geocode.test.ts
+PASS __tests__/roadTheme.test.tsx
+PASS __tests__/planUtils.test.ts
+PASS __tests__/logStats.test.ts
+PASS __tests__/secureRoot.test.tsx (6.762 s)
+PASS __tests__/liveLayout.test.ts
+PASS __tests__/sosSms.test.ts
+PASS __tests__/userNames.test.ts
+PASS __tests__/fonts.test.ts
+PASS __tests__/useThrottledValue.test.tsx
+PASS __tests__/myPosition.test.ts
+PASS __tests__/liveRide.test.ts
+PASS __tests__/sun.test.ts
+PASS __tests__/responsive.test.ts
+PASS __tests__/palettes.test.ts
+PASS __tests__/orientationPolicy.test.ts
+PASS __tests__/endpoints.test.ts
+PASS __tests__/rideCardUtils.test.ts
+PASS __tests__/routeProgress.test.ts
+PASS __tests__/crashDetector.test.ts
+PASS __tests__/useGroupRideSocket.test.tsx
+PASS __tests__/userService.test.ts
+PASS __tests__/zzRes.test.ts
+PASS __tests__/phoneMask.test.ts
+PASS __tests__/rideGeometry.test.ts
+PASS __tests__/idTokenAuth.test.ts
+PASS __tests__/presenceState.test.ts
+PASS __tests__/sosListener.test.tsx
+PASS __tests__/recalcGuard.test.ts
+PASS __tests__/zzSock.test.ts
+PASS __tests__/authErrors.test.ts
+
+Test Suites: 123 passed, 123 total
+Tests:       1875 passed, 1875 total
+Snapshots:   0 total
+Time:        226.12 s, estimated 393 s
+Jest did not exit one second after the test run has completed.
+
+'This usually means that there are asynchronous operations that weren't stopped in your tests. Consider running Jest with `--detectOpenHandles` to troubleshoot this issue.

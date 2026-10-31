@@ -35,6 +35,45 @@ export function injectApiKeyIntoStyle(node: unknown, apiKey: string): unknown {
 
 const cache = new Map<string, Record<string, unknown>>();
 
+/** Append the api_key to a URL unless it is already present. */
+function keyifyUrl(url: string, apiKey: string): string {
+  return url.includes('api_key=')
+    ? url
+    : url + (url.includes('?') ? '&' : '?') + 'api_key=' + apiKey;
+}
+
+/**
+ * MapLibre-react-native's style mapper cannot build vector sources declared
+ * with `url` (it constructs a GeoJsonSource with null data and crashes,
+ * `GeoJsonSource.<init> parameter url`). Rewrite such sources by fetching the
+ * TileJSON and inlining the tile templates instead — the spec-safe
+ * representation. Every emitted URL carries the api_key (Ola's tile templates
+ * do not include it).
+ */
+async function resolveVectorSources(
+  style: Record<string, unknown>,
+  apiKey: string,
+): Promise<void> {
+  const sources = (style.sources ?? {}) as Record<string, Record<string, unknown>>;
+  await Promise.all(
+    Object.entries(sources).map(async ([name, src]) => {
+      if (src.type !== 'vector' || typeof src.url !== 'string' || src.tiles) {
+        return;
+      }
+      const res = await fetch(src.url);
+      if (!res.ok) {
+        throw new Error(`Ola TileJSON "${name}" → HTTP ${res.status}`);
+      }
+      const tj = (await res.json()) as { tiles?: string[]; bounds?: number[] };
+      delete src.url;
+      if (tj.tiles?.length) {
+        src.tiles = tj.tiles.map((t) => keyifyUrl(t, apiKey));
+        if (tj.bounds) src.bounds = tj.bounds;
+      }
+    }),
+  );
+}
+
 /**
  * Load the authed Ola vector style. Throws on fetch error or missing key so
  * the caller can surface a clear message instead of a blank map.
@@ -53,6 +92,7 @@ export async function loadOlaStyle(
     throw new Error(`Ola Maps style "${styleName}" → HTTP ${res.status} (check OLA_MAPS_API_KEY)`);
   }
   const style = injectApiKeyIntoStyle(await res.json(), apiKey) as Record<string, unknown>;
+  await resolveVectorSources(style, apiKey);
   cache.set(cacheKey, style);
   return style;
 }

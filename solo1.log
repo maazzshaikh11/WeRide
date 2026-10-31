@@ -1,0 +1,11 @@
+
+> weride@0.1.0 test
+> jest meScreens prefsScreen profileScreen --silent -- --maxWorkers=1
+
+PASS __tests__/profileScreen.test.tsx (8.805 s)
+PASS __tests__/meScreens.test.tsx (15.546 s)
+
+Test Suites: 2 passed, 2 total
+Tests:       78 passed, 78 total
+Snapshots:   0 total
+Time:        16.289 s, estimated 20 s

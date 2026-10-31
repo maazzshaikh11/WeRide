@@ -68,6 +68,7 @@ jest.mock('@env', () => ({
   WS_GATEWAY_URL: 'ws://localhost:8080',
   GOOGLE_MAPS_API_KEY: undefined,
   OLA_MAPS_API_KEY: 'test-ola-key',
+  WHETHER_API_KEY: undefined,
 }));
 
 // MapScreen loads the Ola vector style; keep unit tests offline.

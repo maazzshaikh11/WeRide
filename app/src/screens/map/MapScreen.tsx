@@ -99,8 +99,13 @@ const OLA_STYLE_NAMES = {
 // come from liveLayout() (live/liveLayout.ts): the header, status plate, side buttons, cluster and controls below are
 // all laid out from them, so a short screen or glove mode changes them in one place.
 const NETWORK_BANNER_H = 64;                          // reserved height of the banner (toasts stack below it)
-const FOLLOW_ZOOM = 16.5;
+const FOLLOW_ZOOM = 17;   // locked close-up (spec: 17-18)
 const FOLLOW_PITCH = 55; // tilted, on-route perspective (MapLibre max 60)
+
+/** Awaits `ms`, resolving early (to no-op) if the intro was cancelled. */
+function live_wait(ms: number, live: { v: boolean }): Promise<void> {
+  return new Promise((resolve) => setTimeout(() => resolve(), ms));
+}
 const GROUP_VIEW_MS = 7000;                           // GROUP button: fit everyone for 7 s, then follow again
 const PRESENCE_MS = 15000;                            // own presence (riding) is refreshed this often while live
 const GAP_EVENT_M = 500;                              // the recorded "gap" event starts past this spread
@@ -375,6 +380,22 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     padding,
   });
 
+  // TEMP diagnostic: is the navigator's coordinate drifting, or is it a render artifact?
+  const lastLocLog = useRef(0);
+  useEffect(() => {
+    const now = Date.now();
+    if (!lastValidLocation || now - lastLocLog.current < 2000) return;
+    lastLocLog.current = now;
+    console.error(
+      '[loc] own fix:',
+      lastValidLocation.lat.toFixed(7),
+      lastValidLocation.lng.toFixed(7),
+      'acc', lastValidLocation.accuracy_m?.toFixed?.(1),
+      'speed', lastValidLocation.speed_mps?.toFixed?.(2),
+      'hdg', lastValidLocation.heading_deg?.toFixed?.(0),
+    );
+  }, [lastValidLocation]);
+
   // No route to frame (yet): put the camera on the rider instead of leaving it at
   // MapLibre's default world view.
   useEffect(() => {
@@ -396,24 +417,62 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // platform takes over — repeated animated setCamera calls re-stop the native camera
   // mid-animation and MapLibre RN dies with "Text strings must be rendered within a
   // <Text> component" (crash on ride-screen open).
-  const previewDone = useRef(false);
+  // Own navigator position as a one-point GeoJSON — the GL paint is glued to it exactly.
+  const ownAvatarPoint = useMemo(() => {
+    if (!lastValidLocation) return null;
+    return {
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature',
+        id: 'me',
+        properties: { talking: voice.talking ? 1 : 0 },
+        geometry: { type: 'Point', coordinates: [lastValidLocation.lng, lastValidLocation.lat] },
+      }],
+    };
+  }, [lastValidLocation?.lat, lastValidLocation?.lng, voice.talking]);
+
+  const locRef = useRef(lastValidLocation);
+  locRef.current = lastValidLocation;
+  const introDone = useRef(false);
   useEffect(() => {
-    // Once per ride-screen open: the server hands every recalculation a NEW route_id
-    // (astar.js:489), so keying on it would yank the camera out of follow mode on
-    // every recalculation.
-    if (!mapReady || previewDone.current || fitPoints.length === 0) return;
+    // Once per ride-screen open.
+    if (!mapReady || introDone.current || fitPoints.length === 0) return;
     const plan = planFitCenter(fitPoints);
     if (!plan) return;
-    previewDone.current = true;
-    setFollowPref(false); // hold the overview
-    cameraRef.current?.setCamera({
-      centerCoordinate: plan.center,
-      zoomLevel: plan.zoom,
-      animationDuration: 1200,
-      animationMode: 'easeTo',
-    });
-    const t = setTimeout(() => setFollowPref(true), 1600); // resume native follow
-    return () => clearTimeout(t);
+    introDone.current = true;
+    const live = { v: false };
+    setFollowPref(false); // the cinematic intro owns the camera
+    (async () => {
+      const cam = cameraRef.current;
+      if (!cam) { setFollowPref(true); return; }
+      // 1 · hold behind your arrow
+      const start = locRef.current;
+      if (start) {
+        cam.setCamera({
+          centerCoordinate: [start.lng, start.lat],
+          zoomLevel: 17, pitch: FOLLOW_PITCH,
+          animationDuration: 900, animationMode: 'easeTo',
+        });
+      }
+      await live_wait(1300, live); if (live.v) return; // beat finished before the next starts
+      // 2 · takeoff: lift to the whole route
+      cam.setCamera({
+        centerCoordinate: plan.center, zoomLevel: plan.zoom,
+        animationDuration: 1900, animationMode: 'flyTo',
+      });
+      await live_wait(2500, live); if (live.v) return;
+      // 3 · swoop back behind your arrow
+      const loc = locRef.current;
+      if (!loc) { setFollowPref(true); return; }
+      cam.setCamera({
+        centerCoordinate: [loc.lng, loc.lat], zoomLevel: FOLLOW_ZOOM,
+        pitch: FOLLOW_PITCH, heading: loc.heading_deg ?? 0,
+        animationDuration: 1900, animationMode: 'flyTo',
+      });
+      await live_wait(2500, live); if (live.v) return;
+      setFollowPref(true); // native follow takes over
+    })();
+    return () => { live.v = true; };
   }, [mapReady, fitPoints]);
 
   // Recenter control: toggles between "frame the route" and "follow me".
@@ -724,16 +783,29 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />
         <SosOverlayMapLayer groupId={groupId} userId={userId ?? undefined} onSosEventsChange={onSosEventsChange} />
         <RouteOverlay groupId={groupId} />
-        {/* The rider's own navigator arrow, with the live distance label to its right. */}
+        {/* Own navigator: rendered by the map engine (GL), not a platform MarkerView —
+            platform views swim during zoom with tilt. Same colours as the avatar. */}
         {lastValidLocation ? (
-          <MapLibreGL.MarkerView
-            id="own-avatar"
-            coordinate={[lastValidLocation.lng, lastValidLocation.lat]}
-            anchor={{ x: 0.5, y: 0.5 }}
-            allowOverlap
-          >
-            <LiveAvatar label={gapLabel} talking={voice.talking} headingDeg={lastValidLocation.heading_deg} />
-          </MapLibreGL.MarkerView>
+          <MapLibreGL.ShapeSource id="own-avatar-source" shape={ownAvatarPoint as any}>
+            <MapLibreGL.CircleLayer
+              id="own-avatar-halo"
+              style={{ circleRadius: 18, circleColor: 'rgba(255,255,255,0.55)', circlePitchAlignment: 'map' }}
+            />
+            <MapLibreGL.CircleLayer
+              id="own-avatar-ring"
+              style={{
+                circleRadius: 13,
+                circleColor: ['case', ['==', ['get', 'talking'], 1], road.ok, road.bg],
+                circleStrokeColor: road.pri,
+                circleStrokeWidth: 3,
+                circlePitchAlignment: 'map',
+              }}
+            />
+            <MapLibreGL.CircleLayer
+              id="own-avatar-core"
+              style={{ circleRadius: 8, circleColor: road.pri, circlePitchAlignment: 'map' }}
+            />
+          </MapLibreGL.ShapeSource>
         ) : null}
       </MapLibreGL.MapView>
 

@@ -34,7 +34,16 @@ jest.mock('@app/services/ownLocationPublisher', () => ({
 }));
 
 jest.mock('@app/services/socketService', () => ({
-  getLocationSocket: jest.fn().mockReturnValue({ emit: jest.fn() }),
+  // The ride subscribes to the crew room as soon as tracking starts, so the mock
+  // needs the socket.io event API, not just emit().
+  getLocationSocket: jest.fn().mockReturnValue({
+    emit: jest.fn(),
+    on: jest.fn(),
+    off: jest.fn(),
+    connect: jest.fn(),
+    disconnect: jest.fn(),
+    connected: false,
+  }),
 }));
 
 jest.mock('@app/services/sosSms', () => ({ requestSmsPermission: jest.fn().mockResolvedValue(true) }));

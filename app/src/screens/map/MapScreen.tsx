@@ -153,11 +153,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // Ola vector style for the current theme; the MapView renders MapLibre's
   // default style for the moment before this resolves (tiles, not black).
   const [olaStyle, setOlaStyle] = useState<Record<string, unknown> | null>(null);
+  const [olaStyleError, setOlaStyleError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     loadOlaStyle(OLA_STYLE_NAMES[scheme], OLA_MAPS_API_KEY)
-      .then((s) => { if (alive) setOlaStyle(s); })
-      .catch((e) => console.warn('[map] Ola style load failed:', e));
+      .then((s) => { if (alive) { setOlaStyle(s); setOlaStyleError(null); } })
+      .catch((e) => { if (alive) setOlaStyleError(e.message); });
     return () => { alive = false; };
   }, [scheme]);
   const styles = useStyles(({ road: r, roadType: t }) => ({
@@ -175,6 +176,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     controls: { position: 'absolute', flexDirection: 'row', gap: CONTROL_GAP, zIndex: 25 },
     controlsRow: { flexDirection: 'row', gap: CONTROL_GAP },
     noGroup: { flex: 1, backgroundColor: r.bg, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 8 },
+    mapError: {position: 'absolute', top: 96, left: 16, right: 16, zIndex: 25, backgroundColor: 'rgba(180,40,40,0.92)', borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12},
+    mapErrorText: {color: '#fff', textAlign: 'center', fontSize: 13},
     noGroupTitle: { ...t.h2 },
     noGroupSub: { ...t.body, textAlign: 'center' },
   }));
@@ -606,6 +609,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
 
   return (
     <View style={styles.container}>
+      {/* A failed Ola style must not look like a working map: say so. */}
+      {olaStyleError ? (
+        <View style={styles.mapError} pointerEvents="none">
+          <Text style={styles.mapErrorText}>{`Map tiles unavailable: ${olaStyleError}`}</Text>
+        </View>
+      ) : null}
       {/* Layer 0 — Map */}
       <MapLibreGL.MapView
         style={styles.map}

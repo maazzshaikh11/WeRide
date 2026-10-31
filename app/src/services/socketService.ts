@@ -45,12 +45,17 @@ export function createAuthedSocket(url: string, tokenSource: TokenSource = getId
   });
   socket.on('connect_error', (err: Error) => {
     if (err?.message === 'unauthorized') forceRefresh = true;
+    console.error('[socket] connect_error:', err?.message);
   });
   socket.on('disconnect', (reason: string) => {
+    console.error('[socket] disconnected:', reason);
     if (reason === 'io server disconnect') {
       forceRefresh = true;
       socket.connect();
     }
+  });
+  socket.on('connect', () => {
+    console.error('[socket] connected');
   });
   return socket;
 }

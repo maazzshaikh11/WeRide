@@ -99,7 +99,9 @@ const OLA_STYLE_NAMES = {
 // come from liveLayout() (live/liveLayout.ts): the header, status plate, side buttons, cluster and controls below are
 // all laid out from them, so a short screen or glove mode changes them in one place.
 const NETWORK_BANNER_H = 64;                          // reserved height of the banner (toasts stack below it)
-const FOLLOW_ZOOM = 16;
+const FOLLOW_ZOOM = 16.5;
+const FOLLOW_PITCH = 55; // tilted, on-route perspective (MapLibre max 60)
+const ROUTE_PREVIEW_MS = 2000; // how long the whole-route preview is held before following
 const GROUP_VIEW_MS = 7000;                           // GROUP button: fit everyone for 7 s, then follow again
 const PRESENCE_MS = 15000;                            // own presence (riding) is refreshed this often while live
 const GAP_EVENT_M = 500;                              // the recorded "gap" event starts past this spread
@@ -351,7 +353,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   );
   const fitPoints = useMemo(() => fitPointsFor(route, plan), [route, plan]);
   const signature = useMemo(() => fitSignature(plan, route != null), [plan, route]);
-  const following = followPref ?? fitPoints.length === 0;
+  // Follow the rider by default (the immersive on-route view: close zoom, tilted,
+  // heading-aligned). The FIT button frames the whole route on demand. FIT used to be
+  // the default whenever a route existed, which put the camera at zoom ~10 on a 30 km
+  // route — the rider was a 3-pixel arrow and panning/zooming looked like the rider
+  // was moving around.
+  //
+  // When the ride starts with a route, the Google-Maps sequence plays once: the rider's
+  // position first, then a glide out to the whole route, then back in to follow along it.
+  const [introDone, setIntroDone] = useState(false);
+  const following = followPref ?? (introDone || fitPoints.length === 0);
   const padding = useMemo(
     () =>
       fitPadding({
@@ -382,6 +393,33 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       animationDuration: 600,
     });
   }, [mapReady, following, fitPoints.length, lastValidLocation]);
+
+  // Immersive follow: our own EKF-filtered fix drives the camera — the rider stays
+  // centred, the map is tilted and rotated to the direction of travel. MapLibre's own
+  // follow-camera needs its native location puck mounted (which would double our
+  // marker) and, without it, stayed at the default world view.
+  useEffect(() => {
+    if (!mapReady || !following || groupView) return;
+    const loc = lastValidLocation;
+    if (!loc) return;
+    cameraRef.current?.setCamera({
+      centerCoordinate: [loc.lng, loc.lat],
+      zoomLevel: FOLLOW_ZOOM,
+      pitch: FOLLOW_PITCH,
+      heading: loc.heading_deg ?? 0,
+      animationDuration: 900,
+      animationMode: 'easeTo',
+    });
+  }, [mapReady, following, groupView, lastValidLocation]);
+
+  // Start-of-ride sequence: hold the route preview (useRouteFit frames the whole route
+  // while `following` is false), then hand over to the follow camera, which flies back
+  // in to the rider and tracks along the route.
+  useEffect(() => {
+    if (!mapReady || introDone || fitPoints.length === 0) return;
+    const t = setTimeout(() => setIntroDone(true), ROUTE_PREVIEW_MS);
+    return () => clearTimeout(t);
+  }, [mapReady, introDone, fitPoints.length]);
 
   // Recenter control: toggles between "frame the route" and "follow me".
   const toggleFollow = useCallback(() => {
@@ -656,32 +694,33 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         onDidFinishLoadingMap={() => {
           setMapReady(true);
         }}
+        onRegionDidChange={(e) => {
+          const p = e?.properties as unknown as
+            | { zoomLevel?: number; isUserInteraction?: boolean; animated?: boolean }
+            | undefined;
+          // A gesture by the rider takes the camera off follow: keep the view they
+          // chose instead of snapping back on the next fix.
+          if (p?.isUserInteraction && !p?.animated) {
+            markFitted();
+            setFollowPref(false);
+          }
+        }}
       >
-        <MapLibreGL.Camera
+        {/* The native location puck is NOT mounted: the camera is driven by our own
+            EKF-filtered fix (see the follow effect), so the only marker is our avatar. */}
+        {/* Immersive follow: our own filtered fix drives the camera, so the rider is
+            always centred, tilted and rotated to the direction of travel. MapLibre's own
+            follow-camera needs the native location puck mounted, which would double the
+            marker and left the camera at the default world view when it was not. */}        <MapLibreGL.Camera
           ref={cameraRef}
-          // Gated on mapReady: engaging follow before the style has finished
-          // loading makes the native location component touch the
-          // `mapboxUserLocation` source while it is not in the style yet, which
-          // Mapbox reports as "Map load failed" (a dev LogBox error).
-          followUserLocation={mapReady && following && !groupView}
-          followUserMode={MapLibreGL.UserTrackingMode.FollowWithHeading}
-          followZoomLevel={FOLLOW_ZOOM}
-          onUserTrackingModeChange={(e) => {
-            // The rider dragged the map out of follow mode: leave the camera
-            // where they put it instead of snapping back to the route.
-            if (!e.nativeEvent.payload.followUserLocation) {
-              markFitted();
-              setFollowPref(false);
-            }
+          defaultSettings={{
+            centerCoordinate: lastValidLocation
+              ? [lastValidLocation.lng, lastValidLocation.lat]
+              : [72.9773, 19.2307],
+            zoomLevel: FOLLOW_ZOOM,
+            pitch: FOLLOW_PITCH,
           }}
         />
-        {/* The system puck only until our own avatar (below) has a fix to sit on.
-            Mounting UserLocation before the style loads makes Mapbox report
-            "Source mapboxUserLocation is not in style" (a dev LogBox error), so
-            it waits for mapReady exactly like the camera follow below. */}
-        {mapReady && !lastValidLocation ? (
-          <MapLibreGL.UserLocation showsUserHeadingIndicator visible />
-        ) : null}
         {/* Layer 1 — map overlays */}
         <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
         <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />
@@ -779,8 +818,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       <View style={[styles.sideColumn, { top: topInset + layout.sideGap, right: hudX, gap: layout.sideGap }]} pointerEvents="box-none">
         <SideButton icon="group" label="GROUP" active={groupView} onPress={showGroup} accessibilityLabel="Show the whole group" testID="side-group" />
         <SideButton
-          icon={following ? 'gps' : 'target'}
-          label={following ? 'FOLLOW' : 'FIT'}
+          icon={following ? 'target' : 'gps'}
+          label={following ? 'FIT' : 'FOLLOW'}
           active={following}
           onPress={toggleFollow}
           accessibilityLabel={following ? 'Show the whole route' : 'Follow my location'}

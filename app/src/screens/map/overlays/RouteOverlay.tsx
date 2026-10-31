@@ -36,6 +36,9 @@ interface Props {
 
 /** Pin ink on the map: near-white labels / discs and the dark casing tone (demo road: dark casing + accent line). */
 const PIN_LIGHT = '#FFFFFF';
+/** The destination marker is green (the "arrived" colour), independent of the theme accent. */
+const DESTINATION_GREEN = '#1DB954';
+const DESTINATION_GREEN_DARK = '#0E7A38';
 const NIGHT_CASING = '#050605';
 
 // How far the rider must have walked since the last route before the drawn line
@@ -408,7 +411,8 @@ export default function RouteOverlay({ groupId }: Props) {
               circleStrokeWidth: 4,
             }}
           />
-          {/* Destination: ember disc inside a white ring — larger than the start */}
+          {/* Destination: green disc inside a white ring, with a darker green core —
+              the "you have arrived" marker (Google shows a green pin here). */}
           <MapLibreGL.CircleLayer
             id="pinEndRing"
             filter={['==', ['get', 'kind'], 'end']}
@@ -417,7 +421,12 @@ export default function RouteOverlay({ groupId }: Props) {
           <MapLibreGL.CircleLayer
             id="pinEnd"
             filter={['==', ['get', 'kind'], 'end']}
-            style={{ circleRadius: 9.5, circleColor: ROUTE_COLOR }}
+            style={{ circleRadius: 11, circleColor: DESTINATION_GREEN }}
+          />
+          <MapLibreGL.CircleLayer
+            id="pinEndCore"
+            filter={['==', ['get', 'kind'], 'end']}
+            style={{ circleRadius: 4.5, circleColor: DESTINATION_GREEN_DARK }}
           />
           <MapLibreGL.SymbolLayer
             id="pinLabels"

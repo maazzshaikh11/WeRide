@@ -117,6 +117,10 @@ const EVENT_STATUS_KEYS = new Set(['sos', 'no-signal', 'hazard', 'signal', 'stop
 // EKF update that runs on each fix.
 const USE_RAW_GPS = false;
 
+/** Crew voice is presented as "coming soon" only: the UI says so and the voice stack is untouched.
+ *  Flip to false to show the real Talk key again. */
+export const VOICE_COMING_SOON = true;
+
 /** Minimal slice of the tab navigator's `navigation` prop that MapScreen uses. */
 export interface MapScreenNavigation {
   goBack: () => void;
@@ -483,6 +487,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       // 2 · takeoff: lift to the whole route
       cam.setCamera({
         centerCoordinate: plan.center, zoomLevel: plan.zoom,
+        pitch: 0, heading: 0, // lift off to a flat overview, like Google
         animationDuration: 1900, animationMode: 'flyTo',
       });
       await intro_wait(2500);
@@ -577,6 +582,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     cameraRef.current?.setCamera({
       centerCoordinate: fitPlan.center,
       zoomLevel: fitPlan.zoom,
+      pitch: 0,
+      heading: 0, // flat, north-up overview
       animationDuration: 600,
     });
     if (groupTimer.current) clearTimeout(groupTimer.current);
@@ -673,6 +680,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     cameraRef.current?.setCamera({
       centerCoordinate: fitPlan.center,
       zoomLevel: fitPlan.zoom,
+      pitch: 0,
+      heading: 0,
       animationDuration: 600,
     });
   }, [sosEvents, lastValidLocation, padding]);
@@ -774,6 +783,13 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         </View>
       ) : null}
       {/* Layer 0 — Map */}
+      {!mapReady ? (
+        <View style={[styles.map, { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }]} pointerEvents="none">
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={styles.mapErrorText as any}>Loading map…</Text>
+          </View>
+        </View>
+      ) : null}
       <MapLibreGL.MapView
         style={styles.map}
         mapStyle={olaStyle ?? undefined}
@@ -793,7 +809,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       >
         {/* The camera is driven by our EKF fix (the dead-banded effect above) — native
             follow is OFF, otherwise two drivers fight and the puck swims. */}
-        <MapLibreGL.Camera ref={cameraRef} />
+        <MapLibreGL.Camera
+          ref={cameraRef}
+          // Start at the rider (when known) at the nav zoom: without this the first
+          // frames show MapLibre's default world view until the intro moves it.
+          defaultSettings={lastValidLocation ? {
+            centerCoordinate: [lastValidLocation.lng, lastValidLocation.lat],
+            zoomLevel: FOLLOW_ZOOM,
+            pitch: FOLLOW_PITCH,
+          } : undefined}
+        />
         {/* Own navigator: the SAME native location the follow camera tracks, drawn as
             GL circles. Sharing one source with the camera is what stops the avatar from
             drifting on screen (our EKF fix and the platform fix are metres apart). */}
@@ -976,12 +1001,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             <ControlKey icon="haz" label="Hazard" glove={glove} onPress={() => setHazardOpen(true)} accessibilityLabel="Report a hazard" testID="key-hazard" />
             <ControlKey
               icon="mic"
-              label={voice.talking ? 'Talking' : voice.muted ? 'Muted' : 'Talk'}
+              label={VOICE_COMING_SOON ? 'Soon' : voice.talking ? 'Talking' : voice.muted ? 'Muted' : 'Talk'}
               glove={glove}
-              active={voice.talking}
+              active={!VOICE_COMING_SOON && voice.talking}
               onPress={onTalkTap}
               accessibilityLabel="Talk to the crew"
-              accessibilityHint={voice.muted ? 'Tap to unmute the crew mic' : 'Tap to mute the crew mic'}
+              accessibilityHint={VOICE_COMING_SOON ? 'Crew voice is coming soon' : voice.muted ? 'Tap to unmute the crew mic' : 'Tap to mute the crew mic'}
               testID="key-talk"
             />
           </View>

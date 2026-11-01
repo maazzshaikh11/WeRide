@@ -134,8 +134,15 @@ export function parseOwmWeather(json: any): Weather | null {
   const sky = desc ? desc[0].toUpperCase() + desc.slice(1) : 'Weather';
   const sunriseEpoch = num(json.sys?.sunrise);
   const sunsetEpoch = num(json.sys?.sunset);
-  const toClock = (e: number | null) =>
-    e == null ? null : formatSunrise(new Date(e * 1000).toISOString());
+  // OWM returns epoch seconds; format in the PHONE'S local time (toISOString would
+  // print UTC: 6:38 AM IST showed up as 1:08 AM).
+  const toClock = (e: number | null) => {
+    if (e == null) return null;
+    const d = new Date(e * 1000);
+    const h = d.getHours();
+    const m = String(d.getMinutes()).padStart(2, '0');
+    return `${h % 12 === 0 ? 12 : h % 12}:${m} ${h < 12 ? 'AM' : 'PM'}`;
+  };
   return {
     tempC,
     code: null, // OWM uses its own condition ids, not WMO codes

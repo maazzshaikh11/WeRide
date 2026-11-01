@@ -7,7 +7,7 @@
  * Reachable during onboarding (from CrewStart) and from the Crews tab; `route.params.code` prefills the boxes.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { StackScreenProps } from '@react-navigation/stack';
 import { GroupService } from '@routing/group/groupService';
 import type { RootStackParamList } from '../../navigation/types';
@@ -17,7 +17,8 @@ import { useSessionStore } from '../../store/sessionStore';
 import { THEMES } from '../../theme/palettes';
 import { useTheme } from '../../theme/ThemeProvider';
 import { makeType } from '../../theme/typography';
-import { Button, CodeBoxes, Screen, TopBar, haptic, useReducedMotion } from '../../ui';
+import { Button, CodeBoxes, Icon, Screen, TopBar, haptic, useReducedMotion } from '../../ui';
+import ScanCodeSheet from '../../sheets/ScanCodeSheet';
 import { formatWhen } from '../../utils/crewRides';
 import { ridersLabel } from './CrewsScreen';
 import CrewAvatars from './crew/CrewAvatars';
@@ -94,7 +95,8 @@ const styles = StyleSheet.create({
 export default function JoinScreen({ navigation, route }: Props) {
   const { colors, type } = useTheme();
   const reduced = useReducedMotion();
-  const [code, setCode] = useState(() => sanitizeCode(route.params?.code));
+  const [codeState, setCode] = useState(() => sanitizeCode(route.params?.code));
+  const [scanOpen, setScanOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [joined, setJoined] = useState<Joined | null>(null);
@@ -140,8 +142,11 @@ export default function JoinScreen({ navigation, route }: Props) {
   };
 
 
-  const join = async () => {
+  const join = async (raw?: string) => {
     if (busy) return;
+    // A scanned QR arrives here: sanitise it into the six-character code first.
+    const code = raw == null ? codeState : sanitizeCode(raw).slice(0, CREW_CODE_LENGTH);
+    if (raw != null) setCode(code);
     if (code.length < CREW_CODE_LENGTH) {
       fail('Codes have six characters.');
       return;
@@ -205,7 +210,7 @@ export default function JoinScreen({ navigation, route }: Props) {
           <Button
             label="Join crew"
             loading={busy}
-            onPress={join}
+            onPress={() => void join()}
             style={{ height: 52, borderRadius: 14, marginHorizontal: 12 }}
             accessibilityLabel="Join crew"
             testID="join-go"
@@ -216,17 +221,17 @@ export default function JoinScreen({ navigation, route }: Props) {
         <Text style={type.label}>JOIN A CREW</Text>
         <Text style={[type.h1, { marginTop: 12 }]} accessibilityRole="header">{'Enter the\ncrew code.'}</Text>
         <Animated.View style={{ marginTop: 32, transform: [{ translateX: shake }] }}>
-          <CodeBoxes value={code} height={68} fontSize={30} testID="join-boxes" />
+          <CodeBoxes value={codeState} height={68} fontSize={30} testID="join-boxes" />
           {/* The phone's OWN keyboard types the code: an invisible input sits over the
               boxes (the boxes are the readout), so the rider gets the real keyboard —
               the app must never draw a keyboard of its own. */}
           <TextInput
-            value={code}
+            value={codeState}
             onChangeText={(text: string) => {
               setCode(sanitizeCode(text));
               setMessage(null);
             }}
-            onSubmitEditing={join}
+            onSubmitEditing={() => void join()}
             autoCapitalize="characters"
             autoCorrect={false}
             autoFocus
@@ -236,6 +241,15 @@ export default function JoinScreen({ navigation, route }: Props) {
             testID="join-code-input"
           />
         </Animated.View>
+        <Button
+          label="Scan code"
+          variant="soft"
+          leading={<Icon name="qr" size={20} color={colors.ink} />}
+          style={{ marginTop: 16 }}
+          onPress={() => { Keyboard.dismiss(); setScanOpen(true); }}
+          accessibilityLabel="Scan the invitation QR instead of typing the code"
+          testID="join-scan"
+        />
         <View style={{ minHeight: 20, marginTop: 16 }}>
           {message ? (
             <Text style={[type.sm, { color: colors.bad }]} accessibilityLiveRegion="assertive" accessibilityRole="alert" testID="join-message">{message}</Text>
@@ -245,6 +259,14 @@ export default function JoinScreen({ navigation, route }: Props) {
           Codes are six letters or digits. No 0, O, 1, I or L, so they're easy to read out over a helmet comm.
         </Text>
       </Screen>
+      <ScanCodeSheet
+        visible={scanOpen}
+        onClose={() => setScanOpen(false)}
+        onScanned={(text: string) => {
+          setScanOpen(false);
+          void join(text);
+        }}
+      />
       {joined ? <YouAreIn joined={joined} onDone={proceed} /> : null}
     </View>
   );

@@ -53,6 +53,10 @@ export function useRouteFit({
       camera.setCamera({
         centerCoordinate: plan.center,
         zoomLevel: plan.zoom,
+        // An overview is flat and north-up (Google does the same): inheriting the
+        // navigation tilt/heading is what made the route read upside down.
+        pitch: 0,
+        heading: 0,
         padding: {
           paddingTop: pad[0],
           paddingRight: pad[1],

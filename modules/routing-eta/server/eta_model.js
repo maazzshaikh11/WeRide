@@ -100,6 +100,27 @@ const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:5001';
 const SIDECAR_TIMEOUT_MS = 2000;
 
 /**
+ * ID token for a private (Cloud Run) sidecar. A local http:// sidecar needs
+ * none. Tokens last ~1 h, so cache one per process.
+ */
+let _sidecarToken = { value: '', expiresAt: 0 };
+
+async function sidecarAuthHeaders(sidecarUrl) {
+  if (!sidecarUrl.startsWith('https://')) return {};
+  if (_sidecarToken.value && Date.now() < _sidecarToken.expiresAt) {
+    return { Authorization: `Bearer ${_sidecarToken.value}` };
+  }
+  const meta =
+    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity' +
+    `?audience=${encodeURIComponent(sidecarUrl)}`;
+  const res = await fetch(meta, { headers: { 'Metadata-Flavor': 'Google' } });
+  if (!res.ok) throw new Error(`metadata identity returned ${res.status}`);
+  const value = await res.text();
+  _sidecarToken = { value, expiresAt: Date.now() + 50 * 60 * 1000 };
+  return { Authorization: `Bearer ${value}` };
+}
+
+/**
  * Predict ETA and report whether it came from the model or the fallback.
  * Never throws: any sidecar failure/timeout/invalid response yields the
  * heuristic with source 'heuristic'.
@@ -110,14 +131,18 @@ const SIDECAR_TIMEOUT_MS = 2000;
 export async function predictEtaWithSource(features) {
   // Configurable for prod (sidecar on another host/port); dev default is 5001.
   const sidecarUrl = process.env.ETA_SIDECAR_URL || DEFAULT_SIDECAR_URL;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), SIDECAR_TIMEOUT_MS);
 
+  let timeoutId;
   try {
+    // Token first: the sidecar timeout budget should cover inference only.
+    const auth = await sidecarAuthHeaders(sidecarUrl);
+    const controller = new AbortController();
+    timeoutId = setTimeout(() => controller.abort(), SIDECAR_TIMEOUT_MS);
+
     // Attempt to call Python sidecar /predict
     const response = await fetch(`${sidecarUrl}/predict`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...auth },
       body: JSON.stringify({
         distance_km: features[0],
         turn_count: features[1],

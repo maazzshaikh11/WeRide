@@ -1,0 +1,9 @@
+.venv
+__pycache__
+*.csv
+*.md
+*.json
+*.pyc
+Dockerfile
+.gcloudignore
+.dockerignore

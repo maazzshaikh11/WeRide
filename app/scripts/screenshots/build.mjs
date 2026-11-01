@@ -10,6 +10,7 @@ const rules = [
   [/^(@react-native-firebase\/.*|@react-native-clipboard\/clipboard|@react-native-community\/netinfo|react-native-webrtc|react-native-background-geolocation|react-native-get-random-values|@react-native-ml-kit\/.*|react-native-screens|react-native-gesture-handler)$/, 'generic.js'],
   [/^(@react-navigation\/.*|socket\.io-client|react-native-mmkv|react-native-sensors)$/, 'named.js'],
   [/^@rnmapbox\/maps$/, 'mapbox.js'],
+  [/^@maplibre\/maplibre-react-native$/, 'mapbox.js'],
   [/^react-native-svg$/, 'svg.js'],
   [/^react-native-safe-area-context$/, 'safearea.js'],
   [/^@env$/, 'env.js'],

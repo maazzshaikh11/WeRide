@@ -90,3 +90,5 @@ export const Pressable = React.forwardRef(function Pressable(props, ref) {
 Pressable.displayName = 'Pressable';
 // tel:/sms:/https: links must not navigate the page away from the scene (the real app hands them to the OS).
 export const Linking = { ...RNW.Linking, openURL: async () => true, canOpenURL: async () => true };
+
+export const requireNativeComponent = () => () => null;

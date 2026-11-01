@@ -22,6 +22,15 @@ const real = globalThis.fetch?.bind(globalThis);
     const a = [alt('r1', 0.3, 84.2, 125, 0.91, 1, 'Fastest'), alt('r2', 1, 91.4, 139, 0.96, 0, 'Safest'), alt('r3', -0.8, 88.6, 131, 0.84, 2, 'Alternative')];
     return json({ ...a[0], recalculated_at_hlc: `${Date.now()}:0`, alternatives: a });
   }
+  // Ola vector style: a style object with a tiled vector source (no `url`), so the loader never fetches TileJSON.
+  // The native map is stubbed, so only the style's presence matters — without it the live screens showed an error banner.
+  if (u.includes('olamaps.io/tiles/vector/v1/styles')) {
+    return json({
+      version: 8, name: 'Ola stub',
+      sources: { base: { type: 'vector', tiles: ['https://api.olamaps.io/tiles/vector/v1/tiles/{z}/{x}/{y}.pbf?api_key=x'] } },
+      layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0b0f14' } }],
+    });
+  }
   if (u.includes('open-meteo')) {
     return json({ current: { temperature_2m: 21, weather_code: 0, wind_speed_10m: 9, precipitation: 0 }, daily: { sunrise: ['2025-10-11T06:24'] } });
   }

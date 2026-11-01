@@ -62,6 +62,14 @@ jest.mock('@maplibre/maplibre-react-native', () => {
   };
 });
 
+// Camera scanner (join by QR): the native module cannot load under jest.
+jest.mock('react-native-vision-camera', () => ({
+  Camera: 'Camera',
+  useCameraDevice: () => ({ id: 'back' }),
+  useCameraPermission: () => ({ hasPermission: true, requestPermission: async () => true }),
+  useCodeScanner: (opts) => opts,
+}));
+
 jest.mock('@env', () => ({
   SOCKET_URL: 'http://localhost:3000',
   ROUTING_URL: 'http://localhost:3000',

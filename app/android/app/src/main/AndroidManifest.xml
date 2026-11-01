@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Group voice (WebRTC). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Join a crew by scanning the invitation QR (react-native-vision-camera). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- SOS / crew push notifications (Android 13+ runtime permission). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- SOS: texts the rider's own emergency contacts from this phone's SIM (SmsManager) — works with no data. -->

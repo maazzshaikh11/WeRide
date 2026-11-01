@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { Text } from 'react-native';
-import { Icon, List, ListItem, Sheet } from '../ui';
+import { List, ListItem, Pill, Sheet } from '../ui';
 import { useTheme } from '../theme/ThemeProvider';
 
 export interface VoicePrefsSheetProps {
@@ -13,7 +13,7 @@ export interface VoicePrefsSheetProps {
 }
 
 export default function VoicePrefsSheet({ visible, onClose }: VoicePrefsSheetProps) {
-  const { colors, type } = useTheme();
+  const { type } = useTheme();
   return (
     <Sheet visible={visible} onClose={onClose} testID="sheet-VoicePrefs" accessibilityLabel="Voice and signals">
       <Text style={type.h2} accessibilityRole="header">Voice & signals</Text>
@@ -22,8 +22,8 @@ export default function VoicePrefsSheet({ visible, onClose }: VoicePrefsSheetPro
           first
           icon="mic"
           title="Push-to-talk with crew"
-          subtitle="Hold the mic on the live screen"
-          right={<Icon name="check" size={20} color={colors.ok} />}
+          subtitle="Coming soon — audio between riders isn't live yet"
+          right={<Pill label="Coming soon" tone="ink" />}
           testID="voice-ptt"
         />
         <ListItem

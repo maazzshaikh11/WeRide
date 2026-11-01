@@ -6,4 +6,6 @@ declare module '@env' {
   export const GOOGLE_MAPS_API_KEY: string;
   /** Ola Maps (Krutrim) API key — map tiles, routing provider auth */
   export const OLA_MAPS_API_KEY: string;
+  /** OpenWeatherMap key — the Ride tab weather card */
+  export const WHETHER_API_KEY: string;
 }

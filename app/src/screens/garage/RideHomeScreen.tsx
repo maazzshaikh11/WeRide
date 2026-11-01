@@ -34,6 +34,7 @@ import { greetingFor } from '../../utils/rides';
 import { agoLabel, headerLabel, ticketWhen } from '../../utils/planWhen';
 import { formatDistance } from '../../utils/units';
 import { fetchWeather, Weather } from '../../utils/weather';
+import { WHETHER_API_KEY } from '@env';
 import IntelSheet from '../../sheets/IntelSheet';
 import RideInfoSheet from '../../sheets/RideInfoSheet';
 import RideHero, { EmptyHero } from './parts/RideHero';
@@ -105,7 +106,7 @@ export default function RideHomeScreen({ navigation }: Props) {
     let alive = true;
     (async () => {
       const at = wLat != null && wLng != null ? { lat: wLat, lng: wLng } : await getMyPosition();
-      const w = at ? await fetchWeather(at.lat, at.lng) : null;
+      const w = at ? await fetchWeather(at.lat, at.lng, Date.now(), WHETHER_API_KEY) : null;
       if (alive) setWeather(w);
     })().catch(() => alive && setWeather(null));
     return () => {

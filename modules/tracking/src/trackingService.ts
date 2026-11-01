@@ -249,7 +249,16 @@ export class TrackingService {
             this._ekf.reacquire(lat, lng, meta?.headingDeg, meta?.accuracyM);
             return;
           }
-          this._ekf.update(lat, lng, meta?.accuracyM);
+          // Zero-velocity update. The 12 m publish hold alone let the filter keep
+          // creeping with GPS jitter: every ~12 m it re-anchored, which is how a
+          // parked ride recorded 100 m jumps and 467 m of "distance". While still,
+          // do not feed the position at all — zero the speed so predict() cannot
+          // advance, and keep the publish hold as the outer gate.
+          if (this._stillNow()) {
+            this._ekf.updateSpeed(0, PLATFORM_SPEED_SIGMA_M);
+          } else {
+            this._ekf.update(lat, lng, meta?.accuracyM);
+          }
         }
       }, useBackground);
 
@@ -385,10 +394,12 @@ export class TrackingService {
   private _stillNow(): boolean {
     const fresh =
       this._platformSpeed != null && Date.now() - this._platformSpeed.atMs <= PLATFORM_SPEED_MAX_AGE_MS;
-    // A platform speed that says "moving" settles it.
-    if (fresh && this._platformSpeed!.v >= STILL_SPEED_MPS) return false;
+    // A fresh platform (Doppler) speed settles it BOTH ways. A parked phone reports
+    // ~0 m/s; GPS displacement in the same second can be 60-85 m of multipath noise,
+    // which used to veto "still" and let the filter follow that noise for hours.
+    if (fresh) return this._platformSpeed!.v < STILL_SPEED_MPS;
 
-    // Otherwise: has the rider actually moved beyond the fix noise?
+    // No fresh speed: has the rider actually moved beyond the fix noise?
     const window = this._displacementWindow();
     if (window) {
       const noise = Math.max(window.first.accuracyM, window.last.accuracyM, 5);

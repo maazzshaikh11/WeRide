@@ -167,3 +167,17 @@ dependencies {
 }
 
 apply from: file("../../node_modules/@react-native-community/cli-platform-android/native_modules.gradle"); applyNativeModulesAppBuildGradle(project)
+
+// --- module sources are bundle inputs ---------------------------------------------
+// The app imports the sibling packages through the @tracking/@hazard/@routing/
+// @flvoice aliases (modules/*/src), but the React Native plugin only declares
+// app/ and node_modules as inputs of createBundleReleaseJsAndAssets. Without the
+// lines below, editing a module leaves that task UP-TO-DATE and the APK silently
+// ships the OLD JS bundle (this happened on 2026-11-01 with the stationary-hold
+// fix, which is why the fix seemed to do nothing on device).
+tasks.matching { it.name == "createBundleReleaseJsAndAssets" }.configureEach {
+    inputs.dir(file("${rootDir}/../../modules/tracking/src"))
+    inputs.dir(file("${rootDir}/../../modules/hazard-sos/src"))
+    inputs.dir(file("${rootDir}/../../modules/routing-eta/src"))
+    inputs.dir(file("${rootDir}/../../modules/fl-voice/src"))
+}

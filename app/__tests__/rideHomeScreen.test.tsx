@@ -320,7 +320,7 @@ describe('weather', () => {
     mockFetchWeather.mockResolvedValue(FINE);
     setup([ride()]);
     const { t } = await mount();
-    expect(mockFetchWeather).toHaveBeenCalledWith(19.04, 72.82);
+    expect(mockFetchWeather).toHaveBeenCalledWith(19.04, 72.82, expect.any(Number), undefined);
     expect(has(t, '21° ∙ Mostly clear')).toBe(true);
     expect(has(t, 'wind 9 km/h ∙ sunrise 6:24 AM')).toBe(true);
   });
@@ -328,7 +328,7 @@ describe('weather', () => {
     mockFetchWeather.mockResolvedValue(FINE);
     setup([]);
     await mount();
-    expect(mockFetchWeather).toHaveBeenCalledWith(19.07, 72.87);
+    expect(mockFetchWeather).toHaveBeenCalledWith(19.07, 72.87, expect.any(Number), undefined);
   });
   it('is hidden when the request fails', async () => {
     mockFetchWeather.mockResolvedValue(null);

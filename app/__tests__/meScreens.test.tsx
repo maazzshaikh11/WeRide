@@ -462,7 +462,7 @@ describe('VoicePrefsSheet', () => {
     const t = await mount(<VoicePrefsSheet visible onClose={jest.fn()} />, id, scheme);
     expect(hasText(t, 'Voice & signals')).toBe(true);
     expect(hasText(t, 'Push-to-talk with crew')).toBe(true);
-    expect(hasText(t, 'Hold the mic on the live screen')).toBe(true);
+    expect(hasText(t, /Coming soon/)).toBe(true);
     expect(hasText(t, /Audio between riders isn't live yet/)).toBe(true);
     expect(hasText(t, 'Spoken alerts')).toBe(false);
     expect(t.root.findAll((n) => n.props.accessibilityRole === 'switch')).toHaveLength(0);

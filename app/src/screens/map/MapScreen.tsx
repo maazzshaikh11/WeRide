@@ -38,6 +38,7 @@ import RouteOverlay from './overlays/RouteOverlay';
 import FlStatusOverlay from './overlays/FlStatusOverlay';
 import { useAppStore } from '../../store/appStore';
 import { useRidersStore } from '../../store/ridersStore';
+import { useCrewNoticeStore } from '../../store/crewNoticeStore';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useToastStore } from '../../store/toastStore';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
@@ -110,7 +111,7 @@ const PRESENCE_MS = 15000;                            // own presence (riding) i
 const GAP_EVENT_M = 500;                              // the recorded "gap" event starts past this spread
 // Status keys that are real events/warnings: their plate stays until it expires.
 // Everything else (Riding solo, Finding you, …) is a brief resting heads-up.
-const EVENT_STATUS_KEYS = new Set(['sos', 'no-signal', 'hazard', 'signal', 'stop-ahead', 'rider-no-signal', 'gap']);
+const EVENT_STATUS_KEYS = new Set(['sos', 'no-signal', 'hazard', 'signal', 'crew-event', 'stop-ahead', 'rider-no-signal', 'gap']);
 // Publish the EKF-filtered verified location (GPS+IMU fusion, NIS anti-spoof).
 // Set to true only to bypass fusion for debugging — it publishes the raw
 // hardware fix and skips prediction; anti-spoof metadata still comes from the
@@ -149,6 +150,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const ride = useRidesStore((s) => s.rides.find((r) => r.id === groupId) ?? null);
   const profiles = useProfileStore((s) => s.byId);
   const push = useToastStore((s) => s.push);
+  const crewNotice = useCrewNoticeStore((s) => s.notice);
   const insets = useSafeAreaInsets();
   const { road, scheme, roadType } = useTheme();
   const layout = useLiveLayout(glove);
@@ -657,6 +659,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     sosFrom,
     hazard: flow.hazard,
     signal: flow.signal,
+    event: crewNotice ? { name: crewNotice.name, label: crewNotice.label } : null,
     stop: flow.stop,
     staleRider: stale ? { name: nameOf(stale.riderId), ageS: stale.ageS } : null,
     nameOf,

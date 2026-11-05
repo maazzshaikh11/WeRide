@@ -97,6 +97,11 @@ describe('liveStatus', () => {
     expect(s.subtitle).toContain('SOS still works');
   });
 
+  it('a crew notice (a rider left) uses the signal plate slot', () => {
+    const s = liveStatus({ ...base, event: { name: 'Maaz', label: 'left the ride' } });
+    expect(s).toMatchObject({ key: 'crew-event', tone: 'yellow', title: 'Maaz ∙ left the ride' });
+  });
+
   it('no fix yet -> white "Finding you"', () => {
     expect(liveStatus({ ...base, own: null })).toMatchObject({ key: 'no-fix', tone: 'white' });
   });

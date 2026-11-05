@@ -15,6 +15,7 @@ import type {
 } from '../models/domain';
 import { P } from '../models/paths';
 import { createWithJoinCode } from './joinCodes';
+import { codePath } from './joinCodes';
 import { flattenPath, unflattenPath } from '../utils/routeGeo';
 import type { LatLng } from '../utils/mapFit';
 import type { TurnStep } from '../models/routeResponse';
@@ -286,6 +287,22 @@ export async function setRideStatus(rideId: string, status: RideStatus): Promise
  */
 export async function removeRideMember(rideId: string, uid: string): Promise<void> {
   await db().doc(P.ride(rideId)).update({ member_ids: firestore.FieldValue.arrayRemove(uid) });
+}
+
+/**
+ * Deletes a ride the creator made by mistake (the rules allow only `created_by` to delete it).
+ * The join code goes in the same batch, so the old code cannot point at a deleted ride.
+ * shortcut: the ride's subcollections (rsvp / roll_call / presence / locations) are left behind —
+ * they are unreadable without the ride doc; clean them in a migration if storage matters.
+ */
+export async function deleteRide(rideId: string): Promise<void> {
+  const ref = db().doc(P.ride(rideId));
+  const snap = await ref.get();
+  const code = (snap.data() as { join_code?: unknown } | undefined)?.join_code;
+  const batch = db().batch();
+  batch.delete(ref);
+  if (typeof code === 'string' && code) batch.delete(db().doc(codePath(code)));
+  await batch.commit();
 }
 
 // ── per-rider subcollections ────────────────────────────────────────────────────────

@@ -22,11 +22,12 @@ import { usePrefsStore } from '../../store/prefsStore';
 import { useRidersStore } from '../../store/ridersStore';
 import { useToastStore } from '../../store/toastStore';
 import { resetRideSession } from '../../store/rideSession';
-import { setRideStatus, setRollCall, removeRideMember } from '../../services/rideService';
+import { setRideStatus, setRollCall, removeRideMember, deleteRide } from '../../services/rideService';
 import { getPermissionStatus } from '../../services/permissionsService';
 import { useVoiceStore } from '../../hooks/useVoiceChannel';
 import { P } from '../../models/paths';
 import { navigationRef } from '../../navigation/navigationRef';
+import { leaveRoadToGarage } from '../../navigation/rideLifecycle';
 import { warn } from '../../utils/log';
 import { useRideRoom } from './parts/useRideRoom';
 import { useOwnPosition } from './parts/useOwnPosition';
@@ -196,6 +197,23 @@ export default function MeetupScreen({ navigation, route }: Props) {
     Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${meetup.lat},${meetup.lng}`).catch(() => push('Could not open maps', 'warn'));
   }, [meetup, push]);
 
+  // The creator can delete a ride they made by mistake (before it rolls out).
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const removeRide = useCallback(async () => {
+    if (deleting || !groupId) return;
+    setDeleting(true);
+    try {
+      await deleteRide(groupId);
+      push('Ride deleted', 'success');
+      leaveRoadToGarage();
+    } catch (e) {
+      warn('[Meetup] deleting the ride failed:', e);
+      push('Could not delete the ride. Check your signal', 'error');
+      setDeleting(false);
+    }
+  }, [deleting, groupId, push]);
+
   const goBack = useCallback(() => {
     if (navigation?.canGoBack && !navigation.canGoBack() && navigation.reset) navigation.reset({ index: 0, routes: [{ name: 'GarageTabs' }] });
     else navigation?.goBack();
@@ -359,6 +377,43 @@ export default function MeetupScreen({ navigation, route }: Props) {
                 style={{ flex: 1 }}
               />
             </View>
+
+            {/* Created by mistake? The creator can delete the ride before it rolls out. */}
+            {isLead && ride && (ride.status === 'planned' || ride.status === 'meetup') ? (
+              <View style={{ marginTop: 24 }} testID="lead-delete-ride">
+                <Text style={type.label}>CREATED BY MISTAKE?</Text>
+                {confirmDelete ? (
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                    <Button
+                      label="Delete ride"
+                      variant="danger"
+                      size="sm"
+                      disabled={deleting}
+                      onPress={() => void removeRide()}
+                      accessibilityLabel="Yes, delete this ride for everyone"
+                      testID="confirm-delete-ride"
+                    />
+                    <Button
+                      label="Cancel"
+                      variant="soft"
+                      size="sm"
+                      onPress={() => setConfirmDelete(false)}
+                      testID="cancel-delete-ride"
+                    />
+                  </View>
+                ) : (
+                  <Button
+                    label="Delete ride"
+                    variant="soft"
+                    size="sm"
+                    onPress={() => setConfirmDelete(true)}
+                    accessibilityLabel="Delete this ride"
+                    testID="delete-ride"
+                    style={{ marginTop: 10, alignSelf: 'flex-start' }}
+                  />
+                )}
+              </View>
+            ) : null}
           </>
         )}
       </Screen>

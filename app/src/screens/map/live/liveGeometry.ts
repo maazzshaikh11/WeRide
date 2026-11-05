@@ -86,7 +86,7 @@ export function groupSpreadM(points: readonly LatLng[]): number {
 
 export interface LiveStatus {
   /** Stable key so the plate only re-animates when the state really changes. */
-  key: 'sos' | 'no-signal' | 'no-fix' | 'hazard' | 'signal' | 'stop-ahead' | 'rider-no-signal' | 'solo' | 'gap' | 'together';
+  key: 'sos' | 'no-signal' | 'no-fix' | 'hazard' | 'signal' | 'crew-event' | 'stop-ahead' | 'rider-no-signal' | 'solo' | 'gap' | 'together';
   tone: PlateTone;
   icon: IconName;
   title: string;
@@ -127,6 +127,8 @@ export interface LiveStatusInput {
   sosFrom: string | null;
   hazard?: PlateHazard | null;
   signal?: PlateSignal | null;
+  /** A transient crew notice (e.g. a rider left the ride) — same slot as a signal. */
+  event?: { name: string; label: string } | null;
   stop?: PlateStop | null;
   staleRider?: PlateStale | null;
   /** Rider id -> display name (defaults to "Rider 1234"). */
@@ -140,7 +142,7 @@ const shortId = (id: string) => `Rider ${id.slice(-4)}`;
  * The one-glance answer to "is the group OK?" — a single plate.
  * Priority: SOS, no signal, no fix, hazard ahead, signal from the crew, stop ahead, rider no signal, solo, gap, together.
  */
-export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, stop, staleRider, nameOf, units = 'km' }: LiveStatusInput): LiveStatus {
+export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, event, stop, staleRider, nameOf, units = 'km' }: LiveStatusInput): LiveStatus {
   const who = nameOf ?? shortId;
   if (sosFrom) {
     return { key: 'sos', tone: 'red', icon: 'warn', title: 'SOS', subtitle: `${who(sosFrom)} needs help` };
@@ -162,6 +164,13 @@ export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, s
     return {
       key: 'signal', tone: /^all good$/i.test(signal.label) ? 'green' : 'yellow', icon: 'signal',
       title: `${signal.name} ∙ ${signal.label}`, subtitle: 'Signal from the crew',
+    };
+  }
+  if (event) {
+    // The same slot and look as a crew signal — a rider leaving is an event, not a warning.
+    return {
+      key: 'crew-event', tone: 'yellow', icon: 'signal',
+      title: `${event.name} ∙ ${event.label}`, subtitle: 'Crew update',
     };
   }
   if (stop) {

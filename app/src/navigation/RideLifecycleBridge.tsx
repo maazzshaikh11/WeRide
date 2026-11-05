@@ -11,6 +11,8 @@ import { useCrewsStore } from '../store/crewsStore';
 import { useOverlayStore } from '../store/overlayStore';
 import { useProfileStore } from '../store/profileStore';
 import { useRidesStore } from '../store/ridesStore';
+import { useRidersStore } from '../store/ridersStore';
+import { useCrewNoticeStore } from '../store/crewNoticeStore';
 import { useToastStore } from '../store/toastStore';
 import { resetRideSession } from '../store/rideSession';
 import { finishOwnRide, isEndingOwnRide } from '../services/rideFlow';
@@ -143,7 +145,10 @@ export default function RideLifecycleBridge() {
       const left = leftMember(prev, ride.member_ids, uid);
       if (!left) continue;
       const name = useProfileStore.getState().byId[left]?.name ?? 'A rider';
-      useToastStore.getState().push(`${name} has left the ride`, 'info');
+      // Gone means gone: drop their last fix so no stale "No signal" marker or plate lingers.
+      useRidersStore.getState().removeRider(left);
+      // Announce it like a crew signal (the status plate), not a side toast.
+      useCrewNoticeStore.getState().show(name, 'left the ride');
     }
   }, [rides, groupId, uid]);
 

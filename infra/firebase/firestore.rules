@@ -309,7 +309,8 @@ service cloud.firestore {
             && changed().hasOnly(['name', 'join_code', 'ride_plan', 'ride_type', 'pace', 'start_time_ms', 'meetup', 'invited_ids', 'active_ride_id'])
             && validGroup(request.resource.data))
       );
-      allow delete: if false;
+      // Only the creator can delete a ride they made by mistake (and with it, its join code).
+      allow delete: if signedIn() && me() == resource.data.created_by;
 
       // RSVP, roll call and presence: members read; a rider writes only their own doc
       match /rsvp/{riderId} {

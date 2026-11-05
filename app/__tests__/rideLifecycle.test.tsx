@@ -37,6 +37,8 @@ import { useOverlayStore } from '../src/store/overlayStore';
 import { useProfileStore } from '../src/store/profileStore';
 import { useCrewsStore } from '../src/store/crewsStore';
 import { useToastStore } from '../src/store/toastStore';
+import { useRidersStore } from '../src/store/ridersStore';
+import { useCrewNoticeStore } from '../src/store/crewNoticeStore';
 
 const ride = (over: Partial<Ride> = {}): Ride => ({
   id: 'r1', name: 'Sunrise Ghat Run', created_by: 'lead', member_ids: ['me', 'lead'], crew_id: null, join_code: null, ride_type: null, pace: null,
@@ -181,13 +183,21 @@ describe('RideLifecycleBridge', () => {
     delete (NativeModules as any).WeRideRideService;
   });
 
-  it('one crewmate gone: one info toast with their profile name', () => {
+  it('one crewmate gone: the crew notice shows and their fix is dropped', () => {
     let t: any;
     act(() => { t = create(<RideLifecycleBridge />); });
+    // Their last fix is in the live store: it must not turn into a stale "No signal".
+    act(() => useRidersStore.setState({ riders: new Map([['lead', {
+      markerState: 'GREEN',
+      receivedAt: Date.now(),
+      location: { rider_id: 'lead', group_id: 'r1', timestamp_hlc: '1:0', lat: 18.5, lng: 73.8, speed_mps: 5, heading_deg: 0, spoof_flag: false, nis_score: 1, accuracy_m: 5 },
+    }]]) }));
     act(() => useRidesStore.setState({ rides: [ride({ member_ids: ['me'] })] }));
-    expect(useToastStore.getState().toasts).toHaveLength(1);
-    expect(useToastStore.getState().toasts[0]).toMatchObject({ message: 'Meera Rao has left the ride', variant: 'info' });
+    expect(useCrewNoticeStore.getState().notice).toMatchObject({ name: 'Meera Rao', label: 'left the ride' });
+    expect(useRidersStore.getState().riders.has('lead')).toBe(false);
+    expect(useToastStore.getState().toasts).toHaveLength(0);
     act(() => t.unmount());
+    act(() => useCrewNoticeStore.getState().clear());
   });
 
   it('my own leave toasts nothing on my phone', () => {

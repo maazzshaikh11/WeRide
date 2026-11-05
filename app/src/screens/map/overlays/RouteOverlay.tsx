@@ -16,10 +16,10 @@ import MapLibreGL from '@maplibre/maplibre-react-native';
 import { ROUTING_BASE_URL } from '@app/services/endpoints';
 import { RoutingClient } from '@routing/client/routingClient';
 import { useRouteStore } from '@routing/client/routeStore';
-import { routeToGeoJsonLine } from '@routing/client/routeLine';
 import { HazardCluster } from '@app/models/hazardCluster';
 import type { RouteResponse } from '@app/models/routeResponse';
 import { subscribeToHazardClusters } from '@hazard/services/hazardService';
+import { buildRouteLine, projectOnRoute } from '../live/liveRide';
 import { routeStatsOf } from '../../../services/rideService';
 import { useRidesStore } from '../../../store/ridesStore';
 import { useRidePlanStore } from '@app/store/ridePlanStore';
@@ -346,9 +346,25 @@ export default function RouteOverlay({ groupId }: Props) {
 
   // Route line GeoJSON — re-compute when recalculated_at_hlc changes
   const routeGeoJson = useMemo(() => {
-    if (!route || routeLatLngs(route).length < 2) return null;
-    return routeToGeoJsonLine(route);
-  }, [route?.recalculated_at_hlc, route]);
+    if (!route) return null;
+    const lats = routeLatLngs(route);
+    if (lats.length < 2) return null;
+    const line = buildRouteLine(lats.map((p) => [p.lat, p.lng]));
+    if (!line) return null;
+    // While riding, draw only the planned line ahead of the rider: the travelled
+    // prefix behind the avatar is a trailing line, not navigation.
+    const fromAlongM = lastValidLocation
+      ? projectOnRoute(line, { lat: lastValidLocation.lat, lng: lastValidLocation.lng }).alongM
+      : 0;
+    const idx = line.cum.findIndex((c) => c >= fromAlongM - 1e-6);
+    const pts = idx > 0 ? line.pts.slice(idx) : line.pts;
+    if (pts.length < 2) return null;
+    return {
+      type: 'Feature' as const,
+      properties: { recalculated_at_hlc: route.recalculated_at_hlc },
+      geometry: { type: 'LineString' as const, coordinates: pts.map((p) => [p.lng, p.lat]) as [number, number][] },
+    };
+  }, [route, lastValidLocation]);
 
   // Start / numbered stops / destination from the ride's saved plan (real data
   // only). Falls back to the plan draft only when the ride itself is missing.

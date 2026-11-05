@@ -16,6 +16,8 @@ import {
   buildRouteLine, hazardAhead, hazardName, hazardPositions, stepArrive, stepDwell, stepHazardTracker, stopAhead, stopInZone,
 } from './liveRide';
 import { warn } from '../../../utils/log';
+import { formatShortDistance } from '../../../utils/units';
+import type { Units } from '../../../models/domain';
 
 export interface FlowStop extends StopLike {
   /** Name shown on the plate ("Chai Point"). */
@@ -34,6 +36,7 @@ export interface LiveFlowInput {
   push: (message: string, variant?: 'success' | 'error' | 'warn' | 'info') => void;
   onOpenStop: (stopId: string) => void;
   onArrive: () => void;
+  units?: Units;
 }
 
 export interface HazardConfirm {
@@ -50,7 +53,7 @@ export interface LiveFlow {
 }
 
 export function useLiveFlow(input: LiveFlowInput): LiveFlow {
-  const { groupId, userId, fix, routePath, clusters, stops, destination, nameOf, push, onOpenStop, onArrive } = input;
+  const { groupId, userId, fix, routePath, clusters, stops, destination, nameOf, push, onOpenStop, onArrive, units = 'km' } = input;
   const [signal, setSignal] = useState<(PlateSignal & { until: number }) | null>(null);
   const [confirm, setConfirm] = useState<HazardConfirm | null>(null);
   const tracker = useRef<HazardTracker>(EMPTY_TRACKER);
@@ -146,6 +149,18 @@ export function useLiveFlow(input: LiveFlowInput): LiveFlow {
     [line, pose, stops, groupId],
   );
   const stop = stopNow ? { id: stopNow.stop.id, name: stopNow.stop.name, distanceM: stopNow.distanceM } : null;
+  const stopId = stop?.id ?? null;
+  const stopName = stop?.name ?? null;
+  const stopDistanceM = stop?.distanceM ?? 0;
+
+  // A stop ahead is a heads-up, not a safety event: say it once per stop ("Pull in together").
+  const lastToastStopRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!stopId) return;
+    if (lastToastStopRef.current === stopId) return;
+    lastToastStopRef.current = stopId;
+    push(`${stopName} · ${formatShortDistance(stopDistanceM, units)} · Pull in together`, 'info');
+  }, [stopId, stopName, stopDistanceM, push, units]);
 
   useEffect(() => {
     if (!pose || !groupId || stops.length === 0) return;

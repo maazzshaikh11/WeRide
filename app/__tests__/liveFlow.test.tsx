@@ -272,6 +272,13 @@ describe('hand-offs', () => {
     setOwn(north(2010), 12);
     expect(navigate).not.toHaveBeenCalled();
   });
+  it('a stop ahead fires a one-time "pull in together" toast', () => {
+    useRidePlanStore.setState({ stops: [{ id: 's1', label: 'Chai Point', lat: north(1600).lat, lng: north(1600).lng, icon: 'cup' }] });
+    useRouteStore.setState({ route: ROUTE });
+    setOwn(north(1000), 12);
+    mount();
+    expect(toasts()).toContain('Chai Point · 600 m · Pull in together');
+  });
   it('within 150 m of the destination (after having been away) opens Arrive, once', () => {
     useRidePlanStore.setState({ destination: { label: 'Lonavala', lat: north(5000).lat, lng: north(5000).lng } as any });
     useRouteStore.setState({ route: ROUTE });
@@ -392,12 +399,15 @@ describe('controls, prefs and recording', () => {
     // Follow only engages once the style has loaded (mapReady), like on device.
     act(() => { (t.root.findAll((n) => (n.type as unknown as string) === 'MapView')[0].props as { onDidFinishLoadingMap: () => void }).onDidFinishLoadingMap(); });
     const side = pressable(t, 'Show the whole group');
+    mockSetCamera.mockClear();
     act(() => side.props.onPress({}));
-    expect(mockFit).toHaveBeenCalled();
-    const camera = () => t.root.findAll((n) => n.props.followUserLocation !== undefined)[0];
-    expect(camera().props.followUserLocation).toBe(false);
+    // showGroup frames the crew with one camera primitive: setCamera (fitBounds is gone).
+    expect(mockSetCamera).toHaveBeenCalled();
+    // The group overview ends after ~7 s and the camera tracks the rider again.
     act(() => { jest.advanceTimersByTime(7100); });
-    expect(camera().props.followUserLocation).toBe(true);
+    mockSetCamera.mockClear();
+    setOwn(north(5));
+    expect(mockSetCamera).toHaveBeenCalled();
   });
   it('colours: Road palette', () => {
     const t = mount(THEMES.ember.light);

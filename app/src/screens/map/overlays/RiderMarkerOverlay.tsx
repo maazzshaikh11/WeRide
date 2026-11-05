@@ -38,6 +38,7 @@ import { useGroupRideSocket } from '../../../hooks/useGroupRideSocket';
 import type { GroupRider } from '../../../hooks/useGroupRideSocket';
 import { useVoiceStore } from '../../../hooks/useVoiceChannel';
 import { getIdToken } from '../../../services/idToken';
+import { getLocationSocket } from '../../../services/socketService';
 import { isUsableOwnFix } from '../../../utils/ownFix';
 import { EMPTY_FEATURE_COLLECTION } from '../../../utils/geoJson';
 import { useAppStore } from '../../../store/appStore';
@@ -210,7 +211,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
   );
 
   // --- the gateway connection ---------------------------------------------
-  const { sendLocationPing, riders: liveRiders } = useGroupRideSocket({
+  const { riders: liveRiders } = useGroupRideSocket({
     rideId: groupId,
     userId: userId ?? '',
     authToken: authToken ?? undefined,
@@ -226,7 +227,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
     if (ids.length > 0) ensureProfiles(ids);
   }, [liveRiders, profiles, ensureProfiles]);
 
-  // --- uplink: EKF fix stream -> gateway ---------------------------------
+  // --- uplink: EKF fix stream -> realtime backend (Socket.io location) ----
   const lastSentAtRef = useRef(0);
   const pendingFixRef = useRef<VerifiedLocation | null>(null);
   const uplinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -238,7 +239,19 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       pendingFixRef.current = null;
       if (!fix) return;
       lastSentAtRef.current = Date.now();
-      sendLocationPing(fix.lat, fix.lng, fix.heading_deg);
+      // Uplink over the live Socket.io location channel (deployed realtime backend).
+      getLocationSocket().emit('location:update', {
+        rider_id: fix.rider_id,
+        group_id: fix.group_id,
+        timestamp_hlc: fix.timestamp_hlc,
+        lat: fix.lat,
+        lng: fix.lng,
+        speed_mps: fix.speed_mps,
+        heading_deg: fix.heading_deg,
+        spoof_flag: fix.spoof_flag,
+        nis_score: fix.nis_score,
+        accuracy_m: fix.accuracy_m,
+      });
     };
 
     const onFix = (fix: VerifiedLocation | null) => {
@@ -271,7 +284,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       uplinkTimerRef.current = null;
       pendingFixRef.current = null;
     };
-  }, [sendLocationPing]);
+  }, []);
 
   // Marker states age: re-evaluate them every second.
   useEffect(() => {
@@ -283,6 +296,36 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       clearInterval(intervalId);
     };
   }, [refreshStaleStates]);
+
+  // Paint the crew from the live riders store (Socket.io-fed realtime) into
+  // the rider-markers source. The Go gateway snapshot path is not deployed, so
+  // the store — fed by the live Socket.io backend — is the source of truth here.
+  useEffect(() => {
+    const source = shapeSourceRef.current as unknown as
+      | { setNativeProps?: (props: { shape?: unknown }) => void }
+      | null;
+    if (!source || typeof source.setNativeProps !== 'function') return;
+    const features = Array.from(riders.entries())
+      .map(([riderId, entry]) => {
+        const loc = entry.location;
+        if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return null;
+        const rider: GroupRider = {
+          user_id: riderId,
+          lat: loc.lat,
+          lng: loc.lng,
+          bearing: loc.heading_deg ?? 0,
+        };
+        const props = enrich(riderId, rider) as Record<string, unknown>;
+        return {
+          type: 'Feature' as const,
+          id: riderId,
+          geometry: { type: 'Point' as const, coordinates: [loc.lng, loc.lat] },
+          properties: { rider_id: riderId, bearing: rider.bearing, ...props },
+        };
+      })
+      .filter((f): f is NonNullable<typeof f> => f != null);
+    source.setNativeProps({ shape: { type: 'FeatureCollection', features } });
+  }, [riders, enrich]);
 
   const onPress = useCallback(
     (event: { features?: Array<{ properties?: unknown }> }) => {

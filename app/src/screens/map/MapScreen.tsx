@@ -117,10 +117,6 @@ const EVENT_STATUS_KEYS = new Set(['sos', 'no-signal', 'hazard', 'signal', 'stop
 // EKF update that runs on each fix.
 const USE_RAW_GPS = false;
 
-/** Crew voice is presented as "coming soon" only: the UI says so and the voice stack is untouched.
- *  Flip to false to show the real Talk key again. */
-export const VOICE_COMING_SOON = true;
-
 /** Minimal slice of the tab navigator's `navigation` prop that MapScreen uses. */
 export interface MapScreenNavigation {
   goBack: () => void;
@@ -651,6 +647,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     onArrive: () => {
       if (groupId) navigation?.navigate?.('Arrive', { groupId });
     },
+    units,
   });
   const stale = staleRider(riders, userId);
   const status = liveStatus({
@@ -1001,12 +998,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             <ControlKey icon="haz" label="Hazard" glove={glove} onPress={() => setHazardOpen(true)} accessibilityLabel="Report a hazard" testID="key-hazard" />
             <ControlKey
               icon="mic"
-              label={VOICE_COMING_SOON ? 'Soon' : voice.talking ? 'Talking' : voice.muted ? 'Muted' : 'Talk'}
+              label={voice.talking ? 'Talking' : voice.muted ? 'Muted' : 'Talk'}
               glove={glove}
-              active={!VOICE_COMING_SOON && voice.talking}
+              active={voice.talking}
               onPress={onTalkTap}
               accessibilityLabel="Talk to the crew"
-              accessibilityHint={VOICE_COMING_SOON ? 'Crew voice is coming soon' : voice.muted ? 'Tap to unmute the crew mic' : 'Tap to mute the crew mic'}
+              accessibilityHint={voice.muted ? 'Tap to unmute the crew mic' : 'Tap to mute the crew mic'}
               testID="key-talk"
             />
           </View>

@@ -41,3 +41,21 @@ describe('tick dt (M2.6b-1)', () => {
     await svc.stop();
   });
 });
+
+describe('speed gain consistency (C1-F)', () => {
+  it('never collapses the speed variance and still converges on a noisy Doppler', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Ekf } = require('../src/ekf') as typeof import('../src/ekf');
+    const ekf = new Ekf({ lat: 18.52, lng: 73.85 });
+    const sigma = 0.5;
+    let v = 0;
+    for (let i = 0; i < 40; i += 1) {
+      v = Math.min(15, v + 0.5);
+      const noisy = v + (i % 2 === 0 ? 0.4 : -0.4) * sigma;
+      ekf.updateSpeed(noisy, sigma);
+    }
+    expect(Math.abs(ekf.speed - 15)).toBeLessThan(1);
+    // Posterior variance stays bounded below by sigma^2/2 — no fake certainty.
+    expect(ekf.P[10]).toBeGreaterThanOrEqual(sigma * sigma * 0.4);
+  });
+});

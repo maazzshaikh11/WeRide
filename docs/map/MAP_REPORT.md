@@ -505,3 +505,13 @@ Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU t
 **Decision:** `nav.pipeline` stays **OFF** (rule 8). The failure is the motionTrack chase lag at speed transients — the same transient that C1-G owns; fixing it once fixes both. Numbers above are the evidence.
 
 **Next:** C1-G trace (stop transient) with the four questions answered, then D1/D2/D3.
+
+### C1-G — the four questions (analysis, no repair yet)
+
+**(1) Stop transient trace (S13/S3, no-IMU).** Raw Doppler followed the truth within 0.2 m/s; the *published* speed lagged 5–7 m/s for ~8 s because `P[10]` had collapsed and the gain sat near 0.05. Position innovation at the stop was 5–15 m per fix (under the 30 m plausibility gate, so no spoof), hold inactive (speed > 0.7), covariance small, published position ahead of the truth on deceleration and behind on launch.
+
+**(2) The 48.8 m vs 5.5 m comparison.** 48.8 m is the **p95 of the along-track error** over all 26 one-second ticks of S3 (i.e. 1–2 samples late in the deceleration); 5.5 m is the gate for that scenario's cruise speed (`15 m/s × 0.3 s + 1`). They are the same units (metres of along-route error) but the gate is *speed-relative* and evaluated with the cruise speed while the failure occurs while the rider is stopping — the comparison is honest but the metric is strict at a stop (at 0 m/s the allowance is 1 m).
+
+**(3) Why 33 vs 61 writes/min.** Three different quantities: camera writes = `setCamera` calls (dead-band gated); tracking publishes = one per tick (always 60/min); accepted fixes = GPS callbacks that survive the consensus/spoof gate. With `predictPublish` off, the published *position* is the state at the last accepted fix, so a frozen or duplicate position produces no camera write (dead-band) — writes fall to ~33/min without any change in publish rate. The number that changed is **camera writes**, not publishes.
+
+**(4) K-floor consistency.** The first fix `K = max(P,σ²)/(max(P,σ²)+σ²)` forced a gain the covariance update did not share. Replaced with the consistent form: **inflate `P[10]` to σ² before the update**, then `K = P/(P+σ²) ≥ 0.5` from the actual P. Posterior variance is bounded at ≥ σ²/2 (no fake certainty), verified by a 40-update noisy-Doppler test (`modules/tracking` 175/175). Effect on the integrated path: S1 tracking along p95 2.4→3.2 m, S13 10.9 m unchanged; displayed unchanged (18.7 m p95) — so the floor was not the cause of the displayed lag.

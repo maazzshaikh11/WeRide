@@ -481,3 +481,11 @@ Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU t
 **Validation:** 13/13 `navState` tests (3 new for the OFF identity, ON target, and null case); 65/65 across `navState`/`liveFlow`/`mapScreen`; tsc + lint clean.
 
 **Flags/risk:** `nav.pipeline` remains **OFF**, so nothing on the device changes. Safe Mode and the breaker are unaffected (the flag gates the hook directly).
+
+### C4a — own marker from the same NavState (flag OFF)
+
+**Change:** `ownTarget = followTarget(navState, lastValidLocation)` is now the single position used by **both** the follow camera and the own `ShapeSource` geometry. With `nav.pipeline` off it is the raw fix (identical to M1); with it on both read the same chased point — no second smoothing clock, no compounded prediction. The narrow-dep memo is unchanged, so the GL source is not re-parsed per render.
+
+**Validation:** 68/68 across `navState`/`liveFlow`/`mapScreen`; tsc + lint clean. Flag remains **OFF** (acceptance gates in C4b).
+
+**Next:** C4b — measure the real integrated path (TrackingService → NavState → camera/marker), then decide the flag.

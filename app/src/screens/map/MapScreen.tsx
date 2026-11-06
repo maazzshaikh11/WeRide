@@ -489,20 +489,24 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     (route?.path_points as unknown as Array<[number, number]>) ?? null,
     flag('nav.pipeline'),
   );
+  // C3/C4: the ONE position the camera and the own marker use. With the pipeline
+  // off this is the raw fix (M1 behaviour); on, it is the shared NavState.
+  const ownTarget = followTarget(navState, lastValidLocation);
 
   const ownAvatarPoint = useMemo(() => {
-    if (!lastValidLocation) return null;
+    // C4: same NavState as the camera — never an independent smoothing clock.
+    if (!ownTarget) return null;
     return {
       type: 'FeatureCollection',
       features: [{
         type: 'Feature',
         id: 'me',
         properties: {},
-        geometry: { type: 'Point', coordinates: [lastValidLocation.lng, lastValidLocation.lat] },
+        geometry: { type: 'Point', coordinates: [ownTarget.lng, ownTarget.lat] },
       }],
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- narrow deps: re-parsing the GL source every fix is the bug this avoids
-  }, [lastValidLocation?.lat, lastValidLocation?.lng]);
+  }, [ownTarget?.lat, ownTarget?.lng]);
 
   // Follow the rider with OUR filtered fix, and only when something actually changed:
   // a parked bike must not nudge the camera (raw GPS jitters ~3 m/s at rest, which at
@@ -527,11 +531,10 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     if (!loc) return;
     // C3: the target comes from the shared NavState when the pipeline is on; with
     // it off followTarget returns the raw fix, i.e. the M1 behaviour.
-    const target = followTarget(navState, loc);
-    if (!target) return;
+    if (!ownTarget) return;
     // The controller decides: single-flight, dead-band, re-entry vs steady.
-    controllerRef.current?.follow(target);
-  }, [mapReady, following, groupView, lastValidLocation, navState?.target.lat, navState?.target.lng, navState?.heading]);
+    controllerRef.current?.follow(ownTarget);
+  }, [mapReady, following, groupView, lastValidLocation, ownTarget?.lat, ownTarget?.lng, ownTarget?.heading]);
 
   // Any transition back to follow forces one write on the next fix, even if the
   // rider has not moved (the dead-band reference is stale after a gesture).

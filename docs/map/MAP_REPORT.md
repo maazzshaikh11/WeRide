@@ -320,3 +320,13 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Gates:** G4 p95 4.8 m without snapping (M2.6d adds snapping); G5/G8/G9 numbers recorded, not claimed.
 
 **Next:** M2.5-G7 — per-tick trace in S3, then fix the re-seed jump behind `tracking.holdFix`.
+
+### M2.5-G7 — the S3 step jump: traced and bounded (G7 still fails, flag OFF)
+
+**Trace evidence (real pipeline, IMU):** S1 imu 0 spoofs / 0 frozen ticks; S1 no-IMU **11 spoof flags, 11 frozen ticks**, 18.3 m jump excess. S3 no-IMU 2 spoofs, 32.6 m. A spoof-flagged fix is dropped by `Ekf.update`, the position freezes, and `reacquire()` re-seeds it on the next accepted fix — **classification (c): upstream of the hold**.
+
+**Fix behind `nav.holdFix`:** every published tick is bounded to `max(actualSpeed × dt × 1.5, 4 m)` from the last published point (this covers the release *and* the re-seed), with the allowance taken from the platform (Doppler) speed when fresh so a stale filter speed cannot widen it. S3 worst excess **46.4 → 18.5 m**, S7 0, no new spoof flags.
+
+**G7 verdict: FAIL** (S3 18.5 m > 0). The residual is the filter's own speed estimate at the stop — the fix is M2.6c (vehicle model + Doppler speed). Per R3 the flag is **OFF** until G7 passes; the bounded-step code stays, ready to flip.
+
+**Next:** M2.6a — read-and-report the GPS accuracy stack.

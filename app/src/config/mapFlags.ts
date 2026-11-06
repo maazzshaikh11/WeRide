@@ -12,8 +12,9 @@ export const MAP_FLAGS = {
   'camera.compass': true,
   /** M2: snap/heading/prediction pipeline. */
   'nav.pipeline': true,
-  /** M2: keep feeding the EKF while the stationary hold is active. */
-  'nav.holdFix': true,
+  /** M2.3/M2.5-G7: bounded step + measurement while held. OFF: G7 still fails
+   *  (S3 step excess 18.5 m, caused upstream by the stale filter speed). */
+  'nav.holdFix': false,
   /** M3: screen-fixed own marker while following. */
   'own.overlayMarker': true,
   /** M4: motion-track driven crew layer. */

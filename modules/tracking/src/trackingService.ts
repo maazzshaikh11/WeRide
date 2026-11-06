@@ -133,8 +133,8 @@ export class TrackingService {
   private _imuMissingTicks = 0;
   private _hold: { lat: number; lng: number } | null = null;
   private _holdFix: boolean;
-  /** Where the published fix is while it eases out of a hold. */
-  private _releasing: { lat: number; lng: number } | null = null;
+  /** Last position actually published (the step bound is measured from it). */
+  private _published: { lat: number; lng: number } | null = null;
   /** Latest speed straight from the platform's GPS (never the filter's own). */
   private _platformSpeed: { v: number; atMs: number } | null = null;
   /**
@@ -402,7 +402,8 @@ export class TrackingService {
           accuracyM: this._ekf.accuracyM,
         };
     // MAP_DEBUG_LOG: record the published (filtered) fix, then publish it unchanged.
-    const { payload: published, held } = this._holdStill(payload);
+    const { payload: heldPayload, held } = this._holdStill(payload);
+    const published = this._boundStep(heldPayload);
     pushTick({
       tMs: Date.now(),
       lat: published.lat,
@@ -507,25 +508,7 @@ export class TrackingService {
         ekfToRawM,
         still,
       });
-      // M2.3: leave the anchor at a bounded rate instead of jumping to the filter.
-      if (this._holdFix) this._releasing = { lat: this._hold.lat, lng: this._hold.lng };
       this._hold = null; // a real move — follow the filter again
-    }
-
-    if (this._releasing) {
-      const maxStep = Math.max(p.speedMps * (this._tickMs / 1000) * 1.5, 4);
-      const d = distanceMeters(this._releasing, p);
-      if (d <= maxStep || d < 1) {
-        this._releasing = null; // close enough: the filter owns the position again
-        return { payload: p, held: false };
-      }
-      const k = maxStep / d;
-      const eased = {
-        lat: this._releasing.lat + (p.lat - this._releasing.lat) * k,
-        lng: this._releasing.lng + (p.lng - this._releasing.lng) * k,
-      };
-      this._releasing = eased;
-      return { payload: { ...p, lat: eased.lat, lng: eased.lng }, held: false };
     }
     if (this._hold) return { payload: p, held: false };
     if (still) {
@@ -540,6 +523,37 @@ export class TrackingService {
       });
     }
     return { payload: p, held: false };
+  }
+
+  /**
+   * M2.5-G7: the published position may never jump further than the rider could
+   * have travelled in one tick (`max(speed x dt x 1.5, 4 m)`). This bounds BOTH
+   * the hold release and the filter re-seeding after a spoof/drift reacquire —
+   * the two paths that produced the 33-57 m single-tick jumps.
+   */
+  private _boundStep(p: VerifiedLocationPayload): VerifiedLocationPayload {
+    if (!this._holdFix) return p;
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return p;
+    if (!this._published) {
+      this._published = { lat: p.lat, lng: p.lng };
+      return p;
+    }
+    // The allowance uses the rider's ACTUAL speed: the filter's own speed lags a
+    // stop, which is how a 22 m step slipped through at 0 m/s.
+    const fresh = this._platformSpeed != null && Date.now() - this._platformSpeed.atMs <= PLATFORM_SPEED_MAX_AGE_MS;
+    const speed = fresh ? Math.min(p.speedMps, this._platformSpeed!.v) : p.speedMps;
+    const maxStep = Math.max(speed * (this._tickMs / 1000) * 1.5, 4);
+    const d = distanceMeters(this._published, p);
+    if (d <= maxStep) {
+      this._published = { lat: p.lat, lng: p.lng };
+      return p;
+    }
+    const k = maxStep / d;
+    this._published = {
+      lat: this._published.lat + (p.lat - this._published.lat) * k,
+      lng: this._published.lng + (p.lng - this._published.lng) * k,
+    };
+    return { ...p, lat: this._published.lat, lng: this._published.lng };
   }
 
   /**
@@ -561,6 +575,7 @@ export class TrackingService {
     this._hasInitialFix = false;
     this._imuMissingTicks = 0;
     this._hold = null;
+    this._published = null;
     this._platformSpeed = null;
     this._consensus.reset();
     this._outlierFix = false;

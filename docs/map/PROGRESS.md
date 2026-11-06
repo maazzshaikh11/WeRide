@@ -36,7 +36,7 @@ Device gates: M1 items 1–5 are **UNVERIFIED-BY-TOOL, NOT blocking** (field fix
       heading fallback chain GPS course ≥1.5 m/s → route bearing → hold last; explain
       the no-IMU write rate and the 57 m jumps. Files: `nav/navPipeline.ts`,
       `__tests__/mapSimReal.test.ts`, report. Gate: G4, G5, G7, G8, G9 (numbers).
-- [ ] **M2.5-G7** Per-tick trace in S3 (raw, EKF, published, hold, still reason,
+- [x] **M2.5-G7** Per-tick trace in S3 (raw, EKF, published, hold, still reason,
       consensus, spoof) for IMU and no-IMU; classify the 33.1 m jump
       (ease-not-applied / still latency / upstream re-seed) and fix it behind
       `tracking.holdFix`. Gate: G7 both IMU modes, no new spoof in S3/S4/S7.

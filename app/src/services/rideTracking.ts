@@ -124,7 +124,7 @@ export async function startRideTracking(opts: {
     rawGps: USE_RAW_GPS,
     ekfInitialized,
     // M2.3: keep measuring while held + ease out of the hold (flag, default ON).
-    holdFix: flag('nav.holdFix'),
+    holdFix: flag('tracking.holdFix'),
   });
   active = { groupId, uid, service };
 

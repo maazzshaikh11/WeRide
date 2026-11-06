@@ -11,26 +11,27 @@ export const MAP_FLAGS = {
   /** M1: compass button + north reset. */
   'camera.compass': true,
   /** M2: snap/heading/prediction pipeline. */
-  'nav.pipeline': true,
-  /** M2.3/M2.5-G7: bounded step + measurement while held. OFF: G7 still fails
-   *  (S3 step excess 18.5 m, caused upstream by the stale filter speed). */
-  'nav.holdFix': false,
+  'nav.pipeline': false,
+  /** M2.3/M2.5-G7: bounded step + measurement while held. OFF until G7 passes
+   *  (S3 step excess 18.5 m, caused upstream by the stale filter speed).
+   *  One name everywhere: tracking.holdFix. */
+  'tracking.holdFix': false,
   /** M3: screen-fixed own marker while following. */
-  'own.overlayMarker': true,
+  'own.overlayMarker': false,
   /** M4: motion-track driven crew layer. */
-  'crew.motion': true,
+  'crew.motion': false,
   /** M5: speed-adaptive zoom and maneuver boost. */
-  'nav.zoom': true,
+  'nav.zoom': false,
   /** M5: voice guidance. */
-  'nav.voice': true,
+  'nav.voice': false,
   /** M5: alternate route lines and preview. */
-  'nav.alternates': true,
+  'nav.alternates': false,
   /** M7: dead-reckoning and "GPS weak". */
-  'nav.gpsWeak': true,
+  'nav.gpsWeak': false,
   /** M8: Ola autocomplete behind the existing geocode path. */
-  'search.provider': true,
+  'search.provider': false,
   /** M8: saved places and recents. */
-  'search.savedPlaces': true,
+  'search.savedPlaces': false,
   /** M7.5: auto day/night style switch (default off per spec). */
   'style.autoDayNight': false,
   /** Section 7: in-app dev ride simulator (QA builds only). */

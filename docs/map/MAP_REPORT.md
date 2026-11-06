@@ -352,3 +352,13 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Gates:** 37/37 on the touched suites, tsc clean, lint 0 errors.
 
 **Next:** s1 — Safe Mode switch.
+
+### Changes pass — flags, metrics, report, APK path
+
+**Flags:** every behaviour whose code is not built or not wired is now **OFF**: `own.overlayMarker`, `crew.motion`, `nav.pipeline`, `nav.zoom`, `nav.voice`, `nav.alternates`, `nav.gpsWeak`, `search.provider`, `search.savedPlaces`. Only `camera.controller` and `camera.compass` stay ON (M1 gates passed). The hold flag is **`tracking.holdFix`** everywhere (flag key, `rideTracking`, tracking comments).
+
+**Metrics:** `alongTrackP95M`, `wrongRoadTicks` and `lateReleaseTicks` added to the simulator. First numbers expose a flaw the lateral column hid: **S1 along-track p95 is 38 m** (cross-track 2.0 m) — the modelled EMA pipeline lags ~3 s at 12 m/s; S6 shows 31 wrong-road ticks (drawn 20 m off the parallel road). Cross-track alone was flattering, as suspected.
+
+**APK path:** the real Gradle output is `app/android/app/build/outputs/apk/release/app-release.apk` (verified by the build + `adb install`). The earlier command in this report used `android/build/...` and is corrected.
+
+**Next:** M2.6d — scenarios S11/S12/S13, baseline numbers first.

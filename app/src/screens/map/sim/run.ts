@@ -4,7 +4,7 @@
  *   - the test harness: the REAL TrackingService output, via `metricsFrom`.
  * Metrics are shared so the two baselines are directly comparable.
  */
-import { Fix, Metrics, Scenario, gauss, meters, offSegmentM, rng } from './harness';
+import { Fix, Metrics, Scenario, gauss, meters, offSegmentM, projectAlongM, rng } from './harness';
 import { followDecision, freshFollow } from './legacyFollow';
 
 export interface Write {
@@ -62,6 +62,29 @@ export function metricsFrom(sc: Scenario, writes: Write[]): Metrics {
     maxJumpExcessM = Math.max(maxJumpExcessM, d - (v * dt * 1.5 + 3));
   }
 
+  // Along-track error and capture events: the cross-track number alone is
+  // flattering once a snap puts the puck on the road.
+  const alongErr: number[] = [];
+  let wrongRoadTicks = 0;
+  let lateReleaseTicks = 0;
+  let prevAlong = -Infinity;
+  if (sc.route && sc.route.length >= 2) {
+    for (const w of writes) {
+      const shown = projectAlongM(sc.route, w.centre);
+      const truthAlong = projectAlongM(sc.route, sc.motion(w.t));
+      if (shown != null && truthAlong != null) alongErr.push(Math.abs(shown - truthAlong));
+      let off = Infinity;
+      for (let i = 1; i < sc.route.length; i += 1) {
+        off = Math.min(off, offSegmentM(w.centre, { lat: sc.route[i - 1][0], lng: sc.route[i - 1][1] }, { lat: sc.route[i][0], lng: sc.route[i][1] }));
+      }
+      if (off > 15) wrongRoadTicks += 1; // drawn off the road: capture or no snap
+      if (shown != null && shown - prevAlong < -10) lateReleaseTicks += 1;
+      if (shown != null) prevAlong = shown;
+    }
+  }
+  alongErr.sort((a, b) => a - b);
+  const alongP95 = alongErr.length ? alongErr[Math.min(alongErr.length - 1, Math.floor(alongErr.length * 0.95))] : 0;
+
   const restWritesAfterSettle = sc.name.includes('stationary') ? writes.filter((w) => w.t > 5000).length : 0;
   const durations = writes.filter((w) => w.trigger !== 'intro-hold').map((w) => w.durationMs);
 
@@ -77,6 +100,9 @@ export function metricsFrom(sc: Scenario, writes: Write[]): Metrics {
     p95LateralM: Math.round(p95 * 10) / 10,
     maxJumpM: Math.round(maxJumpM * 10) / 10,
     maxJumpExcessM: Math.round(Math.max(0, maxJumpExcessM) * 10) / 10,
+    alongTrackP95M: Math.round(alongP95 * 10) / 10,
+    wrongRoadTicks,
+    lateReleaseTicks,
     restWritesAfterSettle,
     // Today the crew is painted at the raw sample rate: the step between samples.
     maxCrewStepM: Math.round(maxJumpM * 10) / 10,
@@ -147,11 +173,11 @@ export function runAll(scenarios: Scenario[]): Metrics[] {
 }
 
 export function formatTable(rows: Metrics[]): string {
-  const head = 'scenario,writes,overlaps,minMs,maxMs,headDps,p95LatM,maxJumpM,jumpExcessM,restWrites,crewStepM';
+  const head = 'scenario,writes,overlaps,minMs,maxMs,headDps,p95LatM,alongP95M,wrongRoad,lateRel,maxJumpM,jumpExcessM,restWrites';
   return [
     head,
     ...rows.map((m) =>
-      [m.name, m.writes, m.overlaps, m.minDurationMs, m.maxDurationMs, m.maxHeadingRate, m.p95LateralM, m.maxJumpM, m.maxJumpExcessM, m.restWritesAfterSettle, m.maxCrewStepM].join(','),
+      [m.name, m.writes, m.overlaps, m.minDurationMs, m.maxDurationMs, m.maxHeadingRate, m.p95LateralM, m.alongTrackP95M, m.wrongRoadTicks, m.lateReleaseTicks, m.maxJumpM, m.maxJumpExcessM, m.restWritesAfterSettle].join(','),
     ),
   ].join('\n');
 }

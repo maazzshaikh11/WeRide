@@ -61,6 +61,12 @@ export interface Metrics {
   maxJumpM: number;
   /** G4: metres beyond speed x dt x 1.5 + 3 between consecutive writes (0 = pass). */
   maxJumpExcessM: number;
+  /** Along-track error p95 vs the truth (snapping can hide lateral error). */
+  alongTrackP95M: number;
+  /** Ticks where the drawn point was > 15 m off the route (wrong road / no snap). */
+  wrongRoadTicks: number;
+  /** Ticks where along-route jumped backwards by > 10 m (late release). */
+  lateReleaseTicks: number;
   /** S4: follow writes after the camera settled at rest. */
   restWritesAfterSettle: number;
   /** G9: worst per-frame displayed step between fixes (own + crew). */
@@ -85,6 +91,30 @@ export function meters(a: { lat: number; lng: number }, b: { lat: number; lng: n
   const dNorth = (b.lat - a.lat) * M_PER_DEG_LAT;
   const dEast = (b.lng - a.lng) * M_PER_DEG_LAT * Math.cos((a.lat * Math.PI) / 180);
   return Math.hypot(dNorth, dEast);
+}
+
+/** Metres along `path` of the point closest to `p` (null for a short path). */
+export function projectAlongM(path: ReadonlyArray<readonly [number, number]>, p: { lat: number; lng: number }): number | null {
+  if (path.length < 2) return null;
+  const lat0 = p.lat * (Math.PI / 180);
+  const px = p.lng * M_PER_DEG_LAT * Math.cos(lat0);
+  const py = p.lat * M_PER_DEG_LAT;
+  let run = 0;
+  let best = { d: Infinity, along: 0 };
+  for (let i = 1; i < path.length; i += 1) {
+    const ax = path[i - 1][1] * M_PER_DEG_LAT * Math.cos(lat0);
+    const ay = path[i - 1][0] * M_PER_DEG_LAT;
+    const bx = path[i][1] * M_PER_DEG_LAT * Math.cos(lat0);
+    const by = path[i][0] * M_PER_DEG_LAT;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = Math.hypot(dx, dy);
+    const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (len * len)));
+    const d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    if (d < best.d) best = { d, along: run + t * len };
+    run += len;
+  }
+  return best.along;
 }
 
 /** Perpendicular-ish distance from a point to a segment, metres. */

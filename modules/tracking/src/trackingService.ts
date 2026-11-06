@@ -55,7 +55,7 @@ export interface TrackingServiceParams {
    */
   ekfInitialized?: boolean;
   /**
-   * M2.3 (`nav.holdFix`): keep feeding position measurements while the rider is
+   * M2.3 (`tracking.holdFix`): keep feeding position measurements while the rider is
    * held (inflated R), and ease the published fix out of the hold instead of
    * jumping to the filter's estimate on release. Default off = old behaviour.
    */

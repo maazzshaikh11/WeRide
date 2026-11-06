@@ -273,3 +273,13 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Gates:** 5/5 tests (arrival radius widens with accuracy; 2 s dead-reckon advances ~10 m and stays on the road; freeze at 6 s; the off-route cap holds). G5 itself is not claimed — it needs the screen wiring.
 
 **Next:** M2.5 — re-baseline G5/G8/G9 with the real pipeline, IMU and no-IMU, and chase the remaining G7 jump.
+
+### Field capture review (device logcat, MAPDBG)
+
+**No overlapping camera writes in the field:** 0 rows with `prevInFlight=1` across the exported buffer; one same-millisecond pair, both from the historical pre-controller session. **G1 holds on the device.**
+
+**The export is 14.3 h of history** (MMKV resumes across launches), so most rows are from before M1. The current session shows: 137 filtered rows with `stillReason=platformSpeed` (parked), `holdFrozen=1`, 13 camera rows (`intro-swoop` 8, `fit` 5) and **no `follow` writes — correct**, the rider is stationary and the dead-band holds. `hold.csv` is empty because the hold was already active before this buffer started (transitions only).
+
+**Found and fixed: the logger was stalling the app.** 69 stalls of ~420–630 ms (median 454 ms) in the last 10 minutes, while parked, and FPS p10 48 / 48 samples below 10. Cause: `persist()` joined six growing streams (≈1400 rows each) and wrote them to MMKV **every second**. It now persists every 5 s. This is capture-only code; no product behaviour changed.
+
+**Next:** M2.5 (re-baseline G5/G8/G9 with the real pipeline, IMU and no-IMU).

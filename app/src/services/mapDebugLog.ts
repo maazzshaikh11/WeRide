@@ -126,6 +126,7 @@ function flush(): void {
 }
 
 let lastBeat = 0;
+let flushCount = 0;
 
 function ensureStarted(): void {
   if (!RUNNING || started) return;

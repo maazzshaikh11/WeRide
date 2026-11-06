@@ -79,6 +79,10 @@ const METERS_PER_DEG_LAT = 111320;
  */
 const IMU_DEGRADED_TICKS = 5;
 
+/** Bounds for the real integration step (M2.6b-1). */
+const MIN_TICK_DT_S = 0.2;
+const MAX_TICK_DT_S = 2.0;
+
 /**
  * Stationary hold. Standing still, the filter dead-reckons from IMU noise (speed
  * never decays) and follows a few metres of GPS jitter per fix, so the avatar
@@ -155,6 +159,8 @@ export class TrackingService {
    */
   private _lastGps: { lat: number; lng: number } | null = null;
   private _lastUpdateAtMs = 0;
+  /** Monotonic time of the previous tick (M2.6b-1: real integration step). */
+  private _lastTickAt = 0;
   private _lastInnovM = NaN;
 
   /**
@@ -339,8 +345,16 @@ export class TrackingService {
       return;
     }
 
-    // Calculate dt from tick interval
-    const dt = this._tickMs / 1000.0;
+    // M2.6b-1: integrate over the REAL elapsed time, not the nominal interval.
+    // Timers drift and Android throttles a backgrounded app to ~20 s per tick; a
+    // hard-coded 1.0 s made the filter under-predict by that factor. Clamped to
+    // [0.2, 2.0] s so one late tick cannot fling the state.
+    const nowMs = Date.now();
+    const dt = Math.min(
+      MAX_TICK_DT_S,
+      Math.max(MIN_TICK_DT_S, this._lastTickAt ? (nowMs - this._lastTickAt) / 1000 : this._tickMs / 1000),
+    );
+    this._lastTickAt = nowMs;
 
     // Pull downsampled IMU data from SensorStream
     const imuSample = this._sensors.popImuSample();
@@ -581,5 +595,6 @@ export class TrackingService {
     this._outlierFix = false;
     this._fixHistory = [];
     this._lastFixAt = null;
+    this._lastTickAt = 0;
   }
 }

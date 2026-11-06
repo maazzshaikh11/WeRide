@@ -378,3 +378,11 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Reading:** without snapping the drift scenario sits ~17 m off the road, and without IMU **19% of fixes (23/121) are flagged as spoof** — the NIS gate treating ordinary motion as an attack. S12 shows the same at 16%. That is the number M2.6b/c must crush (gate: ≤2%).
 
 **Next:** M2.6b-1 — real dt from fix timestamps.
+
+### M2.6b-1 — real integration step (dt from the clock, clamped)
+
+**Done:** `_onTick` no longer uses the nominal `tickMs/1000`. It integrates over the real elapsed time since the previous tick, clamped to **0.2–2.0 s** (`MIN_TICK_DT_S`/`MAX_TICK_DT_S`). On device this is the fix for a backgrounded app being throttled to ~20 s per tick while the filter believed exactly 1 s had passed (under-prediction by 20×).
+
+**Gates:** `modules/tracking` **172/172** including a new `tickDt` test (1 s gap → dt 1.0; 5 s gap → clamped 2.0; 50 ms → floored 0.2). Simulator numbers are unchanged **by construction** (its fake clock advances exactly 1 s/tick), so S1/S11/S12 baselines stand — the gain is on device, and is UNVERIFIED there.
+
+**Next:** M2.6b-2 — input cleaning + predict-to-publish-time.

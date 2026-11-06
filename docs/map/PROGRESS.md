@@ -48,7 +48,7 @@ Spec: `docs/MAP_MASTER_SPEC.md`. Report: `docs/map/MAP_REPORT.md`.
 - [x] **M2.3** Hold-release fix behind `nav.holdFix` (verify defect first, inflated-R
       pseudo-update, release easing). Files: `trackingService.ts`, `mapFlags.ts`.
       Gate: G7, no new spoof_flag.
-- [ ] **M2.4** Arrival + dead-reckoning pure hooks. Files: `nav/deadReckon.ts`,
+- [x] **M2.4** Arrival + dead-reckoning pure hooks. Files: `nav/deadReckon.ts`,
       `nav/arrival.ts`, tests. Gate: G5 (hooks only).
 - [ ] **M2.5** Addendum: re-baseline G5/G8/G9 with the real pipeline; S1/S3/S7 must
       pass with **and** without IMU; report no-IMU write rate + 57 m jump cause;

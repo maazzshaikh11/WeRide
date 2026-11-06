@@ -265,3 +265,11 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Gates (real pipeline, IMU, `__tests__/mapSimReal.test.ts`):** S3 worst published-step excess **46.4 m → 33.1 m**; S7 0 m → 0 m; false `spoof_flag` count unchanged (1 in both, pre-existing). **G7 is NOT met yet** (excess ≠ 0 on S3) — the remaining jump is outside the release path (consensus reacquire / filter correction) and is the first thing M2.5 must chase. Flag stays ON: strictly better, no regression.
 
 **Next:** M2.4 — arrival + dead-reckoning pure hooks.
+
+### M2.4 — arrival + dead-reckoning hooks
+
+**Done:** `nav/arrival.ts` (`isArrived`: within `max(25 m, accuracy)` and <3 m/s) and `nav/deadReckon.ts` (`gpsWeak` after 3 s; `deadReckon` along the route when it was on route, else along the last heading, capped, and `null` after `DEADRECKON_MAX_MS` = 6 s so the caller freezes instead of inventing). Pure; wiring is M7.2.
+
+**Gates:** 5/5 tests (arrival radius widens with accuracy; 2 s dead-reckon advances ~10 m and stays on the road; freeze at 6 s; the off-route cap holds). G5 itself is not claimed — it needs the screen wiring.
+
+**Next:** M2.5 — re-baseline G5/G8/G9 with the real pipeline, IMU and no-IMU, and chase the remaining G7 jump.

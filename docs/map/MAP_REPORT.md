@@ -536,3 +536,34 @@ Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU t
 **Corrected gate (simulator-only, documented):** `published step ≤ truth step × 1.5 + 4 m`, evaluated per tick. It passes with holdFix on in all four runs and still fails 2–4 ticks with it off, so it is not a relaxation that hides catch-up. Ground truth never enters production code. Stop overshoot, creep and spoof checks unchanged (0 spoofs).
 
 **Decision:** **`tracking.holdFix` ON.** Published step never exceeds real displacement; the camera therefore cannot jump more than the rider moved.
+
+### motionTrack repair + S6 — the camera now tracks the input instead of lagging it
+
+**Isolated diagnosis** (timestamped ground truth, no tracker error, evaluated at the same instant):
+
+| case | factor 0.8 (old) p50/p95/max | factor 1.0 p50/p95/max |
+|---|---|---|
+| constant 12 m/s | 2.4 / 6.2 / 12.0 | **0 / 6.0 / 12.0** |
+| launch 0→15 | 3.0 / 3.3 / 3.9 | **0 / 1.4 / 1.5** |
+| brake 15→0 | 0.2 / 7.8 / 15.0 | 0 / 7.5 / 15.0 |
+| 12 m/s, 500 ms stale input | 8.4 / 9.1 / 12.0 | 6.0 / 7.8 / 12.0 |
+
+Two causes, both in the chase: (1) `PRED_FACTOR 0.8` leaves a permanent `0.2·v·T` lag (2.4 m at 12 m/s, exactly the p50); (2) `navState` passed `intervalMs 1500` on a 1 Hz stream, over-predicting 50 % every tick. Fixed in `navState` only (crew keeps 0.8): measured gap + factor 1.0. The residual `max 12` is the first-interval ramp — with no velocity history the first sample cannot predict; the brake overshoot (7–15 m) is the physics of predicting with a 1 s-stale Doppler speed, not a chase bug.
+
+**Integrated path (real tracker, holdFix ON, `predictPublish` OFF):** tracking-output and displayed-output errors separately, per-tick allowance `speed × 0.3 s + 1 m`.
+
+| scenario | tracking along p50/p95/max (violations) | displayed along p50/p95/max (violations, max excess) | displayed cross (max) |
+|---|---|---|---|
+| S1 | 0.9 / 3.2 / 3.6 (0/61) | 1.0 / 3.5 / 10.2 (**1/61**, 5.6 m) | 0 (0) |
+| S11 | 2.9 / 6.7 / 9.7 (43/121) | 2.9 / 6.8 / 19.7 (**45/121**, 15.7 m) | 0 (0) |
+| S13 | 3.5 / 11.9 / 12.4 (8/21) | 4.9 / 15.4 / 19.0 (**10/21**, 13.5 m) | 0 (0) |
+
+The repair cut the displayed lag by 50–60 % (S1 p95 7.0→3.5, S13 20.5→15.4). Displayed is now within 0.1–3.5 m of the published input, so **the remaining failure is the tracker (C1-G), not the motion model.**
+
+**Corrections to the C4b acceptance:**
+1. S1 displayed p95 6.8 m **also failed** (limit 4.6 m at 12 m/s) — now 3.5 m p95, still 1 violation of 61 (the startup tick, 10.2 m).
+2. Bounds are evaluated **per tick** at that tick's speed; the reported numbers are violation counts, max excess and max abs, not cruise-speed constants.
+3. **S6 is a real failure, not structural:** riding the parallel road 20 m east with the main route active, the puck was captured for **11/12 s at ~20 m from the rider** (`SNAP_MAX_DIST_M 25`), releasing **1 s** after re-entry. Active-route-only snapping does not protect against the wrong parallel road.
+4. **Cross-track 0 m proves projection onto the line only.** It says nothing about route association (S6 fails) or along-track position (S13 15.4 m). Both are now reported separately.
+
+`nav.pipeline` stays **OFF**.

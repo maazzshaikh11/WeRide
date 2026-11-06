@@ -74,6 +74,10 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 
 ## D — metrics and realism
 
+- [x] **D1a** motionTrack isolated diagnosis (constant/launch/brake/stale/jitter) — done.
+- [x] **D1b** bounded repair: measured gap + factor 1.0 in navState (crew keeps 0.8) — done.
+- [x] **D1c** S6 real parallel-road test: captured 20 m for 11/12 s, 1 s release — **FAIL**, pipeline OFF.
+
 - [ ] **D1** G7 truth-vs-published per-tick table (S3, S7, both modes), classify
       legitimate launch vs artificial catch-up, then enable `tracking.holdFix` only if
       the corrected gates pass.

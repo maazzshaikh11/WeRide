@@ -23,7 +23,7 @@ const p50 = (v: number[]) => {
 };
 
 async function integrate(sc: Scenario, navOn: boolean) {
-  const pipe = await createRealPipeline({ imu: true, predictPublish: false });
+  const pipe = await createRealPipeline({ imu: true, predictPublish: false, holdFix: true });
   const rand = rng(sc.seed);
   const drift = makeDrift(sc, rng(sc.seed ^ 0x5f3a));
   const adapter = new NavStateAdapter();
@@ -68,16 +68,31 @@ async function integrate(sc: Scenario, navOn: boolean) {
   const err = (pts: Array<{ t: number; lat: number; lng: number }>) => {
     const along: number[] = [];
     const cross: number[] = [];
+    // Per-tick speed-relative allowance, NOT a cruise-speed constant: the limit at
+    // a stop is 1 m, at 15 m/s it is 5.5 m. Violations are counted per tick.
+    let violations = 0;
+    let maxExcess = 0;
+    let maxAbs = 0;
     for (const p of pts) {
       const truth = sc.motion(p.t);
-      if (route) {
-        along.push(Math.abs((projectAlongM(route, p) ?? 0) - (projectAlongM(route, truth) ?? 0)));
-        let best = Infinity;
-        for (let i = 1; i < route.length; i += 1) best = Math.min(best, offSegmentM(p, { lat: route[i - 1][0], lng: route[i - 1][1] }, { lat: route[i][0], lng: route[i][1] }));
-        cross.push(best);
+      if (!route) continue;
+      const e = Math.abs((projectAlongM(route, p) ?? 0) - (projectAlongM(route, truth) ?? 0));
+      along.push(e);
+      const limit = truth.speed * 0.3 + 1;
+      maxAbs = Math.max(maxAbs, e);
+      if (e > limit) {
+        violations += 1;
+        maxExcess = Math.max(maxExcess, e - limit);
       }
+      let best = Infinity;
+      for (let i = 1; i < route.length; i += 1) best = Math.min(best, offSegmentM(p, { lat: route[i - 1][0], lng: route[i - 1][1] }, { lat: route[i][0], lng: route[i][1] }));
+      cross.push(best);
     }
-    return { alongP50: p50(along), alongP95: p95(along), crossP50: p50(cross), crossP95: p95(cross), crossMax: Math.round(Math.max(...cross, 0) * 10) / 10 };
+    return {
+      alongP50: p50(along), alongP95: p95(along), alongMax: Math.round(maxAbs * 10) / 10,
+      crossP50: p50(cross), crossP95: p95(cross), crossMax: Math.round(Math.max(...cross, 0) * 10) / 10,
+      violations, maxExcess: Math.round(maxExcess * 10) / 10, n: pts.length,
+    };
   };
   return { published: err(published), displayed: err(targets) };
 }
@@ -94,8 +109,8 @@ describe('C4b integrated path', () => {
         // eslint-disable-next-line no-await-in-loop -- deterministic
         const r = await integrate(sc, on);
         rows.push(
-          `${name} ${on ? 'nav' : 'raw'} published(along p50/p95 ${r.published.alongP50}/${r.published.alongP95}, cross ${r.published.crossP50}/${r.published.crossP95}) ` +
-            `displayed(along ${r.displayed.alongP50}/${r.displayed.alongP95}, cross ${r.displayed.crossP50}/${r.displayed.crossP95}, max ${r.displayed.crossMax})`,
+          `${name} ${on ? 'nav' : 'raw'} published(along p50/p95/max ${r.published.alongP50}/${r.published.alongP95}/${r.published.alongMax} viol ${r.published.violations}/${r.published.n} excess ${r.published.maxExcess}) ` +
+            `displayed(along ${r.displayed.alongP50}/${r.displayed.alongP95}/${r.displayed.alongMax} viol ${r.displayed.violations}/${r.displayed.n} excess ${r.displayed.maxExcess}, cross ${r.displayed.crossP50}/${r.displayed.crossP95}, max ${r.displayed.crossMax})`,
         );
       }
     }

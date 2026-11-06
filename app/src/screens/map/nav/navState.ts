@@ -53,10 +53,14 @@ export class NavStateAdapter {
           nowMs,
         );
         // Feed the SNAPPED point (not `nav.predicted`): one predictor only.
+        // Use the MEASURED gap, not a fixed expected interval: forcing 1.5 s on a
+        // 1 Hz stream predicted 50 % too far and the next sample pulled it back
+        // (measured). factor 1.0 makes the chase reach the rider's true next
+        // position; 0.8 left a permanent 0.2 x v x T lag (2.4 m at 12 m/s).
         this.track.sample(
           { lat: nav.lat, lng: nav.lng, speed: Math.max(0, fix.speed_mps ?? 0), heading: nav.heading },
           nowMs,
-          { intervalMs: T.CREW_DT_MAX_MS, predMaxM: T.PRED_MAX_M },
+          { predMaxM: T.PRED_MAX_M, factor: 1 },
         );
         const at = this.track.at(nowMs);
         this.state = {

@@ -27,6 +27,8 @@ export interface MotionOptions {
   intervalMs?: number;
   /** Cap for the prediction, metres (crew uses CREW_PRED_MAX_M). */
   predMaxM?: number;
+  /** Fraction of the interval to extrapolate (default PRED_FACTOR). */
+  factor?: number;
 }
 
 export class MotionTrack {
@@ -57,7 +59,7 @@ export class MotionTrack {
     );
     const predMax = opts.predMaxM ?? T.CREW_PRED_MAX_M;
     const dtS = interval / 1000;
-    const distM = Math.min(s.speed * dtS * T.PRED_FACTOR, predMax);
+    const distM = Math.min(s.speed * dtS * (opts.factor ?? T.PRED_FACTOR), predMax);
     const rad = (s.heading * Math.PI) / 180;
     const target = {
       lat: s.lat + (distM * Math.cos(rad)) / M_PER_DEG_LAT,

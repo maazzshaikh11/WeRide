@@ -386,3 +386,11 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Gates:** `modules/tracking` **172/172** including a new `tickDt` test (1 s gap → dt 1.0; 5 s gap → clamped 2.0; 50 ms → floored 0.2). Simulator numbers are unchanged **by construction** (its fake clock advances exactly 1 s/tick), so S1/S11/S12 baselines stand — the gain is on device, and is UNVERIFIED there.
 
 **Next:** M2.6b-2 — input cleaning + predict-to-publish-time.
+
+### M2.6b-2 — input cleaning
+
+**Done:** fixes worse than **35 m** accuracy are dropped (first fix exempt), as are stale/out-of-order timestamps (equal-millisecond fixes stay valid — fake clocks and batched callbacks produce them). Two new tests; `modules/tracking` **174/174**.
+
+**Predict-to-publish:** implemented, then **reverted on purpose**. The module's own contract (`skips ekf.predict on tick if no IMU data`) forbids predicting without an IMU — no fabricated acceleration. With IMU the state already advances to publish time (M2.6b-1 dt). Documented as a deliberate deviation; a GPS-only constant-velocity predict is the M2.6c decision, not a silent change here.
+
+**Next:** M2.6c — dt-scaled Q, vehicle model, robust outlier weighting.

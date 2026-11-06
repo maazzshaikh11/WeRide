@@ -79,6 +79,9 @@ const METERS_PER_DEG_LAT = 111320;
  */
 const IMU_DEGRADED_TICKS = 5;
 
+/** M2.6b-2: a fix worse than this is dropped (the first fix is exempt). */
+const MAX_ACCEPT_ACCURACY_M = 35;
+
 /** Bounds for the real integration step (M2.6b-1). */
 const MIN_TICK_DT_S = 0.2;
 const MAX_TICK_DT_S = 2.0;
@@ -161,6 +164,8 @@ export class TrackingService {
   private _lastUpdateAtMs = 0;
   /** Monotonic time of the previous tick (M2.6b-1: real integration step). */
   private _lastTickAt = 0;
+  /** M2.6b-2: newest accepted fix time, for stale/duplicate rejection. */
+  private _lastFixStampMs = 0;
   private _lastInnovM = NaN;
 
   /**
@@ -225,6 +230,13 @@ export class TrackingService {
           // "fix" is not a measurement, a fix that disagrees with the track is
           // a spoof, and a filter that has lost the track is re-acquired here
           // rather than staying frozen for the rest of the ride.
+          // M2.6b-2 input cleaning: a hopeless fix is not a measurement.
+          const stamp = Date.now();
+          if (this._hasInitialFix) {
+            if (meta?.accuracyM != null && meta.accuracyM > MAX_ACCEPT_ACCURACY_M) return;
+            if (stamp < this._lastFixStampMs) return; // stale / out of order (equal is fine)
+          }
+          this._lastFixStampMs = stamp;
           const verdict = this._consensus.push(lat, lng, meta?.accuracyM);
           if (verdict === 'unusable') return;
           if (verdict === 'outlier') {
@@ -372,17 +384,20 @@ export class TrackingService {
     // exactly what the hardware reported (EKF.update still runs from the fix).
     const still = this._stillNow();
     if (!this._rawGps) {
-      if (imuSample) {
+      if (!imuSample) {
+        // No IMU: the module deliberately does NOT predict (no fabricated
+        // acceleration). The published fix is the state at the last measurement.
+      } else {
         // accelForward is null when the GPS bearing is unknown: fall back to a
         // GPS-only constant-velocity prediction rather than inventing data.
         // headingRate is the world-frame gyro yaw rate (valid in any orientation).
         // While standing still neither IMU noise may move the filter.
         this._ekf.predict(dt, still ? 0 : (imuSample.accelForward ?? 0), still ? 0 : imuSample.headingRate);
       }
-      // Zero-velocity update: a still rider's speed must stay 0, or the next
-      // predictions creep away from the anchor.
-      if (still) this._ekf.speed = 0;
     }
+    // Zero-velocity update: a still rider's speed must stay 0, or the next
+    // predictions creep away from the anchor.
+    if (!this._rawGps && still) this._ekf.speed = 0;
 
     // Advance HLC then immediately persist so restart-recovery always has latest state.
     const timestampHlc = this._hlc.now();

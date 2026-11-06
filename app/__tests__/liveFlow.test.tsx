@@ -575,4 +575,33 @@ describe('camera writers', () => {
     expect(mockCameraLog.length).toBe(after);
     expect(mockCameraLog.filter((c) => c.trigger === 'intro-overview')).toHaveLength(0);
   });
+
+  it('M1.4: a pending auto-return must not fire inside the group view', () => {
+    setOwn(north(0));
+    setRider('m', north(400));
+    const t = mount();
+    ready(t);
+    act(() => { jest.advanceTimersByTime(1000); });
+
+    // The rider pans: FREE + the 8 s auto-return is armed.
+    const map = t.root.findAll((n) => (n.type as unknown as string) === 'MapView')[0];
+    act(() => {
+      (map.props as { onRegionDidChange: (e: unknown) => void }).onRegionDidChange({
+        properties: { isUserInteraction: true, animated: false, heading: 30 },
+      });
+    });
+
+    mockCameraLog.length = 0;
+    act(() => pressable(t, 'Show the whole group').props.onPress({}));
+
+    // GROUP (7 s) + the old 8 s auto-return would have yanked the camera back to
+    // follow 1 s later. The rider is in FREE, so no follow write may happen.
+    act(() => { jest.advanceTimersByTime(9000); });
+    expect(writesOf('follow')).toHaveLength(0);
+    expect(writesOf('follow-resume')).toHaveLength(0);
+  });
+
+  function writesOf(trigger: string) {
+    return mockCameraLog.filter((c) => c.trigger === trigger);
+  }
 });

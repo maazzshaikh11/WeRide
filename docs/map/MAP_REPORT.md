@@ -283,3 +283,11 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Found and fixed: the logger was stalling the app.** 69 stalls of ~420–630 ms (median 454 ms) in the last 10 minutes, while parked, and FPS p10 48 / 48 samples below 10. Cause: `persist()` joined six growing streams (≈1400 rows each) and wrote them to MMKV **every second**. It now persists every 5 s. This is capture-only code; no product behaviour changed.
 
 **Next:** M2.5 (re-baseline G5/G8/G9 with the real pipeline, IMU and no-IMU).
+
+### Field report — GROUP ends after 7 s, then a second camera change at 8 s (fixed)
+
+**Reported on device:** after ~8 s the camera changed angle again and GROUP deselected. The 7 s GROUP view ending is spec behaviour (`T.GROUP_VIEW_MS`, §3.5 must preserve) — 7 s plus the 700 ms ease reads as 8 s. The **second** change was a bug: a gesture before GROUP armed the 8 s auto-return, which was not cleared when GROUP started, so it fired ~1 s after the overview ended and forced FOLLOW.
+
+**Fix:** `clearAutoReturn()` runs when GROUP is pressed and when FOLLOW/FIT is toggled. New liveFlow test: gesture → GROUP → 9 s must produce **zero** follow writes (the rider stays in FREE/overview).
+
+**Next:** M2.5.

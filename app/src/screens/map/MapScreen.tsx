@@ -257,6 +257,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const [mapHeading, setMapHeading] = useState(0);
   /** Auto-return after a gesture (M1.4): 8 s of no interaction → FOLLOW. */
   const autoReturnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearAutoReturn = useCallback(() => {
+    if (autoReturnTimer.current) {
+      clearTimeout(autoReturnTimer.current);
+      autoReturnTimer.current = null;
+    }
+  }, []);
   const armAutoReturn = useCallback(() => {
     if (autoReturnTimer.current) clearTimeout(autoReturnTimer.current);
     autoReturnTimer.current = setTimeout(() => {
@@ -587,12 +593,13 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
 
   // Recenter control: toggles between "frame the route" and "follow me".
   const toggleFollow = useCallback(() => {
+    clearAutoReturn();
     if (fitPoints.length === 0) {
       push('Nothing to frame yet — follow mode is on', 'warn');
       return;
     }
     setFollowPref(!following);
-  }, [following, fitPoints.length, push]);
+  }, [following, fitPoints.length, push, clearAutoReturn]);
 
   // FAB: open Google Maps deep link (Person C's deepLink util). Origin = where
   // the rider is right now (falling back to the planned meeting point), and the
@@ -649,6 +656,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // GROUP: fit every rider for 7 s, then the camera goes back to following / framing the route.
   const showGroup = useCallback(() => {
     mark('group-press');
+    // A pending auto-return must not fire inside the group view: that "switched the
+    // camera angle and dropped GROUP" 1 s after the overview ended.
+    clearAutoReturn();
     const pts: { lat: number; lng: number }[] = [];
     if (lastValidLocation) pts.push({ lat: lastValidLocation.lat, lng: lastValidLocation.lng });
     useRidersStore.getState().riders.forEach((r) => pts.push({ lat: r.location.lat, lng: r.location.lng }));
@@ -677,7 +687,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       if (!followingRef.current) fit(true);
       else logCameraEvent('group-end');
     }, GROUP_VIEW_MS);
-  }, [lastValidLocation, padding, fit, push, moveCamera]);
+  }, [lastValidLocation, padding, fit, push, moveCamera, clearAutoReturn]);
   useEffect(() => () => {
     if (groupTimer.current) clearTimeout(groupTimer.current);
   }, []);

@@ -430,3 +430,12 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU the along-track lag is ~46 m — the filter has no prediction between fixes; with IMU it is 9–16 m.
 
 **Next:** B — s1 Safe Mode + s3 breaker.
+
+### B — s1 Safe Mode + s3 breaker
+
+**s1:** persisted (`MMKV` id `map_flags`, hidden — no UI), `setSafeMode(on)` switches every **post-M1** flag off and leaves `camera.controller`/`camera.compass` alone, so the phone falls back to M1 camera behaviour with one switch.
+**s3:** `guarded()` now counts exceptions in a rolling 60 s window; **3 inside the window** disable that flag for the session, append a line to `breakerLog` (for the diagnostics screen, s2) and fall back to the caller's fallback. Two earlier `MAX_FAILURES` semantics are replaced by this rule.
+
+**Gates:** 3/3 new tests (Safe Mode matrix, trip at the 3rd, no trip when spread over 2 minutes); full app suite unaffected.
+
+**Next:** C — M3.0 wiring (pipeline + motionTrack into the camera and own marker).

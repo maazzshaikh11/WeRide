@@ -51,9 +51,9 @@ Device gates: M1 items 1–5 are **UNVERIFIED-BY-TOOL, NOT blocking** (field fix
 
 ## SAFETY NETS
 
-- [ ] **s1** Safe Mode (hidden persisted switch, all new flags OFF, M1 camera behaviour).
+- [x] **s1** Safe Mode (hidden persisted switch, all new flags OFF, M1 camera behaviour).
 - [ ] **s2** Diagnostics screen (last 50 errors, breakers, flags, counters, Copy < 8 KB).
-- [ ] **s3** Breaker: 3 exceptions in 60 s → flag OFF for the session + diagnostics line.
+- [x] **s3** Breaker: 3 exceptions in 60 s → flag OFF for the session + diagnostics line.
 
 ## M3 — own marker (rest)
 

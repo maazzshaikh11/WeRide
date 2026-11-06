@@ -40,20 +40,78 @@ export const MAP_FLAGS = {
 
 export type MapFlag = keyof typeof MAP_FLAGS;
 
-/** How many exceptions disable a flag (spec R3: a gate that fails twice). */
-const MAX_FAILURES = 2;
+/**
+ * Flags introduced AFTER M1 (spec s1). Safe Mode switches all of them off and
+ * leaves the M1 camera behaviour (camera.controller / camera.compass) alone.
+ */
+const POST_M1_FLAGS = new Set<MapFlag>([
+  'nav.pipeline',
+  'tracking.holdFix',
+  'own.overlayMarker',
+  'crew.motion',
+  'nav.zoom',
+  'nav.voice',
+  'nav.alternates',
+  'nav.gpsWeak',
+  'search.provider',
+  'search.savedPlaces',
+  'sim.enabled',
+  'style.autoDayNight',
+]);
 
-const failures = new Map<MapFlag, number>();
+const SAFE_MODE_KEY = 'map_safe_mode';
+let safeMode: boolean | null = null;
+
+function store(): { getBoolean?: (k: string) => boolean | undefined; set: (k: string, v: boolean) => void } | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- optional in tests
+    const { MMKV } = require('react-native-mmkv') as { MMKV: new (o: { id: string }) => never };
+    return new MMKV({ id: 'map_flags' }) as never;
+  } catch {
+    return null;
+  }
+}
+
+/** s1: persisted, hidden. ON = every post-M1 feature off for this device. */
+export function setSafeMode(on: boolean): void {
+  safeMode = on;
+  try {
+    store()?.set(SAFE_MODE_KEY, on);
+  } catch {
+    // persistence is best-effort; the in-memory value still applies
+  }
+}
+
+export function isSafeMode(): boolean {
+  if (safeMode == null) {
+    try {
+      safeMode = Boolean(store()?.getBoolean?.(SAFE_MODE_KEY));
+    } catch {
+      safeMode = false;
+    }
+  }
+  return safeMode;
+}
+
+/** s3 breaker: this many exceptions inside this window disable the flag. */
+const BREAKER_TRIPS = 3;
+const BREAKER_WINDOW_MS = 60_000;
+
+const failures = new Map<MapFlag, number[]>();
+/** s2/s3: one line per tripped breaker, read by the diagnostics screen. */
+export const breakerLog: string[] = [];
 const disabled = new Map<MapFlag, string>();
 
 export function flag(name: MapFlag): boolean {
+  if (isSafeMode() && POST_M1_FLAGS.has(name)) return false;
   return MAP_FLAGS[name] && !disabled.has(name);
 }
 
 /** Turn a flag off for this process (circuit breaker or a failed gate). */
-export function disableFlag(name: MapFlag, why: string): void {
+export function disableFlag(name: MapFlag, why: string, source = 'manual'): void {
   if (!disabled.has(name)) {
     disabled.set(name, why);
+    breakerLog.push(`${new Date().toISOString()} ${name} OFF (${source}): ${why}`);
     console.warn(`[mapFlags] ${name} disabled: ${why}`);
   }
 }
@@ -71,10 +129,13 @@ export function guarded<T>(name: MapFlag, fn: () => T, fallback: T): T {
   try {
     return fn();
   } catch (e: unknown) {
-    const n = (failures.get(name) ?? 0) + 1;
-    failures.set(name, n);
-    if (n >= MAX_FAILURES) disableFlag(name, `threw ${n}x: ${String(e)}`);
-    else console.warn(`[mapFlags] ${name} threw (${n}/${MAX_FAILURES}): ${String(e)}`);
+    // s3: three exceptions from one feature inside 60 s trip the breaker.
+    const now = Date.now();
+    const recent = (failures.get(name) ?? []).filter((t) => now - t <= BREAKER_WINDOW_MS);
+    recent.push(now);
+    failures.set(name, recent);
+    if (recent.length >= BREAKER_TRIPS) disableFlag(name, `threw ${recent.length}x in ${BREAKER_WINDOW_MS / 1000}s: ${String(e)}`, 'breaker');
+    else console.warn(`[mapFlags] ${name} threw (${recent.length}/${BREAKER_TRIPS}): ${String(e)}`);
     return fallback;
   }
 }

@@ -23,7 +23,7 @@ Spec: `docs/MAP_MASTER_SPEC.md`. Report: `docs/map/MAP_REPORT.md`.
 - [x] **M1.2a** Passthrough migration: every write through the controller, identical
       stops/durations, flag ON. Files: `MapScreen.tsx`, `useRouteFit.ts`,
       `camera/cameraController.ts`. Gate: G1 (no overlapping writes), existing tests.
-- [ ] **M1.2b** Test: GROUP during an in-flight follow write runs after `busyUntil`,
+- [x] **M1.2b** Test: GROUP during an in-flight follow write runs after `busyUntil`,
       never dropped (user outranks follow; follow latest-wins). Files:
       `__tests__/cameraController.test.ts`. Gate: G1.
 - [ ] **M1.3** Follow behaviour: linearTo + clamped gap + lower-third padding, zero

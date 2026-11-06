@@ -187,3 +187,11 @@ M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates a
 **Gates:** G1 via 70 tests (controller burst + sim + liveFlow); tsc clean, lint 0 errors. **Deferrals observed:** GROUP pressed inside the first follow animation is deferred (logged as `camera-defer:group`); no other site deferred in tests.
 
 **Next:** M1.2b — explicit test that a GROUP arriving during an in-flight follow write runs after `busyUntil`.
+
+### M1.2b — deferred GROUP test
+
+**Done:** two new controller tests — GROUP inside an in-flight follow write is executed after `busyUntil` (not dropped, not reordered), and a queued user move outranks a follow.
+
+**Gates:** 10/10 controller tests; G1 unchanged (70→72 app tests green).
+
+**Next:** M1.3 — follow padding (lower third) + viewport height, gate numbers from the simulator.

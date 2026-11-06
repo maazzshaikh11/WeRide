@@ -112,4 +112,38 @@ describe('CameraController', () => {
       expect(recs[i].t).toBeGreaterThanOrEqual(recs[i - 1].t + (recs[i - 1].duration ?? 0));
     }
   });
+
+  it('M1.2b: GROUP during an in-flight follow write runs after busyUntil, never dropped', () => {
+    const { c, recs, now } = make();
+    c.follow(fix(18.52, 73.85)); // easeTo 700, busyUntil = 750
+    expect(recs).toHaveLength(1);
+
+    now.t += 200; // still animating
+    c.move({ animationDuration: 600, zoomLevel: 15 }, { mode: 'GROUP_FIT', trigger: 'group' });
+    expect(recs).toHaveLength(1); // deferred, not dropped
+
+    // A follow tick that lands while GROUP is pending must not replace it.
+    now.t += 100;
+    c.follow(fix(18.521, 73.85));
+    expect(recs).toHaveLength(1);
+
+    now.t += 600;
+    jest.advanceTimersByTime(800); // the animation window closes
+    expect(recs).toHaveLength(2);
+    expect(recs[1].trigger).toBe('group');
+    expect(recs[1].t).toBeGreaterThanOrEqual(recs[0].t + 750);
+  });
+
+  it('M1.2b: a pending user move outranks a queued follow', () => {
+    const { c, recs, now } = make();
+    c.move({ animationDuration: 1000 }, { mode: 'GROUP_FIT', trigger: 'group' });
+    now.t += 100;
+    c.move({ animationDuration: 500 }, { mode: 'SOS_FOCUS', trigger: 'sos' });
+    now.t += 100;
+    c.move({ animationDuration: 500 }, { mode: 'OVERVIEW', trigger: 'fit' });
+    now.t += 1000;
+    jest.advanceTimersByTime(1200);
+    // Latest user move wins the slot.
+    expect(recs.map((r) => r.trigger)).toEqual(['group', 'fit']);
+  });
 });

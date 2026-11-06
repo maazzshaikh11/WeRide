@@ -227,3 +227,15 @@ M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates a
 **Gates:** none (QA tool). 62 app tests green, tsc clean, lint 0 errors.
 
 **Next:** M1 gates G1/G2/G3 pass; stop here and await the device smoke test. M2 starts only after that.
+
+### M1 milestone — gate summary
+
+| Gate | Result | Evidence |
+|---|---|---|
+| G1 no overlapping animated writes | **PASS** | controller unit tests (burst + deferred GROUP), liveFlow, sim S1–S9: 0 overlaps |
+| G2 linearTo 400–1200, re-entry 700, no rest writes | **PASS** | sim: durations 700–950 (1150 at a 1.2 s gap), S4 = 2 writes then 0 |
+| G3 heading rate ≤ 120°/s, none at rest, 359→1 | **PASS** | sim max 90°/s (S2 turns), S1 0; unit test heading 1 passed through |
+
+G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_SIM=true` (verified: `sim-self`/`map-metrics` present in the bundle).
+
+**Awaiting:** owner device smoke test (spec §11 items 1–5). M3 must not start before it.

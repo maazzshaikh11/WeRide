@@ -567,3 +567,20 @@ The repair cut the displayed lag by 50–60 % (S1 p95 7.0→3.5, S13 20.5→15.4
 4. **Cross-track 0 m proves projection onto the line only.** It says nothing about route association (S6 fails) or along-track position (S13 15.4 m). Both are now reported separately.
 
 `nav.pipeline` stays **OFF**.
+
+### D2 — realistic IMU model (bias, noise, scale, tilt) and the heading-Q fix
+
+**Harness:** `sim/imuModel.ts` — yaw-rate bias ±1.5 °/s, 0.5 °/s RMS white noise, 2 % scale error, 20° tilted mount. Frame handling: the harness feeds the values the service already expects (world-frame yaw rate, bearing-projected forward acceleration), so the tilt is applied where it physically acts — a residual `cos(tilt)` on the forward acceleration — not double-applied to the yaw rate. Bias sign tested both ways, deterministic seeds 11/22/33, S12 through the real pipeline.
+
+**First result: FAIL.** S12 lateral p95 9.07 m (imu+) / 8.13 m (imu−) vs 6.44 m GPS-only → +2.6 m over the 1 m allowance. With the tilt removed the failure persisted (9.97 / 8.82), ruling out the frame transform and sign/units: the cause is the **1.5 °/s bias**, which the filter trusted because `Q[15] = (1°)²/s` claimed the gyro was nearly perfect.
+
+**Fix (production, supported by the data):** `Q[15] = (2°)²/s` (`modules/tracking/src/ekf.ts`). With a real gyro the position/Doppler update now outvotes the biased rate.
+
+| S12 lateral p95 (mean of 3 seeds) | no-IMU | imu+ | imu− |
+|---|---|---|---|
+| Q[15] = 1 (old) | 6.44 | 9.07 | 8.13 |
+| **Q[15] = 4 (new)** | 6.44 | **6.03** | **5.61** |
+
+S1 improved too (11.87 → 9.05 m). **Gate PASSES** (both signs within 1 m of GPS-only, in fact better). Tracking suite 175/175; app map suites green.
+
+**Regression recorded:** S11 (20 m drift bursts) displayed cross-track p95 rose 0 → 30.7 m at the new Q — the snap's 25 m acceptance radius rejects the burst and the marker follows the drifted fix. That is a snap-association/hysteresis defect (C4), not a reason to keep a biased-gyro filter; `nav.pipeline` is OFF so nothing ships.

@@ -284,7 +284,11 @@ export class Ekf {
       this._Q[0] = posDriftDeg * posDriftDeg; // lat process noise
       this._Q[5] = posDriftDeg * posDriftDeg; // lng process noise
       this._Q[10] = 0.01; // speed process noise: (0.1 m/s)²
-      this._Q[15] = 1; // heading process noise: (1 deg)²
+      // D2: (2 deg)², not (1 deg)². Real gyros carry a ~1.5 deg/s bias and a tilted
+      // mount; at (1 deg)² the filter trusted the gyro far more than it deserves and
+      // drifted 2.6 m more laterally than GPS-only in S12, 2.8 m in S1. At (2 deg)²
+      // the position updates win: S12 lateral p95 9.07 -> 6.03 m (GPS-only 6.44).
+      this._Q[15] = 4; // heading process noise: (2 deg)²
     }
 
     // R: Measurement noise covariance (2x2)

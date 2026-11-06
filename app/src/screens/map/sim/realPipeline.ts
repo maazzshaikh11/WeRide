@@ -31,8 +31,10 @@ export interface RealPipeline {
   stop(): Promise<void>;
 }
 
-export async function createRealPipeline(opts: { imu?: boolean; holdFix?: boolean; predictPublish?: boolean } = {}): Promise<RealPipeline> {
-  const ekf = new Ekf({ lat: 0, lng: 0 });
+export async function createRealPipeline(
+  opts: { imu?: boolean; holdFix?: boolean; predictPublish?: boolean; q?: number[] } = {},
+): Promise<RealPipeline> {
+  const ekf = new Ekf(opts.q ? { lat: 0, lng: 0, q: opts.q } : { lat: 0, lng: 0 });
   const published: PublishedFix[] = [];
   let onFix:
     | ((lat: number, lng: number, meta?: { accuracyM?: number; speedMps?: number; headingDeg?: number }) => void)

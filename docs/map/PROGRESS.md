@@ -81,7 +81,9 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 - [ ] **D1** G7 truth-vs-published per-tick table (S3, S7, both modes), classify
       legitimate launch vs artificial catch-up, then enable `tracking.holdFix` only if
       the corrected gates pass.
-- [ ] **D2** realistic IMU model (see open gate) + fix bias/scale/frame issues.
+- [x] **D2** realistic IMU (bias ±1.5°/s, 0.5°/s RMS, 2 % scale, 20° tilt, 3 seeds, both signs).
+      Frame ruled out; bias cause → `Q[15]` 1→4. S12 lateral p95 9.07/8.13 → 6.03/5.61 m vs
+      6.44 no-IMU: **PASS**. Side effect: S11 snap association degrades (C4 hysteresis).
 - [ ] **D3** reproducible sigma sweep + store the selected constants and seeds.
 
 ## E — diagnostics

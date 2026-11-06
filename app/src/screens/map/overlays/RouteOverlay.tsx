@@ -428,7 +428,7 @@ export default function RouteOverlay({ groupId }: Props) {
               textField: ['get', 'n'],
               textSize: 11,
               textColor: PIN_LIGHT,
-              textFont: ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+              textFont: ['Gentona Bold', 'Noto Sans Bold'],
               textAllowOverlap: true,
             }}
           />
@@ -469,7 +469,7 @@ export default function RouteOverlay({ groupId }: Props) {
               textColor: PIN_LIGHT,
               textHaloColor: PIN_DARK,
               textHaloWidth: 1.5,
-              textFont: ['DIN Pro Medium', 'Arial Unicode MS Regular'],
+              textFont: ['Gentona Book', 'Noto Sans Bold'],
               textAnchor: 'top',
               textOffset: [0, 1.4],
               textMaxWidth: 8,

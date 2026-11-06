@@ -3,6 +3,7 @@
  * synthetic route east of the origin: 0 → 5 km due north, one turn, one stop.
  */
 import { Motion, Scenario } from './harness';
+import { alongPoint, cumOf } from '../nav/navPipeline';
 
 const ORIGIN = { lat: 18.52, lng: 73.85 };
 const M_LAT = 1 / 111_320;
@@ -41,6 +42,29 @@ const turns: Motion = (t) => {
   return { lat: p.lat - east * M_LAT * 0, lng: p.lng + east / (111_320 * Math.cos((ORIGIN.lat * Math.PI) / 180)), speed: 8, heading: 90 };
 };
 
+/** S12: a road with 25 m bends — the truth follows the polyline at 8 m/s. */
+const bendRoute: Array<[number, number]> = [];
+for (let i = 0; i <= 12; i += 1) {
+  const east = i % 2 === 0 ? -25 : 25;
+  bendRoute.push([north(i * 150).lat, north(0).lng + east / (111_320 * Math.cos((ORIGIN.lat * Math.PI) / 180))]);
+}
+const bendCum = cumOf(bendRoute);
+const bendMotion: Motion = (t) => {
+  const alongM = Math.min(8 * (t / 1000), bendCum[bendCum.length - 1]);
+  const p = alongPoint(bendRoute, bendCum, alongM) ?? north(0);
+  const ahead = alongPoint(bendRoute, bendCum, alongM + 5) ?? p;
+  const heading = (Math.atan2(ahead.lng - p.lng, ahead.lat - p.lat) * 180) / Math.PI;
+  return { lat: p.lat, lng: p.lng, speed: 8, heading: (heading + 360) % 360 };
+};
+
+/** S13: 0 → 15 m/s in 4 s, then cruise (3.75 m/s²). */
+const launch: Motion = (t) => {
+  const s = t / 1000;
+  if (s < 4) return { ...north(0.5 * 3.75 * s * s), speed: 3.75 * s, heading: 0 };
+  const d = 0.5 * 3.75 * 16 + 15 * (s - 4);
+  return { ...north(d), speed: 15, heading: 0 };
+};
+
 const base = (name: string, motion: Motion, extra: Partial<Scenario> = {}): Scenario => ({
   name,
   durationMs: 30_000,
@@ -62,6 +86,14 @@ export const SINGLE: Scenario[] = [
   base('S8 single 60 m fix jump', straight(12), { noiseM: 0, durationMs: 20_000, measureLateral: true, jumpAt: { tMs: 10_000, offsetM: 60 } }),
   base('S9 U-turn', stopAndGo, { noiseM: 5, durationMs: 25_000 }),
   base('S10 leave route then return', straight(12), { noiseM: 5, durationMs: 30_000 }),
+  base('S11 slow drift + multipath', straight(10), {
+    noiseM: 0,
+    durationMs: 120_000,
+    measureLateral: true,
+    drift: { tauS: 30, sigmaM: 8, bursts: [{ atMs: 30_000, durMs: 6000, offsetM: 20 }, { atMs: 65_000, durMs: 6000, offsetM: 20 }, { atMs: 95_000, durMs: 6000, offsetM: 20 }] },
+  }),
+  base('S12 25 m bends at 8 m/s', bendMotion, { noiseM: 3, durationMs: 90_000, route: bendRoute, measureLateral: true }),
+  base('S13 0 to 15 m/s in 4 s', launch, { noiseM: 5, durationMs: 20_000, measureLateral: true }),
 ];
 
 export const GROUP: Scenario[] = [

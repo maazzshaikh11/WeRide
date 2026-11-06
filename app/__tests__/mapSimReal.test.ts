@@ -19,7 +19,7 @@ jest.mock('react-native-sensors', () => ({
   setUpdateIntervalForType: jest.fn(),
 }), { virtual: true });
 
-import { gauss, meters as metersOf, rng, Scenario } from '../src/screens/map/sim/harness';
+import { gauss, makeDrift, meters as metersOf, rng, Scenario } from '../src/screens/map/sim/harness';
 import { followDecision, freshFollow } from '../src/screens/map/sim/legacyFollow';
 import { formatTable, metricsFrom, runScenario, Write } from '../src/screens/map/sim/run';
 import { createRealPipeline } from '../src/screens/map/sim/realPipeline';
@@ -34,6 +34,7 @@ async function runReal(sc: Scenario, imu: boolean, holdFix = false): Promise<{ m
   let prev = { lat: NaN, lng: NaN };
   let rejectedNoMove = 0;
   const rand = rng(sc.seed);
+  const drift = makeDrift(sc, rng(sc.seed ^ 0x5f3a));
   let state = freshFollow();
   const writes: Write[] = [];
   const period = Math.max(1, Math.round(1000 / sc.hz));
@@ -52,8 +53,10 @@ async function runReal(sc: Scenario, imu: boolean, holdFix = false): Promise<{ m
 
     const truth = sc.motion(at);
     const sigma = sc.noiseM ?? 0;
-    const lat = truth.lat + (sigma ? (gauss(rand) * sigma) / 111_320 : 0);
-    const lng = truth.lng + (sigma ? (gauss(rand) * sigma) / (111_320 * Math.cos((truth.lat * Math.PI) / 180)) : 0);
+    const dr = sc.drift ? drift(at, period / 1000) : { dLatM: 0, dLngM: 0 };
+    const cosLat = Math.cos((truth.lat * Math.PI) / 180);
+    const lat = truth.lat + (dr.dLatM + (sigma ? gauss(rand) * sigma : 0)) / 111_320;
+    const lng = truth.lng + (dr.dLngM + (sigma ? gauss(rand) * sigma : 0)) / (111_320 * cosLat);
     const jumped = sc.jumpAt && Math.abs(at - sc.jumpAt.tMs) < period / 2;
     pipeline.pushFix(jumped ? lat + sc.jumpAt!.offsetM * M_LAT : lat, lng, {
       accuracyM: 5,
@@ -151,7 +154,7 @@ describe('STEP 0 — real EKF + real stationary hold', () => {
 
   it('M2.5: real-pipeline baseline with and without IMU (S1/S3/S7)', async () => {
     const rows: string[] = [];
-    for (const name of ['S1', 'S3', 'S7']) {
+    for (const name of ['S1', 'S3', 'S7', 'S11', 'S12', 'S13']) {
       const sc = SINGLE.find((x) => x.name.startsWith(name))!;
       for (const imu of [true, false]) {
         // eslint-disable-next-line no-await-in-loop -- deterministic, sequential

@@ -32,7 +32,7 @@ Device gates: M1 items 1–5 are **UNVERIFIED-BY-TOOL, NOT blocking** (field fix
 
 ## M2 — new order
 
-- [ ] **M2.6d** Scenarios S11 (AR(1) drift + 3×6 s multipath bursts), S12 (25 m bends at 8 m/s), S13 (0→15 m/s in 4 s); baseline numbers FIRST. Gate: cross-track p95 ≤2.5 m with snapping, along ≤ speed×0.3 s + 1 m, corner cut ≤3 m.
+- [x] **M2.6d** Scenarios S11 (AR(1) drift + 3×6 s multipath bursts), S12 (25 m bends at 8 m/s), S13 (0→15 m/s in 4 s); baseline numbers FIRST. Gate: cross-track p95 ≤2.5 m with snapping, along ≤ speed×0.3 s + 1 m, corner cut ≤3 m.
 - [ ] **M2.6b-1** Replace the hard-coded `dt = 1.0 s` with real dt from fix timestamps (0.2–2.0 s clamp), used by `predict`. Re-run S1–S13 before/after.
 - [ ] **M2.6b-2** Input cleaning (accuracy >35 m not first, stale/dup/out-of-order, speed spikes) + predict-to-publish-time each tick.
 - [ ] **M2.6c** Vehicle model: speed-dependent Q, Doppler speed/course above 2 m/s, ZUPT only when still. Gate: NIS trips ≤2% in S1–S3 both IMU modes, no false spoof in S3/S4/S7, **G7 passes** → flip `tracking.holdFix` ON.

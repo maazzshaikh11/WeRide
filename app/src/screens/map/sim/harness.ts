@@ -36,6 +36,12 @@ export interface Scenario {
   measureLateral?: boolean;
   /** One outlier fix at `tMs`, displaced `offsetM` north (S8/S10). */
   jumpAt?: { tMs: number; offsetM: number };
+  /** Slow correlated drift (AR(1)) plus lateral multipath bursts (S11). */
+  drift?: {
+    tauS: number;
+    sigmaM: number;
+    bursts?: Array<{ atMs: number; durMs: number; offsetM: number }>;
+  };
   /** Riders incl. self, for the group scenarios (self is not simulated twice). */
   crew?: number;
   seed: number;
@@ -135,6 +141,27 @@ export function offSegmentM(
   const len2 = dx * dx + dy * dy;
   const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/**
+ * Correlated drift for S11: AR(1) on both axes (time constant `tauS`, stationary
+ * sigma `sigmaM`) plus lateral multipath bursts. Returns a position offset in
+ * metres so callers can add it to the truth fix.
+ */
+export function makeDrift(sc: Scenario, rand: () => number): (tMs: number, dtS: number) => { dLatM: number; dLngM: number } {
+  let east = 0;
+  let north = 0;
+  return (tMs, dtS) => {
+    const d = sc.drift;
+    if (!d) return { dLatM: 0, dLngM: 0 };
+    const a = Math.exp(-Math.max(0.001, dtS) / d.tauS);
+    const q = d.sigmaM * Math.sqrt(Math.max(0, 1 - a * a));
+    east = a * east + q * gauss(rand);
+    north = a * north + q * gauss(rand);
+    let burst = 0;
+    for (const b of d.bursts ?? []) if (tMs >= b.atMs && tMs < b.atMs + b.durMs) burst += b.offsetM;
+    return { dLatM: north, dLngM: east + burst };
+  };
 }
 
 /** Gaussian noise (Box-Muller) from a deterministic uniform source. */

@@ -4,7 +4,7 @@
  *   - the test harness: the REAL TrackingService output, via `metricsFrom`.
  * Metrics are shared so the two baselines are directly comparable.
  */
-import { Fix, Metrics, Scenario, gauss, meters, offSegmentM, projectAlongM, rng } from './harness';
+import { Fix, Metrics, Scenario, gauss, makeDrift, meters, offSegmentM, projectAlongM, rng } from './harness';
 import { followDecision, freshFollow } from './legacyFollow';
 
 export interface Write {
@@ -112,6 +112,7 @@ export function metricsFrom(sc: Scenario, writes: Write[]): Metrics {
 /** The M0 baseline: legacy writer over a modelled (smoothed) pipeline. */
 export function runScenario(sc: Scenario): Metrics {
   const rand = rng(sc.seed);
+  const drift = makeDrift(sc, rng(sc.seed ^ 0x5f3a));
   let state = freshFollow();
   let held: { lat: number; lng: number } | null = null;
   let smooth: { lat: number; lng: number } | null = null;
@@ -142,8 +143,10 @@ export function runScenario(sc: Scenario): Metrics {
 
     const truth = sc.motion(at);
     const sigma = sc.noiseM ?? 0;
-    const lat = truth.lat + (sigma ? (gauss(rand) * sigma) / 111_320 : 0);
-    const lng = truth.lng + (sigma ? (gauss(rand) * sigma) / (111_320 * Math.cos((truth.lat * Math.PI) / 180)) : 0);
+    const dr = sc.drift ? drift(at, period / 1000) : { dLatM: 0, dLngM: 0 };
+    const cosLat = Math.cos((truth.lat * Math.PI) / 180);
+    const lat = truth.lat + (dr.dLatM + (sigma ? gauss(rand) * sigma : 0)) / 111_320;
+    const lng = truth.lng + (dr.dLngM + (sigma ? gauss(rand) * sigma : 0)) / (111_320 * cosLat);
     const jumped =
       sc.jumpAt && Math.abs(at - sc.jumpAt.tMs) < period / 2
         ? { lat: lat + sc.jumpAt.offsetM / 111_320, lng }

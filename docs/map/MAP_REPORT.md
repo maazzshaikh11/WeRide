@@ -362,3 +362,19 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **APK path:** the real Gradle output is `app/android/app/build/outputs/apk/release/app-release.apk` (verified by the build + `adb install`). The earlier command in this report used `android/build/...` and is corrected.
 
 **Next:** M2.6d — scenarios S11/S12/S13, baseline numbers first.
+
+### M2.6d — scenarios S11/S12/S13, baseline FIRST
+
+**Done:** S11 = AR(1) drift (τ 30 s, σ 8 m) + three 6 s × 20 m multipath bursts at 10 m/s; S12 = 25 m bends every 150 m at 8 m/s (truth follows the polyline); S13 = 0→15 m/s in 4 s. Both runners (modelled and **real**) apply the same drift generator.
+
+**Baseline (real pipeline, IMU / no-IMU, `tracking.holdFix` off):**
+
+| scenario | writes imu/noimu | p95 lateral imu/noimu | spoof flags imu/noimu |
+|---|---|---|---|
+| S11 drift | 121 / 62 | **17.2 / 17.6 m** | 2 / **23** |
+| S12 bends | 91 / 48 | **16.2 / 3.0 m** | 3 / **15** |
+| S13 launch | 21 / 13 | 8.4 / 4.5 m | 1 / 4 |
+
+**Reading:** without snapping the drift scenario sits ~17 m off the road, and without IMU **19% of fixes (23/121) are flagged as spoof** — the NIS gate treating ordinary motion as an attack. S12 shows the same at 16%. That is the number M2.6b/c must crush (gate: ≤2%).
+
+**Next:** M2.6b-1 — real dt from fix timestamps.

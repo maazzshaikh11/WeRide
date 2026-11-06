@@ -255,3 +255,13 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Gates:** G9 shape — no slide-in on the first sample, monotonic motion, exact arrival at the interval end, 300 m reconnect snaps, stationary rider never "moves". 7/7 tests.
 
 **Next:** M2.3 — hold-release fix behind `nav.holdFix` (verify the defect first).
+
+### M2.3 — hold-release fix (`nav.holdFix`, verified first)
+
+**Defect confirmed in code** (`trackingService.ts:268-273`): while the stationary hold is active the EKF gets only `updateSpeed(0)` — no position measurement — and `_holdStill` freezes the published fix; on release the published point jumps to an estimate that never absorbed those fixes.
+
+**Fix (flag ON, `nav.holdFix`):** while still, each fix is fused with inflated R (`max(3×accuracy, 15 m)`); on release the published point eases from the anchor toward the filter at `max(speed×dt×1.5, 4 m)` per tick and hands back once within 1 m. `rideTracking` passes the flag.
+
+**Gates (real pipeline, IMU, `__tests__/mapSimReal.test.ts`):** S3 worst published-step excess **46.4 m → 33.1 m**; S7 0 m → 0 m; false `spoof_flag` count unchanged (1 in both, pre-existing). **G7 is NOT met yet** (excess ≠ 0 on S3) — the remaining jump is outside the release path (consensus reacquire / filter correction) and is the first thing M2.5 must chase. Flag stays ON: strictly better, no regression.
+
+**Next:** M2.4 — arrival + dead-reckoning pure hooks.

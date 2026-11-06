@@ -54,6 +54,12 @@ export interface TrackingServiceParams {
    * divergence described in Ekf.initialize).
    */
   ekfInitialized?: boolean;
+  /**
+   * M2.3 (`nav.holdFix`): keep feeding position measurements while the rider is
+   * held (inflated R), and ease the published fix out of the hold instead of
+   * jumping to the filter's estimate on release. Default off = old behaviour.
+   */
+  holdFix?: boolean;
 }
 
 /** One accepted raw fix, kept for the speed / stillness judgement. */
@@ -126,6 +132,9 @@ export class TrackingService {
   private _hasInitialFix = false;
   private _imuMissingTicks = 0;
   private _hold: { lat: number; lng: number } | null = null;
+  private _holdFix: boolean;
+  /** Where the published fix is while it eases out of a hold. */
+  private _releasing: { lat: number; lng: number } | null = null;
   /** Latest speed straight from the platform's GPS (never the filter's own). */
   private _platformSpeed: { v: number; atMs: number } | null = null;
   /**
@@ -179,6 +188,7 @@ export class TrackingService {
     this._tickMs = params.tickMs ?? 1000;
     this._rawGps = params.rawGps ?? false;
     this._ekfInitialized = params.ekfInitialized ?? false;
+    this._holdFix = params.holdFix ?? false;
   }
 
   private _startPromise?: Promise<boolean>;
@@ -269,6 +279,14 @@ export class TrackingService {
           // advance, and keep the publish hold as the outer gate.
           if (this._stillNow()) {
             this._ekf.updateSpeed(0, PLATFORM_SPEED_SIGMA_M);
+            // M2.3: a still rider's fixes are still measurements. Inflated R keeps
+            // the filter anchored without letting jitter drive it, so the release
+            // starts from a position that already knows where the bike is.
+            if (this._holdFix) {
+              const acc = meta?.accuracyM ?? 10;
+              this._ekf.update(lat, lng, Math.max(acc * 3, 15));
+              this._lastUpdateAtMs = Date.now();
+            }
           } else {
             this._ekf.update(lat, lng, meta?.accuracyM);
             this._lastUpdateAtMs = Date.now();
@@ -489,9 +507,27 @@ export class TrackingService {
         ekfToRawM,
         still,
       });
+      // M2.3: leave the anchor at a bounded rate instead of jumping to the filter.
+      if (this._holdFix) this._releasing = { lat: this._hold.lat, lng: this._hold.lng };
       this._hold = null; // a real move — follow the filter again
-      return { payload: p, held: false };
     }
+
+    if (this._releasing) {
+      const maxStep = Math.max(p.speedMps * (this._tickMs / 1000) * 1.5, 4);
+      const d = distanceMeters(this._releasing, p);
+      if (d <= maxStep || d < 1) {
+        this._releasing = null; // close enough: the filter owns the position again
+        return { payload: p, held: false };
+      }
+      const k = maxStep / d;
+      const eased = {
+        lat: this._releasing.lat + (p.lat - this._releasing.lat) * k,
+        lng: this._releasing.lng + (p.lng - this._releasing.lng) * k,
+      };
+      this._releasing = eased;
+      return { payload: { ...p, lat: eased.lat, lng: eased.lng }, held: false };
+    }
+    if (this._hold) return { payload: p, held: false };
     if (still) {
       this._hold = { lat: p.lat, lng: p.lng };
       pushHold({

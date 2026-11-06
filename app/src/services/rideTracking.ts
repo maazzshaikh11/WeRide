@@ -27,6 +27,7 @@ import { useRidersStore } from '../store/ridersStore';
 import { useToastStore } from '../store/toastStore';
 import { hasAlwaysLocation } from './permissionsService';
 import { warn } from '../utils/log';
+import { flag } from '../config/mapFlags';
 
 /** Raw GPS fixes are off: the EKF's output is what the crew sees. */
 const USE_RAW_GPS = false;
@@ -115,7 +116,16 @@ export async function startRideTracking(opts: {
     },
   );
 
-  const service = new TrackingService({ ekf, sensors, publisher, hlc, rawGps: USE_RAW_GPS, ekfInitialized });
+  const service = new TrackingService({
+    ekf,
+    sensors,
+    publisher,
+    hlc,
+    rawGps: USE_RAW_GPS,
+    ekfInitialized,
+    // M2.3: keep measuring while held + ease out of the hold (flag, default ON).
+    holdFix: flag('nav.holdFix'),
+  });
   active = { groupId, uid, service };
 
   // The crew's positions: subscribe to the server room and seed the last known

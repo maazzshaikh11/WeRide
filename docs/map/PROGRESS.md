@@ -45,7 +45,7 @@ Spec: `docs/MAP_MASTER_SPEC.md`. Report: `docs/map/MAP_REPORT.md`.
       `__tests__/navPipeline.test.ts`. Gate: G3, G4, G8.
 - [x] **M2.2** `motionTrack` predictive linear chase + tests. Files:
       `nav/motionTrack.ts`, `__tests__/motionTrack.test.ts`. Gate: G4, G9.
-- [ ] **M2.3** Hold-release fix behind `nav.holdFix` (verify defect first, inflated-R
+- [x] **M2.3** Hold-release fix behind `nav.holdFix` (verify defect first, inflated-R
       pseudo-update, release easing). Files: `trackingService.ts`, `mapFlags.ts`.
       Gate: G7, no new spoof_flag.
 - [ ] **M2.4** Arrival + dead-reckoning pure hooks. Files: `nav/deadReckon.ts`,

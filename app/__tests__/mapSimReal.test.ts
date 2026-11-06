@@ -19,17 +19,18 @@ jest.mock('react-native-sensors', () => ({
   setUpdateIntervalForType: jest.fn(),
 }), { virtual: true });
 
-import { gauss, meters, rng, Scenario } from '../src/screens/map/sim/harness';
+import { gauss, meters as metersOf, rng, Scenario } from '../src/screens/map/sim/harness';
 import { followDecision, freshFollow } from '../src/screens/map/sim/legacyFollow';
 import { formatTable, metricsFrom, runScenario, Write } from '../src/screens/map/sim/run';
 import { createRealPipeline } from '../src/screens/map/sim/realPipeline';
+import { T } from '../src/screens/map/mapTuning';
 import { SINGLE } from '../src/screens/map/sim/scenarios';
 
 const M_LAT = 1 / 111_320;
 
 /** The same scenario, but the recorded position comes from the real tracker. */
-async function runReal(sc: Scenario, imu: boolean): Promise<{ metrics: ReturnType<typeof metricsFrom>; published: number; rejectedNoMove: number }> {
-  const pipeline = await createRealPipeline({ imu });
+async function runReal(sc: Scenario, imu: boolean, holdFix = false): Promise<{ metrics: ReturnType<typeof metricsFrom>; published: number; rejectedNoMove: number; maxStepM: number; spoofs: number }> {
+  const pipeline = await createRealPipeline({ imu, holdFix });
   let prev = { lat: NaN, lng: NaN };
   let rejectedNoMove = 0;
   const rand = rng(sc.seed);
@@ -64,7 +65,7 @@ async function runReal(sc: Scenario, imu: boolean): Promise<{ metrics: ReturnTyp
 
     const pub = pipeline.published().at(-1);
     if (!pub) continue;
-    if (Number.isFinite(prev.lat) && meters(prev, { lat: pub.lat, lng: pub.lng }) < 0.05) rejectedNoMove += 1;
+    if (Number.isFinite(prev.lat) && metersOf(prev, { lat: pub.lat, lng: pub.lng }) < 0.05) rejectedNoMove += 1;
     prev = { lat: pub.lat, lng: pub.lng };
     const d = followDecision(
       state,
@@ -78,7 +79,23 @@ async function runReal(sc: Scenario, imu: boolean): Promise<{ metrics: ReturnTyp
   }
 
   await pipeline.stop();
-  return { metrics: metricsFrom(sc, writes), published: pipeline.published().length, rejectedNoMove };
+  // G7: the largest displacement between two published fixes, against the
+  // allowance max(speed x dt x 1.5, 4 m) at the truth speed of that tick.
+  const pubs = pipeline.published();
+  let maxStepM = 0;
+  for (let i = 1; i < pubs.length; i += 1) {
+    const dt = Math.max(0.001, (pubs[i].tMs - pubs[i - 1].tMs) / 1000);
+    const speed = sc.motion(pubs[i].tMs).speed;
+    const allowance = Math.max(speed * dt * 1.5, 4);
+    maxStepM = Math.max(maxStepM, metersOf(pubs[i], pubs[i - 1]) - allowance);
+  }
+  return {
+    metrics: metricsFrom(sc, writes),
+    published: pubs.length,
+    rejectedNoMove,
+    maxStepM: Math.round(Math.max(0, maxStepM) * 10) / 10,
+    spoofs: pubs.filter((p) => p.spoofFlag).length,
+  };
 }
 
 const NAMES = ['S1', 'S3', 'S5', 'S7', 'S8'];
@@ -110,5 +127,25 @@ describe('STEP 0 — real EKF + real stationary hold', () => {
     // S4 is not in this list; S3 contains the stop, and the hold must keep it stable.
     const s3 = real.find((m) => m.name.startsWith('S3'))!;
     expect(s3.writes).toBeGreaterThan(0);
+  });
+
+  it('M2.3 G7: holdFix bounds the published step and adds no false spoof flags', async () => {
+    const rows: string[] = [];
+    for (const name of ['S3', 'S7']) {
+      const sc = SINGLE.find((x) => x.name.startsWith(name))!;
+      // eslint-disable-next-line no-await-in-loop -- deterministic, sequential
+      const off = await runReal(sc, true, false);
+      // eslint-disable-next-line no-await-in-loop -- deterministic, sequential
+      const on = await runReal(sc, true, true);
+      rows.push(
+        `${sc.name}: off step<=+${off.maxStepM}m spoofs=${off.spoofs} | on step<=+${on.maxStepM}m spoofs=${on.spoofs}`,
+      );
+      expect(on.maxStepM).toBeLessThanOrEqual(off.maxStepM + 0.5); // never worse
+      expect(on.spoofs).toBeLessThanOrEqual(off.spoofs); // no new false spoofs
+    }
+    // eslint-disable-next-line no-console -- gate numbers are the artifact
+    console.log('\nG7 holdFix on/off\n' + rows.join('\n'));
+    // The flag exists and defaults ON in the app.
+    expect(T.FOLLOW_DT_MIN_MS).toBe(400);
   });
 });

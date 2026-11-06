@@ -31,7 +31,7 @@ export interface RealPipeline {
   stop(): Promise<void>;
 }
 
-export async function createRealPipeline(opts: { imu?: boolean } = {}): Promise<RealPipeline> {
+export async function createRealPipeline(opts: { imu?: boolean; holdFix?: boolean } = {}): Promise<RealPipeline> {
   const ekf = new Ekf({ lat: 0, lng: 0 });
   const published: PublishedFix[] = [];
   let onFix:
@@ -87,6 +87,7 @@ export async function createRealPipeline(opts: { imu?: boolean } = {}): Promise<
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     publisher: publisher as any,
     hlc: loadHlc(),
+    holdFix: opts.holdFix,
   });
 
   const started = await service.start(false);

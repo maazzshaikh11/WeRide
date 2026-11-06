@@ -17,8 +17,12 @@ import { drainHolds, drainRawFixes, drainTicks, recentMarks, setDebugTraceEnable
 import { useRouteStore } from '@routing/client/routeStore';
 import { buildRouteLine, projectOnRoute } from '../screens/map/live/liveRide';
 
-/** The flag: TEMPORARY release capture for the audit ride — set back to `__DEV__` after. */
-export const MAP_DEBUG_LOG: boolean = true;
+/**
+ * Debug capture (s4): OFF by default. Turn it on for a capture build by setting
+ * this to `true` (or ENABLE_MAP_SIM builds, which the overlay still relies on for
+ * its counters — the counters work without the capture loops).
+ */
+export const MAP_DEBUG_LOG: boolean = false;
 /** Never run the loops under jest: they would keep the worker alive. */
 const RUNNING = MAP_DEBUG_LOG && typeof jest === 'undefined';
 

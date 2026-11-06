@@ -69,7 +69,7 @@ Device gates: M1 items 1–5 are **UNVERIFIED-BY-TOOL, NOT blocking** (field fix
       version, camera/overlap/fps counters, Copy button (plain text < 8 KB).
 - [ ] **s3** Breaker: 3 exceptions from one feature within 60 s → flag OFF for the
       session, M1 behaviour, one diagnostics line.
-- [ ] **s4** `MAP_DEBUG_LOG` default false (keep the code).
+- [x] **s4** `MAP_DEBUG_LOG` default false (keep the code).
 
 ## M3 — own marker
 

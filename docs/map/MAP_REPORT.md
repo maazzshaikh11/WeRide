@@ -344,3 +344,11 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Do normal maneuvers trip it?** Yes — that is the observed failure. A 90° turn or a stop at 1 Hz produces an innovation comparable to a spoof: S1 with **no IMU** flagged **11 of 61 fixes**, and S3-noIMU 2. Because a flagged fix is discarded, the filter freezes and then re-seeds, which is the M2.5-G7 jump. Fix path: M2.6b/c (fix-timestamp dt, prediction to publish time, Doppler speed/course, speed-dependent Q).
 
 **Next:** s4 (MAP_DEBUG_LOG default false), then M2.6b.
+
+### s4 — MAP_DEBUG_LOG default false
+
+**Done:** `MAP_DEBUG_LOG = false`. The capture code, the stall watchdog, the logcat export and the counters stay; nothing runs unless a capture build flips it. The QA metrics overlay keeps working (its counters are plain increments, not the capture loops).
+
+**Gates:** 37/37 on the touched suites, tsc clean, lint 0 errors.
+
+**Next:** s1 — Safe Mode switch.

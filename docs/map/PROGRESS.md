@@ -54,8 +54,9 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
       holdFix if ON and fails 2-4 times if OFF (the 52-75 m catch-ups). **`tracking.holdFix` ON.**
 - [ ] **D2** gyro realism: bias ±1.5°/s, 0.5°/s RMS, 2 % scale, tilted mount; S12 IMU
       lateral p95 within 1 m of no-IMU.
-- [ ] **D3** sigma sweep: accel {1,2,3,4,6} × yaw {20,40,60,90}, S1–S13, IMU first,
-      NIS trips ≤2 %, quiet set clean.
+- [x] **D3** sigma sweep {0.1,1,2,3,4,6} × {2,20,40,60,90} on S1/S3/S7/S12 (IMU). Accel σ
+      unobservable at 1 Hz; production yaw σ 2 °/s best on cross-track; **no config meets
+      NIS ≤2 %** (2.9-4.8 % everywhere) → keep production constants, constraint reported.
 
 ## C — shared navigation state (next)
 

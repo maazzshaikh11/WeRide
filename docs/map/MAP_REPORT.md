@@ -584,3 +584,24 @@ The repair cut the displayed lag by 50–60 % (S1 p95 7.0→3.5, S13 20.5→15.4
 S1 improved too (11.87 → 9.05 m). **Gate PASSES** (both signs within 1 m of GPS-only, in fact better). Tracking suite 175/175; app map suites green.
 
 **Regression recorded:** S11 (20 m drift bursts) displayed cross-track p95 rose 0 → 30.7 m at the new Q — the snap's 25 m acceptance radius rejects the burst and the marker follows the drifted fix. That is a snap-association/hysteresis defect (C4), not a reason to keep a biased-gyro filter; `nav.pipeline` is OFF so nothing ships.
+
+### D3 — reproducible sigma sweep (no eligible candidate; keep the current constants)
+
+**Grid:** accel σ {1,2,3,4,6} m/s² × yaw σ {20,40,60,90} °/s, plus the production baseline (σ_a 0.1, σ_ω 2). Scenarios S1/S3/S7/S12, IMU with bias/noise/scale/tilt, seed 11. Mapping documented in the test: `Q[10] = σ_a²·dt²`, `Q[15] = σ_ω²·dt²`, dt = 1 s (the tick), matching `speed' = speed + a·dt` / `heading' = heading + ω·dt` in `Ekf.predict`.
+
+| config | cross p95 (m) | along p95 (m) | score | NIS trips | spoofs |
+|---|---|---|---|---|---|
+| **production (a 0.1, w 2)** | **8.75** | **19.78** | **114.1** | **4.8 %** | 0 |
+| a 1, w 20 | 9.98 | 21.11 | 124.4 | 2.9 % | 0 |
+| a 1, w 40 | 11.87 | 21.39 | 133.0 | 2.9 % | 0 |
+| a 1, w 60 | 12.67 | 21.27 | 135.8 | 3.3 % | 0 |
+| a 1, w 90 | 13.76 | 21.09 | 139.4 | 2.9 % | 0 |
+| a 2–6, w 20 | 9.97 | 21.15 | 124.5 | 2.9 % | 0 |
+| a 2–6, w 40 | 11.87 | 21.38 | 133.0 | 2.9 % | 0 |
+| a 2–6, w 90 | 13.75 | 21.08 | 139.3 | 2.9 % | 0 |
+
+**Findings.** (1) Accel σ from 1 to 6 changes nothing (≤0.02 m): at 1 Hz a fresh fix arrives every tick, so the prediction contributes less than the update and Q[10] is nearly unobservable. (2) Yaw σ matters for cross-track (9.98 → 13.76 m as it rises) and the production σ_ω = 2 °/s is the best of all tested. (3) **No config meets the NIS ≤ 2 % constraint** — 2.9–4.8 % everywhere, i.e. the trip rate is set by R and the innovation gate, not by these sigmas. Per the rule, the sweep reports that rather than relaxing the constraint.
+
+**Decision:** keep the production constants (best accuracy, and D2's Q[15] = 4 = σ_ω 2 °/s). The along p95 (19.8 m) is inflated ~1 tick by comparing published fix *i* with truth at *i* s while the service publishes one tick later; it is consistent across configs, so it does not affect the ranking, but it is why these numbers are not used as an accuracy gate.
+
+**Reproducibility:** `app/__tests__/sigmaSweep.test.ts`, deterministic seeds, fake clock, no wall-time dependence.

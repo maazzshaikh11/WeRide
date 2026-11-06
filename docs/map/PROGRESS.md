@@ -29,6 +29,13 @@ Device gates: M1 items 1–5 are **UNVERIFIED-BY-TOOL, NOT blocking** (field fix
 - [x] M2.3 hold fix, first pass (`4f1bda5`)
 - [x] M2.4 arrival + dead-reckoning hooks (`ce99229`)
 - [x] field fixes: GROUP auto-return, logger persist, puck height (`8691836`, `65e0e66`, `28578f6`)
+- [x] M2.5 heading chain + real IMU/no-IMU baseline (`41c91c9`)
+- [x] M2.5-G7 bounded publish step; G7 fails → `tracking.holdFix` OFF (`d6d49d1`)
+- [x] M2.6a GPS accuracy stack report (`34b368e`)
+- [x] s4 `MAP_DEBUG_LOG` default false (`cd2d322`)
+- [x] changes pass: flags OFF, `tracking.holdFix` naming, along-track metrics, APK path (`4fa4041`)
+- [x] M2.6d S11/S12/S13 baseline (`9ff8f61`)
+- [x] M2.6b-1 real integration step (`885eb60`)
 
 ## M2 — new order
 

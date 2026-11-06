@@ -24,7 +24,7 @@
  *  - The screen stays mounted underneath Stop / Arrive (they are pushed on top), so tracking never restarts
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { View, Text, Linking, ScrollView, Animated } from 'react-native';
+import { View, Text, Linking, ScrollView, Animated, Dimensions } from 'react-native';
 import MapLibreGL, { type CameraRef, type CameraStop } from '@maplibre/maplibre-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -240,8 +240,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   if (!controllerRef.current) {
     controllerRef.current = new CameraController({
       write: (stop, trigger) => debugSetCamera(cameraRef.current, trigger, stop as CameraStop),
-      // M1.3 turns the lower-third padding on by passing the viewport height.
-      height: 0,
+      // Lower third: the rider sits at 36% from the top of the viewport (M1.3).
+      height: () => Dimensions.get('window').height,
       onDeferred: (trigger) => mark(`camera-defer:${trigger}`),
     });
   }

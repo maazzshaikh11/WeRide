@@ -195,3 +195,11 @@ M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates a
 **Gates:** 10/10 controller tests; G1 unchanged (70→72 app tests green).
 
 **Next:** M1.3 — follow padding (lower third) + viewport height, gate numbers from the simulator.
+
+### M1.3 — follow behaviour through the controller
+
+**Done:** lower-third padding wired (`height: () => Dimensions.get('window').height`, top = 36%); every non-follow write explicitly zero-padded; dead-band cleared on every mode change; steady follow `linearTo` with `duration = clamp(gap − 50 ms)` so `busyUntil = duration + 50` lands exactly on the next fix (without this, 1 s fixes skipped every other tick → 2 s camera steps); no prediction.
+
+**Gates (controller + modelled pipeline, `__tests__/mapSimController.test.ts`):** G1 0 overlaps in S1–S9; G2 durations 700–950 ms (re-entry 700, steady 950, S4 1150 at a 1.2 s gap); G3 max heading rate 90°/s (≤120), S1 = 0. Writes/s: S1 61 in 60 s (1/s).
+
+**Next:** M1.4 — compass, gesture props, 8 s auto-return.

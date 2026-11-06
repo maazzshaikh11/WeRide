@@ -38,8 +38,8 @@ export interface ControllerDeps {
   write: (stop: CameraStopLike, trigger: string) => void;
   /** Monotonic clock; defaults to the wall clock (Date.now is monotonic enough here). */
   now?: () => number;
-  /** Viewport height in points, for the lower-third padding. */
-  height?: number;
+  /** Viewport height in points (or a getter, so rotation needs no rebuild). */
+  height?: number | (() => number);
   /** Zoom used by FOLLOW until M5's speed table lands. */
   followZoom?: number;
   /** Called when a write had to wait for the animation in flight (diagnostics). */
@@ -113,9 +113,10 @@ export class CameraController {
     if (prev && movedM < T.DEADBAND_M && turnedDeg < T.DEADBAND_DEG) return false;
 
     const reentry = !prev;
-    const duration = reentry
-      ? T.REENTRY_MS
-      : Math.min(T.FOLLOW_DT_MAX_MS, Math.max(T.FOLLOW_DT_MIN_MS, now - this.lastFollowWriteAt));
+    // busyUntil = now + duration + SLACK, so the animation must END one slack
+    // before the next fix or every other tick would be skipped (2 s camera steps).
+    const gap = Math.min(T.FOLLOW_DT_MAX_MS, Math.max(T.FOLLOW_DT_MIN_MS, now - this.lastFollowWriteAt));
+    const duration = reentry ? T.REENTRY_MS : Math.max(T.FOLLOW_DT_MIN_MS, gap - ANIMATION_SLACK_MS);
 
     this.writeNow(
       {
@@ -123,7 +124,7 @@ export class CameraController {
         zoomLevel: this.deps.followZoom ?? T.FOLLOW_ZOOM_FALLBACK,
         pitch: T.FOLLOW_PITCH,
         heading: h,
-        padding: followPadding(this.deps.height ?? 0),
+        padding: followPadding(this.viewportHeight()),
         animationDuration: duration,
         animationMode: reentry ? 'easeTo' : 'linearTo',
       },
@@ -140,6 +141,11 @@ export class CameraController {
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
     this.pending = null;
+  }
+
+  private viewportHeight(): number {
+    const h = this.deps.height;
+    return typeof h === 'function' ? h() : (h ?? 0);
   }
 
   private commit(stop: CameraStopLike, trigger: string, priority: number): void {

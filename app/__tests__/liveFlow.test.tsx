@@ -531,7 +531,7 @@ describe('camera writers', () => {
     setOwn(north(20));
     let follow = writes('follow');
     expect(follow).toHaveLength(1);
-    expect(follow[0].stop).toMatchObject({ animationMode: 'linearTo', animationDuration: 1000 });
+    expect(follow[0].stop).toMatchObject({ animationMode: 'linearTo', animationDuration: 950 });
 
     setOwn(north(40)); // the 1000 ms animation is still running
     expect(writes('follow')).toHaveLength(1);
@@ -540,7 +540,7 @@ describe('camera writers', () => {
     setOwn(north(60));
     follow = writes('follow');
     expect(follow).toHaveLength(2);
-    expect(follow[1].stop).toMatchObject({ animationMode: 'linearTo', animationDuration: 1200 });
+    expect(follow[1].stop).toMatchObject({ animationMode: 'linearTo', animationDuration: 1150 });
   });
 
   it('passes the heading through unchanged across 359 → 1 (no spin)', () => {

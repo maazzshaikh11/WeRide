@@ -26,7 +26,7 @@ Spec: `docs/MAP_MASTER_SPEC.md`. Report: `docs/map/MAP_REPORT.md`.
 - [x] **M1.2b** Test: GROUP during an in-flight follow write runs after `busyUntil`,
       never dropped (user outranks follow; follow latest-wins). Files:
       `__tests__/cameraController.test.ts`. Gate: G1.
-- [ ] **M1.3** Follow behaviour: linearTo + clamped gap + lower-third padding, zero
+- [x] **M1.3** Follow behaviour: linearTo + clamped gap + lower-third padding, zero
       padding elsewhere, dead-band cleared on every mode change, no prediction.
       Files: `MapScreen.tsx`, `cameraController.ts`. Gate: G2, G3 (+G1).
 - [ ] **M1.4** Compass button, explicit gesture props, 8 s auto-return, GROUP timer via

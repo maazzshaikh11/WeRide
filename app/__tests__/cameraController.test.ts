@@ -37,7 +37,9 @@ describe('CameraController', () => {
     expect(recs[0]).toMatchObject({ trigger: 'follow-resume', mode: 'easeTo', duration: T.REENTRY_MS });
     now.t += 1000;
     c.follow(fix(18.5201, 73.85));
-    expect(recs[1]).toMatchObject({ trigger: 'follow', mode: 'linearTo', duration: 1000 });
+    // busyUntil adds a 50 ms slack, so the animation ends one slack before the
+    // next fix; otherwise every other tick would be skipped.
+    expect(recs[1]).toMatchObject({ trigger: 'follow', mode: 'linearTo', duration: 950 });
   });
 
   it('clamps the gap to FOLLOW_DT_MIN/MAX', () => {
@@ -45,7 +47,7 @@ describe('CameraController', () => {
     c.follow(fix(18.52, 73.85));
     now.t += 60_000;
     c.follow(fix(18.521, 73.85));
-    expect(recs.at(-1)?.duration).toBe(T.FOLLOW_DT_MAX_MS);
+    expect(recs.at(-1)?.duration).toBe(T.FOLLOW_DT_MAX_MS - 50);
   });
 
   it('does not write at rest (dead-band)', () => {

@@ -40,6 +40,8 @@ export interface GpsFixMeta {
   accuracyM?: number;
   speedMps?: number;
   headingDeg?: number;
+  /** Android: the platform says this fix came from a mock provider. */
+  mocked?: boolean;
 }
 
 export interface SensorStreamOptions {
@@ -128,6 +130,8 @@ export class SensorStream {
           accuracyM: pos.coords.accuracy ?? undefined,
           speedMps: pos.coords.speed ?? undefined,
           headingDeg: pos.coords.heading ?? undefined,
+          // react-native-geolocation-service surfaces the platform flag here.
+          mocked: pos.mocked === true || pos.coords?.mocked === true,
         });
       },
       (err: any) => console.warn('GPS error', err),

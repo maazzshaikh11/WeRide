@@ -84,7 +84,7 @@ async function runReal(sc: Scenario, imu: boolean, holdFix = false): Promise<{ m
     );
     state = d.state;
     if (d.write) {
-      writes.push({ t: Date.now(), centre: { lat: pub.lat, lng: pub.lng }, heading: truth.heading, durationMs: d.write.durationMs, trigger: d.write.trigger, speed: truth.speed });
+      writes.push({ t: at, centre: { lat: pub.lat, lng: pub.lng }, heading: truth.heading, durationMs: d.write.durationMs, trigger: d.write.trigger, speed: truth.speed });
     }
   }
 
@@ -167,7 +167,7 @@ describe('STEP 0 — real EKF + real stationary hold', () => {
         // eslint-disable-next-line no-await-in-loop -- deterministic, sequential
         const r = await runReal(sc, imu, true);
         rows.push(
-          `${name} ${imu ? 'imu ' : 'noimu'} writes=${r.metrics.writes} p95lat=${r.metrics.p95LateralM} ` +
+          `${name} ${imu ? 'imu ' : 'noimu'} writes=${r.metrics.writes} p95lat=${r.metrics.p95LateralM} alongP95=${r.metrics.alongTrackP95M} ` +
             `jumpExcess=${r.metrics.maxJumpExcessM} pubs=${r.published} frozenTicks=${r.rejectedNoMove} spoofs=${r.spoofs}`,
         );
       }

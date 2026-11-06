@@ -412,3 +412,21 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Sweep: SKIPPED** (no time left this run) — the accel × yaw grid over S1–S13 is the next thing to run before trusting the noise numbers; they are currently the defaults (accel 3 m/s², yaw 40°/s shape) with no empirical selection.
 
 **Next:** M3.0 — wire `navPipeline` + `motionTrack` into the follow camera and the own marker; the snap is what turns S11/S12's 5–19 m into ≤2.5 m.
+
+### A — spoof true positives, mock location, post-b941ccb metrics
+
+**Tests first (10 new, `__tests__/mapSpoof.test.ts`), real pipeline, both IMU modes: 200 m teleport, constant 120 m/s, frozen replay, 60 m jump every 5 s → all flagged within **2 ticks** (tick 12 of a start at 10). Quiet set S1–S4, S7, S11–S13: **0 flags in all 16 runs.**
+
+**Mock location:** the Android flag (`pos.mocked`) was **not** reaching the tracker; `sensorStream` now passes it and `TrackingService` treats a mock fix as a high-confidence spoof — published with `spoof_flag` and **never fused** (test proves the 500 m mock fix does not move the estimate). Existing gates are untouched.
+
+**S11–S13 after b941ccb (real pipeline, every tick):**
+
+| scenario | p95 lateral imu/noimu | along p95 imu/noimu |
+|---|---|---|
+| S11 drift+bursts | 19.1 / 18.5 m | 15.6 / 46.0 m |
+| S12 25 m bends | 5.4 / 2.8 m | 9.1 / 45.7 m |
+| S13 launch | 7.8 / 5.0 m | 9.5 / 45.9 m |
+
+Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU the along-track lag is ~46 m — the filter has no prediction between fixes; with IMU it is 9–16 m.
+
+**Next:** B — s1 Safe Mode + s3 breaker.

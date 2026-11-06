@@ -166,6 +166,8 @@ export class TrackingService {
   private _lastTickAt = 0;
   /** M2.6b-2: newest accepted fix time, for stale/duplicate rejection. */
   private _lastFixStampMs = 0;
+  /** The last fix came from a mock provider (high-confidence spoof signal). */
+  private _mockedFix = false;
   private _lastInnovM = NaN;
 
   /**
@@ -270,6 +272,12 @@ export class TrackingService {
             this._fixHistory = [];
           }
           this._lastFixAt = Date.now();
+          // A mock-provider fix is never fused: the platform itself says it is fake.
+          this._mockedFix = meta?.mocked === true;
+          if (this._mockedFix) {
+            this._outlierFix = true;
+            return;
+          }
           this._fixHistory.push({ lat, lng, accuracyM: meta?.accuracyM ?? 0, atMs: Date.now() });
           if (this._fixHistory.length > FIX_HISTORY_SIZE) this._fixHistory.shift();
           if (this._rawGps) this._recordRawFix(lat, lng, meta);
@@ -457,7 +465,7 @@ export class TrackingService {
    * rejected it as an outlier, or the EKF's own detector is still flagged.
    */
   private _spoofFlag(): boolean {
-    return this._outlierFix || this._ekf.spoofFlag;
+    return this._mockedFix || this._outlierFix || this._ekf.spoofFlag;
   }
 
   /**

@@ -23,7 +23,7 @@ export interface PublishedFix {
 }
 
 export interface RealPipeline {
-  pushFix(lat: number, lng: number, meta: { accuracyM: number; speedMps: number; headingDeg: number }): void;
+  pushFix(lat: number, lng: number, meta: { accuracyM: number; speedMps: number; headingDeg: number; mocked?: boolean }): void;
   /** Queue the IMU sample the next tick will consume (a real phone always has one). */
   pushImu(accelForward: number, headingRate: number): void;
   /** Every fix the service published, in order. */

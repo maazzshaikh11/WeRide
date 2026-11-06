@@ -37,6 +37,10 @@ Device gates: M1 items 1–5 are **UNVERIFIED-BY-TOOL, NOT blocking** (field fix
 - [x] M2.6d S11/S12/S13 baseline (`9ff8f61`)
 - [x] M2.6b-1 real integration step (`885eb60`)
 
+## A — spoof true-positive regression
+
+- [x] **A** True-positive attacks (teleport, 120 m/s, frozen replay, 5 s jumps) flagged ≤2 ticks; quiet scenarios clean; mock-location flag plumbed; S11-S13 lateral+along p95 after b941ccb.
+
 ## M2 — new order
 
 - [x] **M2.6d** Scenarios S11 (AR(1) drift + 3×6 s multipath bursts), S12 (25 m bends at 8 m/s), S13 (0→15 m/s in 4 s); baseline numbers FIRST. Gate: cross-track p95 ≤2.5 m with snapping, along ≤ speed×0.3 s + 1 m, corner cut ≤3 m.

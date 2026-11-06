@@ -18,6 +18,8 @@ describe('map simulator', () => {
 
   it('group scenarios produce the baseline table', () => {
     const rows = runAll(GROUP);
+    // eslint-disable-next-line no-console -- the baseline table is the artifact
+    console.log('\n' + formatTable(rows));
     expect(rows).toHaveLength(GROUP.length);
   });
 

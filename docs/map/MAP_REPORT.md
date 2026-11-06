@@ -1,0 +1,152 @@
+# Map master report
+
+Living document for `docs/MAP_MASTER_SPEC.md`. Updated per milestone.
+**Status: M0 complete. M1–M9 not started.** Nothing after M0 is claimed as done.
+
+---
+
+## 0. Rules compliance
+
+| Rule | State |
+|---|---|
+| R1 Preserve | No feature removed. Overlays now sit behind a boundary (still rendered). |
+| R2 Crash constraint | Unchanged from the baseline commit: single-flight `busyUntil`, one non-follow writer. |
+| R3 Flags | `src/config/mapFlags.ts` — every planned behaviour has a flag, default ON; `sim.enabled` and `style.autoDayNight` default OFF per spec. |
+| R4 Constants | `src/screens/map/mapTuning.ts` holds the section 8 constants. `FOLLOW_ZOOM_FALLBACK` added so MapScreen has no magic zoom. |
+| R5 Dependencies | None added. |
+| R6 Commits | One commit per item (see §7). tsc/lint/jest green at each. |
+| R7 Autonomy | No questions asked; simulator used for every behaviour claim. |
+| R8 Honesty | Device checks are all UNVERIFIED (no connected device this session). |
+| R10 Time base | Simulator uses an injected integer clock; no HLC in map code. |
+
+---
+
+## 1. Section 2 matrix — status verified from code/style this milestone
+
+| # | Feature | M0 finding | Status now |
+|---|---|---|---|
+| 2 | 3D buildings | `building-3d` layer: `minzoom 16`, `fill-extrusion-opacity 1`, height from `render_height`, filter `!has hide_3d`, no pitch gate. Follow view is **z17 / pitch 55** → visible. Below z16 it is absent (group overview shows none). Not broken; no change made. | ◐ works at z≥16 |
+| 3 | Label fonts | `DIN Pro*` / `Arial Unicode MS*` are **not** in either Ola style. Shipped fonts: `Gentona Book/Italic/Semi Bold/Medium/Bold/Extra Bold/Heavy`, `Noto Sans Bold`. Fixed in both pin layers. | ✔ fixed |
+| 4 | Satellite/terrain | No raster source in the Ola style. | ✖ out of scope (report only) |
+| 12 | Follow motion | Baseline writer is `linearTo` with the real gap and a `busyUntil` guard; still 61 writes/min on a straight at 12 m/s (≈1/s). | ◐ M1 target |
+| 15 | Recenter / auto-return | FOLLOW/FIT toggle exists (`toggleFollow`), GROUP returns via a `following` **ref**; no auto-return after a gesture. | ◐ M1 target |
+| 23 | Arrival | `useLiveFlow` fires arrival within 150 m of the destination, once per ride (test: "within 150 m of the destination … opens Arrive, once"). | ✔ present |
+| 33 | 60 fps | Real-ride capture: median 55 fps, p10 52, two ~1 s stalls at ride start, one 4.8 s tick gap. | ◐ measured |
+| 34 | Accessibility | Controls carry `accessibilityLabel` (`SideButton`, SOS key, control keys, rider card). Rider strip/chips do not exist yet. | ◐ partial |
+
+Everything else in the matrix is unchanged from the spec's "ours now" column.
+
+---
+
+## 2. M0 deliverables
+
+### 2.1 Flags (`app/src/config/mapFlags.ts`)
+
+`camera.controller`, `camera.compass`, `nav.pipeline`, `nav.holdFix`, `own.overlayMarker`,
+`crew.motion`, `nav.zoom`, `nav.voice`, `nav.alternates`, `nav.gpsWeak`,
+`search.provider`, `search.savedPlaces`, `style.autoDayNight` (**off**), `sim.enabled` (**off**).
+
+All default ON except the two noted. Circuit breaker: `guarded(flag, fn, fallback)` disables a flag after **2** exceptions and logs once; `disableFlag()` is also the hook for a failed gate.
+
+No flag has been turned off by a gate so far.
+
+### 2.2 Tuning (`app/src/screens/map/mapTuning.ts`)
+
+The section 8 table verbatim, plus `FOLLOW_ZOOM_FALLBACK: 17` (used until M1's speed table).
+`GROUP_VIEW_MS` in MapScreen now reads from `T`, so the 7 s group view has one source.
+
+### 2.3 Error boundary
+
+`MapErrorBoundary` wraps the four map overlays inside `MapView`. A throwing overlay renders nothing instead of taking the ride screen down. No behaviour change while they are healthy.
+
+### 2.4 Camera logger header
+
+Done in the baseline commit (`29c27f6`): header is `tMs,centerLng,centerLat,heading,pitch,zoomLevel,speed_mps,durationMs,mode,prevInFlight,trigger`; values are `[lng,lat]`; `logCameraEvent` fills the speed cell. No further change in M0.
+
+### 2.5 Simulator (`app/src/screens/map/sim/`)
+
+- `harness.ts` — deterministic RNG, gaussian noise, metre geometry, `CameraRecorder` (records stops, flags overlap).
+- `scenarios.ts` — S1–S10, G-A…G-G with jitter/loss/dropouts/jump, synthetic 5 km route.
+- `legacyFollow.ts` — **mirror of the current MapScreen follow writer** (dead-band, busyUntil, `easeTo` re-entry, `linearTo` gap). Deleted in M1.
+- `run.ts` — feeds 1 Hz fixes (after a modelled stationary hold + light smoothing, i.e. what the camera actually sees) and reports gate-shaped metrics.
+- `app/__tests__/mapSim.test.ts` — runs every scenario, asserts determinism, no overlaps, S4 rest-writes 0, durations within 400–1200.
+
+Run: `cd app && npx jest __tests__/mapSim.test.ts` (the tables are printed).
+
+### 2.6 M0 baseline (current code, before M1)
+
+```
+scenario,writes,overlaps,minMs,maxMs,headDps,p95LatM,maxJumpM,restWrites,crewStepM
+S1 straight 12 m/s,61,0,700,1000,0,2.0,15.7,0,15.7
+S2 90° turns 8 m/s,31,0,700,1000,90,0,10.3,0,10.3
+S3 stop-and-go,21,0,700,1000,0,0,15.7,0,15.7
+S4 stationary 60 s,2,0,700,1200,0,1.4,12.7,0,12.7
+S5 6 s GPS dropout,18,0,700,1200,0,0,43.3,0,43.3
+S6 parallel road 20 m,31,0,700,1000,0,21.2,15.7,0,15.7
+S7 crawl then go,11,0,700,1200,0,0,42.4,0,42.4
+S8 single 60 m fix jump,21,0,700,1000,0,0,26.3,0,26.3
+S9 U-turn,21,0,700,1200,0,0,15.7,0,15.7
+G-A pack of 5,34,0,700,1200,0,0,30.9,0,30.9
+G-B rider joins/leaves,31,0,700,1000,0,0,15.7,0,15.7
+G-C reconnect 300 m off,21,0,700,1000,0,0,13.2,0,13.2
+G-D rider silent 12 s,31,0,700,1000,0,0,15.7,0,15.7
+G-E SOS raised/cleared,31,0,700,1000,0,0,15.7,0,15.7
+G-F 25-rider stress,21,0,700,1000,0,0,13.2,0,13.2
+G-G background pause/resume,41,0,700,1000,0,0,15.7,0,15.7
+```
+
+**Reading the baseline**
+
+| Gate | Baseline |
+|---|---|
+| G1 no overlap | passes (0 everywhere) — the baseline already has `busyUntil` |
+| G2 linearTo 400–1200, no rest writes | passes on durations; S4 = 2 writes then 0 |
+| G4 lateral ≤ 2 m p95 | **S1 = 2.0 m (borderline)**, S6 = 21.2 m (no snapping yet: the truth is 20 m off its own route) |
+| G5 dropout recovery | **fails**: 43.3 m single jump after the 6 s gap |
+| G6 stop overshoot | not measurable yet (camera centre only; no displayed-vs-truth per frame) |
+| G8 60 m jump | max jump 26.3 m — a single outlier fix moves the camera ~26 m, above the 3 m allowance |
+| G9 crew | 30.9 m worst crew step in a pack (no interpolation; today the layer jumps at 1 Hz) |
+| G12 crew paint ≤ 30/s | not measured yet (paint count needs the real layer) |
+
+These are the numbers M1+ must beat; they are recorded, not fixed, in M0.
+
+---
+
+## 3. VERIFIED (ran it)
+
+- `npx tsc --noEmit` — app, `modules/tracking`, `modules/routing-eta`: clean.
+- `npm run lint` — app 0 errors / 35 warnings (all pre-existing `no-console`); tracking 0/32; routing-eta 0/3.
+- `npx jest` — app touched suites (`liveFlow`, `mapScreen`, `mapSim`, `mapDebugLog`, `olaStyle`) green; tracking 171/171; routing-eta 4 pre-existing timing failures (unchanged, proven by stashing the change).
+- Live style JSON (both themes) fetched and inspected for fonts and `building-3d`.
+
+## 4. UNVERIFIED (needs the device — no phone connected this session)
+
+1. Ride-screen open: no crash, intro plays, tap skips.
+2. Follow 10–15 m/s: constant glide, puck in the lower third, no pulsing.
+3. Overlay↔layer handoff.
+4. Pack of 5 readability, arrows, z-order.
+5. GROUP → 8 s → heading-up follow.
+6. Screen off 2 minutes: tracking/crew continue.
+7. Off-screen indicators and rider strip (not built yet).
+
+## 5. RISKS
+
+- **The simulator is a model, not the app.** It mirrors the follow writer and the stationary hold; the EKF is approximated by a first-order smoother. It cannot prove MapLibre rendering, only the write schedule and geometry.
+- **S6 baseline (21.2 m) is not a regression**, it is the absence of snapping: the scenario's truth runs on a road 20 m beside the drawn route.
+- The `holdFix` (M2.3) is the risky item: it changes what the EKF fuses. It needs its own simulator pass before shipping.
+
+## 6. What is next
+
+M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates and this report's section. The call-site list (§4.4 "every write through the controller") will be filled in at M1.
+
+## 7. Commit log
+
+| item | commit |
+|---|---|
+| baseline (logger/controller groundwork) | `29c27f6` |
+| M0.1 flags, tuning, boundary, breaker | `442968e` |
+| M0.2 pin label fonts | `7fe30b0` |
+| M0.3 camera logger header | in `29c27f6` (already correct, verified) |
+| M0.4 3D buildings | report only (§1) |
+| M0.5 simulator + baseline | `6da76c0` |
+| M0.6 matrix + this report | (this commit) |

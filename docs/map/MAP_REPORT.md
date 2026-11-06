@@ -239,3 +239,11 @@ M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates a
 G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_SIM=true` (verified: `sim-self`/`map-metrics` present in the bundle).
 
 **Awaiting:** owner device smoke test (spec §11 items 1–5). M3 must not start before it.
+
+### M2.1 — nav pipeline (pure)
+
+**Done:** `nav/navPipeline.ts` — windowed snapping (back 20 m, forward `max(100, 4×speed)`, a projection must land inside the window so a 600 m outlier cannot ride the same segment), `SNAP_MAX_DIST_M` capture limit, heading gate with hysteresis (hold <1.5 m/s, release >2.5), route-bearing preference with 20 m lookahead, circular low-pass + 120°/s clamp, prediction gated by speed and deceleration. Pure and unit-tested; **not wired into the screen yet** (that is M2.5/M3).
+
+**Gates:** G4 p95 lateral **0.3 m** at σ=5 m (target ≤2 m); G8 parallel-road 20 m stays snapped to our route, 60 m outlier capped by the forward window; G3 heading held at rest and rate-limited. 7/7 tests.
+
+**Next:** M2.2 — `motionTrack` predictive linear chase.

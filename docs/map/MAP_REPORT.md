@@ -171,3 +171,11 @@ M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates a
 
 **Next:** M1.1 — `cameraController.ts` behind a flag, no call sites migrated yet.
 
+
+### M1.1 — camera controller module (flag OFF, no call sites yet)
+
+**Done:** `src/screens/map/camera/cameraController.ts` — modes, `setMode` clears the dead-band, `commit` defers any write inside `busyUntil` (never overlaps), `follow()` = easeTo/`REENTRY_MS` on re-entry then `linearTo` with the clamped gap, explicit padding (FOLLOW lower third, every other mode zero). Flag `camera.controller` is **OFF** as required.
+
+**Gates:** 8/8 controller unit tests pass (G1 interleaved burst included); tsc clean; lint 0 errors.
+
+**Next:** M1.2 — migrate MapScreen, useRouteFit, intro, GROUP, SOS, toggleFollow and the no-route centre through the controller, then flip the flag.

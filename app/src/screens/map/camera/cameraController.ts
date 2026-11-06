@@ -1,0 +1,174 @@
+/**
+ * The only camera writer (spec 4.4). Modes, single-flight scheduling, the
+ * follow dead-band and the padding policy live here — nothing else calls
+ * setCamera once the migration is complete.
+ *
+ * Crash constraint (0814b8b): a write that lands while an animation may still be
+ * running is DEFERRED, never issued. `busyUntil` is `now + duration + 50`.
+ */
+import { T } from '../mapTuning';
+
+export type CameraMode = 'INTRO' | 'FOLLOW' | 'FREE' | 'OVERVIEW' | 'GROUP_FIT' | 'SOS_FOCUS' | `RIDER_FOCUS:${string}`;
+
+export interface CameraPadding {
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+}
+
+export interface CameraStopLike {
+  centerCoordinate?: [number, number];
+  zoomLevel?: number;
+  pitch?: number;
+  heading?: number;
+  padding?: CameraPadding;
+  animationDuration?: number;
+  animationMode?: 'easeTo' | 'linearTo' | 'moveTo' | 'flyTo';
+}
+
+export interface FollowFix {
+  lat: number;
+  lng: number;
+  heading: number;
+}
+
+export interface ControllerDeps {
+  /** The actual MapLibre write (MapScreen passes debugSetCamera so logging works). */
+  write: (stop: CameraStopLike, trigger: string) => void;
+  /** Monotonic clock; defaults to the wall clock (Date.now is monotonic enough here). */
+  now?: () => number;
+  /** Viewport height in points, for the lower-third padding. */
+  height?: number;
+  /** Zoom used by FOLLOW until M5's speed table lands. */
+  followZoom?: number;
+}
+
+export interface MoveOptions {
+  mode: CameraMode;
+  trigger: string;
+  /** User-initiated moves outrank FOLLOW when both are waiting. */
+  priority?: number;
+}
+
+const M_PER_DEG_LAT = 111_320;
+const ANIMATION_SLACK_MS = 50;
+const FOLLOW_PRIORITY = 1;
+const USER_PRIORITY = 2;
+
+export class CameraController {
+  private _mode: CameraMode = 'FREE';
+  private lastCam: { lat: number; lng: number; h: number } | null = null;
+  private busyUntil = 0;
+  private lastFollowWriteAt = 0;
+  private pending: { stop: CameraStopLike; trigger: string; priority: number } | null = null;
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private deps: ControllerDeps) {}
+
+  get mode(): CameraMode {
+    return this._mode;
+  }
+
+  get busy(): boolean {
+    return (this.deps.now?.() ?? Date.now()) < this.busyUntil;
+  }
+
+  /** Every mode change clears the dead-band so the next FOLLOW tick writes. */
+  setMode(mode: CameraMode): void {
+    if (mode === this._mode) return;
+    this._mode = mode;
+    this.lastCam = null;
+  }
+
+  /** A non-follow move (intro, GROUP, SOS, fit, no-route). Always padded to zero. */
+  move(stop: CameraStopLike, opts: MoveOptions): void {
+    this.setMode(opts.mode);
+    this.commit({ ...stop, padding: padZero(stop.padding) }, opts.trigger, opts.priority ?? USER_PRIORITY);
+  }
+
+  /**
+   * One FOLLOW tick. Returns true when a write was issued.
+   * Re-entry (after any mode change or a gesture) eases; steady follow is
+   * linearTo with the real gap between fixes.
+   */
+  follow(fix: FollowFix): boolean {
+    if (this._mode !== 'FOLLOW') this.setMode('FOLLOW');
+    const now = this.deps.now?.() ?? Date.now();
+    if (now < this.busyUntil) return false; // single-flight: never re-stop an animation
+
+    const prev = this.lastCam;
+    const h = fix.heading;
+    const movedM = prev
+      ? Math.hypot((fix.lat - prev.lat) * M_PER_DEG_LAT, (fix.lng - prev.lng) * M_PER_DEG_LAT * 0.94)
+      : Infinity;
+    const turnedDeg = prev ? Math.abs(((h - prev.h + 540) % 360) - 180) : Infinity;
+    if (prev && movedM < T.DEADBAND_M && turnedDeg < T.DEADBAND_DEG) return false;
+
+    const reentry = !prev;
+    const duration = reentry
+      ? T.REENTRY_MS
+      : Math.min(T.FOLLOW_DT_MAX_MS, Math.max(T.FOLLOW_DT_MIN_MS, now - this.lastFollowWriteAt));
+
+    this.writeNow(
+      {
+        centerCoordinate: [fix.lng, fix.lat],
+        zoomLevel: this.deps.followZoom ?? T.FOLLOW_ZOOM_FALLBACK,
+        pitch: T.FOLLOW_PITCH,
+        heading: h,
+        padding: followPadding(this.deps.height ?? 0),
+        animationDuration: duration,
+        animationMode: reentry ? 'easeTo' : 'linearTo',
+      },
+      reentry ? 'follow-resume' : 'follow',
+    );
+    this.lastCam = { lat: fix.lat, lng: fix.lng, h };
+    this.lastFollowWriteAt = now;
+    this.busyUntil = now + duration + ANIMATION_SLACK_MS;
+    return true;
+  }
+
+  /** Drop a queued move (e.g. leaving the screen). */
+  dispose(): void {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    this.pending = null;
+  }
+
+  private commit(stop: CameraStopLike, trigger: string, priority: number): void {
+    const now = this.deps.now?.() ?? Date.now();
+    if (now < this.busyUntil) {
+      // Latest wins, but a user move never loses to a follow tick.
+      if (!this.pending || priority >= this.pending.priority) this.pending = { stop, trigger, priority };
+      this.scheduleFlush(this.busyUntil - now);
+      return;
+    }
+    this.writeNow(stop, trigger);
+    const duration = stop.animationDuration ?? 0;
+    this.busyUntil = now + duration + ANIMATION_SLACK_MS;
+  }
+
+  private scheduleFlush(inMs: number): void {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      const p = this.pending;
+      this.pending = null;
+      if (p) this.commit(p.stop, p.trigger, p.priority);
+    }, Math.max(0, inMs));
+  }
+
+  private writeNow(stop: CameraStopLike, trigger: string): void {
+    this.deps.write(stop, trigger);
+  }
+}
+
+/** FOLLOW keeps the rider in the lower third; every other mode is unpadded. */
+export function followPadding(height: number): CameraPadding {
+  const top = Math.round(height * T.FOLLOW_PAD_TOP_RATIO);
+  return { paddingTop: top, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 };
+}
+
+function padZero(p?: CameraPadding): CameraPadding {
+  return { paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0, ...(p ?? {}) };
+}

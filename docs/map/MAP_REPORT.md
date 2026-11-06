@@ -463,3 +463,13 @@ Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU t
 **Validation:** 10/10 tests — first fix, single-predictor bound, repeat fix stability, weak/freeze, no route, NaN input, heading wrap at rest, reset, routeKey identity, hook off/on/unmount.
 
 **Flags/risk:** `nav.pipeline` still **OFF**; nothing calls the hook yet (C3/C4). No camera or marker behaviour changed by this commit.
+
+### C1-F — transient lag trace (speed gain, not integration order)
+
+**Trace (S13 launch, no-IMU, `predictPublish` on):** the filter's speed lagged the truth by 5–7 m/s for ~8 s while cruising (vPub 9.9 vs vTruth 15.0 at t+6 s). Cause: after a long run `P[10]` collapses, so the Kalman gain for a fresh Doppler reading falls to ~0.05 and the speed converges at ~1 s per m/s. **Not** position-integration order.
+
+**Fix attempted:** floor the speed gain's numerator at the measurement noise (K ≥ 0.5). Cruise error fell (13 → 5 m) and speed now reaches 15.0.
+
+**Gate (C1-G, all ticks):** S1 **2.4 m** p95 in both modes (**pass**, limit 4.6). S3 **48.8 m** (**fail**, limit 5.5) at the deceleration/stop; two repairs attempted. Per rule 8 **`tracking.predictPublish` is set OFF** — with it off the no-IMU stream reverts to 33 writes/min and ~45 m along lag; the residual is the stop transient, which the hold/M2.6c work must solve. Code and gain fix kept.
+
+**Next:** C3 (camera fed from navState) — independent of this flag.

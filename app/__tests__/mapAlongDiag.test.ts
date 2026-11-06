@@ -66,6 +66,8 @@ describe('C0 along-track diagnosis', () => {
         const limit = speed * 0.3 + 1;
         const got = p95(errs);
         rows.push(`${name} ${imu ? 'imu' : 'noimu'} p95=${got} limit=${limit.toFixed(1)}`);
+        // eslint-disable-next-line no-console -- gate table
+        console.log('C1ROW', rows.at(-1));
         // eslint-disable-next-line no-console -- diagnosis
         console.log(name, imu ? 'imu' : 'noimu', 'worst:', errs.map((e, i) => (e > 10 ? `t=${samples[i].t}:${e.toFixed(0)}m` : '')).filter(Boolean).slice(0, 6).join(' '));
         expect(got).toBeLessThanOrEqual(limit);

@@ -560,9 +560,15 @@ export class Ekf {
    */
   updateSpeed(speedMps: number, sigmaM = 1): void {
     if (!Number.isFinite(speedMps)) return;
-    const S = this.P[10] + sigmaM * sigmaM;
+    // C1-F: after a long run the speed variance collapses and the Kalman gain for
+    // a fresh Doppler reading falls to ~0.05, so the published speed lags a real
+    // launch by ~5 m/s for 8 s (measured). Flooring the gain's numerator at the
+    // measurement noise keeps K >= 0.5: the reading is trusted at least half-way,
+    // which is what a Doppler measurement from the platform deserves.
+    const p = Math.max(this.P[10], sigmaM * sigmaM);
+    const S = p + sigmaM * sigmaM;
     if (!Number.isFinite(S) || S <= 0) return;
-    const K = this.P[10] / S;
+    const K = p / S;
     this.speed += K * (speedMps - this.speed);
     // The speed row of the covariance shrinks; its correlation with the other
     // states is kept (scaled by the same factor).

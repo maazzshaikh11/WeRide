@@ -16,8 +16,10 @@ export const MAP_FLAGS = {
    *  (S3 step excess 18.5 m, caused upstream by the stale filter speed).
    *  One name everywhere: tracking.holdFix. */
   'tracking.holdFix': false,
-  /** C1: advance the EKF to publish time when no IMU sample is available. */
-  'tracking.predictPublish': true,
+  /** C1: advance the EKF to publish time when no IMU sample is available.
+   *  OFF: C1-G still fails at stop/launch (S3 p95 48.8 m) after two repairs.
+   *  When ON it is a net improvement for no-IMU cruising (S1 p95 2.4 m). */
+  'tracking.predictPublish': false,
   /** M3: screen-fixed own marker while following. */
   'own.overlayMarker': false,
   /** M4: motion-track driven crew layer. */

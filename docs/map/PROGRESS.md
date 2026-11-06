@@ -30,98 +30,56 @@ Device gates: M1 items 1–5 are **UNVERIFIED-BY-TOOL, NOT blocking** (field fix
 - [x] M2.4 arrival + dead-reckoning hooks (`ce99229`)
 - [x] field fixes: GROUP auto-return, logger persist, puck height (`8691836`, `65e0e66`, `28578f6`)
 
-## M2 — finish
+## M2 — new order
 
-- [x] **M2.5** Re-baseline G5/G8/G9 with the real pipeline (IMU + no-IMU) for S1/S3/S7;
-      heading fallback chain GPS course ≥1.5 m/s → route bearing → hold last; explain
-      the no-IMU write rate and the 57 m jumps. Files: `nav/navPipeline.ts`,
-      `__tests__/mapSimReal.test.ts`, report. Gate: G4, G5, G7, G8, G9 (numbers).
-- [x] **M2.5-G7** Per-tick trace in S3 (raw, EKF, published, hold, still reason,
-      consensus, spoof) for IMU and no-IMU; classify the 33.1 m jump
-      (ease-not-applied / still latency / upstream re-seed) and fix it behind
-      `tracking.holdFix`. Gate: G7 both IMU modes, no new spoof in S3/S4/S7.
-      Flag stays OFF until G7 passes. Files: `trackingService.ts`, `mapFlags.ts`.
-- [x] **M2.6a** GPS accuracy stack — read-and-report: watchPosition options/provider,
-      dt source (fix timestamp vs arrival), what `_onTick` publishes, R/Q values,
-      NIS at normal maneuvers. Gate: none (report).
-- [ ] **M2.6b** `tracking.cleanInput`: reject accuracy >35 m (not first fix), stale/
-      duplicate/out-of-order, speed spikes; dt from fix timestamps; predict to publish
-      time. Files: `trackingService.ts`, `sensorStream.ts`. Gate: G4, G7.
-- [ ] **M2.6c** `tracking.vehicleModel`: speed-dependent Q, Doppler speed/course above
-      2 m/s, ZUPT only when still, no false spoof. Files: `ekf.ts`, `trackingService.ts`.
-      Gate: G3, G7.
-- [ ] **M2.6d** Scenarios S11 (AR(1) drift + multipath bursts), S12 (25 m bends),
-      S13 (0→15 in 4 s); before/after cross-track p50/p95, along-track lag, corner
-      cutting. Gate: along ≤ speed×0.3 s + 1 m; cut ≤ 3 m; cross-track p95 ≤ 2.5 m.
-- [ ] **M2.6e** `nav.freeSnap`: batched Ola Snap-To-Road (≤20 fixes / ~5 s, moving
-      >3 m/s, no route or off-route), sideways offset with decay, 429/network backoff,
-      never per fix, never crew, server proxy. Simulator stub. Gate: own numbers.
-- [ ] **M2.6f** Alignment report: route provider, polyline precision, mean/max distance
-      between route vertices and nearest rendered road feature.
-- [ ] **M2.6g** Diagnostics: location mode, precise/approx, battery saver, provider,
-      fix interval + accuracy p50/p95 (5 min), spoof rate, snap offset.
+- [ ] **M2.6d** Scenarios S11 (AR(1) drift + 3×6 s multipath bursts), S12 (25 m bends at 8 m/s), S13 (0→15 m/s in 4 s); baseline numbers FIRST. Gate: cross-track p95 ≤2.5 m with snapping, along ≤ speed×0.3 s + 1 m, corner cut ≤3 m.
+- [ ] **M2.6b-1** Replace the hard-coded `dt = 1.0 s` with real dt from fix timestamps (0.2–2.0 s clamp), used by `predict`. Re-run S1–S13 before/after.
+- [ ] **M2.6b-2** Input cleaning (accuracy >35 m not first, stale/dup/out-of-order, speed spikes) + predict-to-publish-time each tick.
+- [ ] **M2.6c** Vehicle model: speed-dependent Q, Doppler speed/course above 2 m/s, ZUPT only when still. Gate: NIS trips ≤2% in S1–S3 both IMU modes, no false spoof in S3/S4/S7, **G7 passes** → flip `tracking.holdFix` ON.
+- [ ] **M3.0** Wire `navPipeline` + `motionTrack` into the follow camera target AND the own marker (one commit). Flip `nav.pipeline` ON only if the pipeline gates pass.
 
-## SAFETY NETS (before M3)
+## SAFETY NETS
 
-- [ ] **s1** Safe Mode: hidden persisted switch that turns every NEW flag OFF and
-      restores M1 camera behaviour. Files: `mapFlags.ts`, `MapScreen.tsx`, settings.
-- [ ] **s2** Diagnostics screen: last 50 map errors, tripped breakers, flag states,
-      version, camera/overlap/fps counters, Copy button (plain text < 8 KB).
-- [ ] **s3** Breaker: 3 exceptions from one feature within 60 s → flag OFF for the
-      session, M1 behaviour, one diagnostics line.
-- [x] **s4** `MAP_DEBUG_LOG` default false (keep the code).
+- [ ] **s1** Safe Mode (hidden persisted switch, all new flags OFF, M1 camera behaviour).
+- [ ] **s2** Diagnostics screen (last 50 errors, breakers, flags, counters, Copy < 8 KB).
+- [ ] **s3** Breaker: 3 exceptions in 60 s → flag OFF for the session + diagnostics line.
 
-## M3 — own marker
+## M3 — own marker (rest)
 
-- [ ] **M3.1** Own avatar via `riderMarkerLook` + "you" ring; solo shows one.
-- [ ] **M3.2** Heading chevron (overlay: `headingFast - cameraHeading`; layer: `- mapBearing`).
-- [ ] **M3.3** Overlay mode + runtime anchor calibration, crossfade, auto fallback.
-- [ ] **M3.4** Accuracy halo (metres→pixels, zoom only).
+- [ ] **M3.1** Own avatar via `riderMarkerLook` + "you" ring.
+- [ ] **M3.2** Heading chevron (overlay `headingFast - cameraHeading`; layer `- mapBearing`).
+- [ ] **M3.3** Overlay mode + anchor calibration + crossfade + auto fallback.
+- [ ] **M3.4** Accuracy halo.
 - [ ] **M3.5** Remove old puck layers; wire or delete `LiveAvatar`.
 
 ## M4 — crew layer
 
-- [ ] **M4.1** One ShapeSource, motion-track painted at `CREW_RENDER_HZ` while moving.
-- [ ] **M4.2** Upright avatar + map-aligned arrow, bearing hold < 1.5 m/s.
-- [ ] **M4.3** Z-order own > SOS > speaking > others (verify direction).
-- [ ] **M4.4** Declutter: zoom-scaled icons, initials/names by zoom.
-- [ ] **M4.5** Preserve every look; stale 10 s, dim 30 s.
-- [ ] **M4.6** Resilience: first sample, 300 ms ease, 150 m snap, coast, route extrapolation.
-- [ ] **M4.7** Avatar images once per rider, released on leave.
-- [ ] **M4.8** AppState pause/resume, snap on resume.
+- [ ] **M4.1** One ShapeSource painted at `CREW_RENDER_HZ` while moving.
+- [ ] **M4.2** Upright avatar + map-aligned arrow, bearing hold <1.5 m/s.
+- [ ] **M4.3** Z-order own > SOS > speaking > others.
+- [ ] **M4.4** Declutter by zoom.
+- [ ] **M4.5** Preserve looks; stale 10 s, dim 30 s.
+- [ ] **M4.6** Resilience: 300 ms ease, 150 m snap, coast, route extrapolation.
+- [ ] **M4.7** Avatar images once per rider.
+- [ ] **M4.8** AppState pause/resume.
 
-## M5 — navigation parity
+## M7 — reliability (front of the tail)
 
-- [ ] **M5.1** Speed-adaptive zoom + maneuver boost.
-- [ ] **M5.2** ETA from remaining steps, fallback + "estimate".
-- [ ] **M5.3** Off-route `max(30, 2×acc, 2.5×speed)` / 5 s + re-snap + 10 s floor.
-- [ ] **M5.4** Arrival event + HUD state.
-- [ ] **M5.5** Alternates grey + chips + local preview.
-- [ ] **M5.6** Voice guidance (dep check) + PTT ducking + mute.
-- [ ] **M5.7** Lane guidance/speed limits: report only.
+- [ ] **M7.1** Foreground service (dependency check first).
+- [ ] **M7.2** GPS loss wiring (dead-reckon, GPS weak, freeze, ease back).
 
-## M6 — group UX
+## M2 — accuracy extras (after M7)
 
-- [ ] **M6.1** Off-screen edge chips (2 Hz bounds poll).
-- [ ] **M6.2** Rider strip (sorted, SOS first, overflow).
-- [ ] **M6.3** `RIDER_FOCUS` through the controller.
-- [ ] **M6.4** GROUP includes own + all riders (keep).
+- [ ] **M2.6e** `nav.freeSnap` (batched Snap-To-Road, offset decay, backoff, server proxy).
+- [ ] **M2.6f** Alignment report (provider, polyline precision, vertex-to-road distance).
+- [ ] **M2.6g** Diagnostics additions (mode, permission, battery, provider, accuracy p50/p95, spoof rate, snap offset).
 
-## M7 — reliability
+## M5/M6/M8/M9 — the rest
 
-- [ ] **M7.1** Foreground service for active rides.
-- [ ] **M7.2** GPS loss: 2 s dead-reckon, 3 s "GPS weak", freeze, ease back.
-- [ ] **M7.3** Tile/style failure recover button.
-- [ ] **M7.4** Offline/traffic feasibility report.
-- [ ] **M7.5** Auto day/night flag (default off).
-
-## M8 — search and places
-
-- [ ] **M8.1** Ola autocomplete behind `search.provider`, Google kept.
-- [ ] **M8.2** Saved places, recents, long-press pin.
-
-## M9 — final QA
-
-- [ ] **M9.1** Re-run all scenarios vs the M0/STEP-0 baseline.
-- [ ] **M9.2** Accessibility labels on new controls/chips.
-- [ ] **M9.3** Final `MAP_REPORT.md` + flag table + SKIPPED list.
+- [ ] **M5.1** Speed zoom + maneuver boost.  - [ ] **M5.2** Step-based ETA.
+- [ ] **M5.3** Off-route scaling.  - [ ] **M5.4** Arrival HUD.
+- [ ] **M6.1** Off-screen chips.  - [ ] **M6.2** Rider strip.  - [ ] **M6.3** RIDER_FOCUS.  - [ ] **M6.4** GROUP includes all.
+- [ ] **M7.3** Recover button.  - [ ] **M7.4** Offline/traffic report.  - [ ] **M7.5** Auto day/night.
+- [ ] **M8.1** Ola autocomplete behind flag.  - [ ] **M8.2** Saved places/recents/pin.
+- [ ] **M5.5** Alternates.  - [ ] **M5.6** Voice (dep check).  - [ ] **M5.7** Lane/speed-limit report.
+- [ ] **M9.1** Full re-run vs baseline.  - [ ] **M9.2** A11y labels.  - [ ] **M9.3** Final report + flag table.

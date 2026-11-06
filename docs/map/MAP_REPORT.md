@@ -439,3 +439,9 @@ Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU t
 **Gates:** 3/3 new tests (Safe Mode matrix, trip at the 3rd, no trip when spread over 2 minutes); full app suite unaffected.
 
 **Next:** C — M3.0 wiring (pipeline + motionTrack into the camera and own marker).
+
+### C0 — along-track diagnosis (no-IMU ~46 m)
+
+**Numbers (p95, real pipeline, no IMU):** all ticks / after 10 s / truth shifted +1 tick — S11 **45.3 / 46.0 / 55.3**, S12 **45.7 / 46.2 / 53.7**, S13 **43.5 / 43.5 / 58.5**.
+
+**Classification: (c) real filter lag — not startup convergence** (it persists after 10 s) **and not harness timing** (a +1 tick truth shift makes it worse, so the published point is *behind*, not ahead). The constant ~45 m across three different speeds is the spoof-gated freeze: fixes dropped by the NIS/plausibility gate leave the filter frozen, and the lag equals the dropped-fix duration × speed. **Fix = C1** (advance to publish time), plus the existing plausibility gate keeping the drop rate low.

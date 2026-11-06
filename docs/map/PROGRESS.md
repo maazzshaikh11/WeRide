@@ -41,7 +41,7 @@ Device gates: M1 items 1–5 are **UNVERIFIED-BY-TOOL, NOT blocking** (field fix
       (ease-not-applied / still latency / upstream re-seed) and fix it behind
       `tracking.holdFix`. Gate: G7 both IMU modes, no new spoof in S3/S4/S7.
       Flag stays OFF until G7 passes. Files: `trackingService.ts`, `mapFlags.ts`.
-- [ ] **M2.6a** GPS accuracy stack — read-and-report: watchPosition options/provider,
+- [x] **M2.6a** GPS accuracy stack — read-and-report: watchPosition options/provider,
       dt source (fix timestamp vs arrival), what `_onTick` publishes, R/Q values,
       NIS at normal maneuvers. Gate: none (report).
 - [ ] **M2.6b** `tracking.cleanInput`: reject accuracy >35 m (not first fix), stale/

@@ -330,3 +330,17 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **G7 verdict: FAIL** (S3 18.5 m > 0). The residual is the filter's own speed estimate at the stop — the fix is M2.6c (vehicle model + Doppler speed). Per R3 the flag is **OFF** until G7 passes; the bounded-step code stays, ready to flip.
 
 **Next:** M2.6a — read-and-report the GPS accuracy stack.
+
+### M2.6a — GPS accuracy stack, read-and-report
+
+**watchPosition** (`sensorStream.ts:134`): `{ enableHighAccuracy: true, distanceFilter: 0, interval: 1000, fastestInterval: 500 }`. No `forceLocationManager`, so Android uses the **fused** provider (GNSS + network), not raw GNSS. No `foregroundService` option exists in this library.
+
+**dt is fixed, not measured:** `trackingService.ts:343` uses `const dt = this._tickMs / 1000.0` — exactly 1.0 s, ignoring both the fix timestamps and timer jitter. A late tick therefore under-predicts (the filter thinks only 1 s passed).
+
+**What a tick publishes:** `predict(imu.accelForward, imu.headingRate)` then the EKF state. With IMU the state is advanced to tick time; **without IMU `predict` is skipped entirely**, so the published value is the state as of the last accepted fix — which is why the no-IMU needle stalls between fixes.
+
+**Noise values:** R = the fix's own accuracy (clamped 3–1000 m, default 10 m); Q = 0.1 m position drift, 0.01 (m/s)² speed, 1°² heading per tick. NIS gate at 5.99 (χ² 95%, 2 dof), 3 consecutive ticks to flag, 5 to recover.
+
+**Do normal maneuvers trip it?** Yes — that is the observed failure. A 90° turn or a stop at 1 Hz produces an innovation comparable to a spoof: S1 with **no IMU** flagged **11 of 61 fixes**, and S3-noIMU 2. Because a flagged fix is discarded, the filter freezes and then re-seeds, which is the M2.5-G7 jump. Fix path: M2.6b/c (fix-timestamp dt, prediction to publish time, Doppler speed/course, speed-dependent Q).
+
+**Next:** s4 (MAP_DEBUG_LOG default false), then M2.6b.

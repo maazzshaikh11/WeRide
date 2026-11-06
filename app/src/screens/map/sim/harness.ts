@@ -59,6 +59,8 @@ export interface Metrics {
   maxHeadingRate: number;
   p95LateralM: number;
   maxJumpM: number;
+  /** G4: metres beyond speed x dt x 1.5 + 3 between consecutive writes (0 = pass). */
+  maxJumpExcessM: number;
   /** S4: follow writes after the camera settled at rest. */
   restWritesAfterSettle: number;
   /** G9: worst per-frame displayed step between fixes (own + crew). */

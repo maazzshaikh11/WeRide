@@ -150,3 +150,24 @@ M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates a
 | M0.4 3D buildings | report only (§1) |
 | M0.5 simulator + baseline | `6da76c0` |
 | M0.6 matrix + this report | (this commit) |
+
+---
+
+## STEP 0 — simulator fidelity (real EKF + real hold)
+
+**Done.** `sim/realPipeline.ts` drives the real `TrackingService` (consensus gate, `Ekf.update`, stationary hold, publish) under fake timers; `metricsFrom` is shared with the M0 modelled run, so both baselines use identical metrics. Tests: `npx jest __tests__/mapSimReal.test.ts`.
+
+**Gate numbers** (S1/S3/S5/S7/S8, IMU present, camera writer unchanged):
+
+| scenario | modelled p95 lat / jumpExcess | real EKF p95 lat / jumpExcess | writes (modelled/real) |
+|---|---|---|---|
+| S1 straight 12 m/s | 2.0 m / 0.0 m | **4.8 m** / 0.0 m | 61 / 61 |
+| S3 stop-and-go | 0 / 0 | 0 / **47.4 m** | 21 / 22 |
+| S5 6 s dropout | 0 / **4.3 m** | 0 / 0.0 m | 18 / 18 |
+| S7 crawl then go | 0 / 0 | 0 / **15.8 m** | 11 / 11 |
+| S8 60 m outlier | 0 / **5.3 m** | 0 / 0.0 m | 21 / 21 |
+
+**0b finding:** S1 with raw σ = 5 m gives **4.8 m** p95 lateral error through the real EKF (not ≤ 2.0 m), so the noise model is **not** too weak — the baseline genuinely fails G4 without snapping, and the EKF at 1 Hz barely smooths laterally. (Without IMU the same run degrades to 33 camera writes/60 s and 57 m jumps: gyro-less phones jump — a second, real case.)
+
+**Next:** M1.1 — `cameraController.ts` behind a flag, no call sites migrated yet.
+

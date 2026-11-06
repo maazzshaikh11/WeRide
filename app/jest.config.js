@@ -26,6 +26,14 @@ module.exports = {
     '^react-native$': '<rootDir>/node_modules/react-native',
     '^zustand$': '<rootDir>/node_modules/zustand',
     '^zustand/(.*)$': '<rootDir>/node_modules/zustand/$1',
+    // modules/tracking has its own node_modules, so a test that loads it (the
+    // real-EKF simulator) cannot resolve these from there. Point them at the app
+    // copy; jest.setup still replaces each one with a mock.
+    '^react-native-mmkv$': '<rootDir>/node_modules/react-native-mmkv',
+    '^react-native-sensors$': '<rootDir>/node_modules/react-native-sensors',
+    '^react-native-geolocation-service$': '<rootDir>/node_modules/react-native-geolocation-service',
+    '^@react-native-firebase/firestore$': '<rootDir>/node_modules/@react-native-firebase/firestore',
+    '^socket\.io-client$': '<rootDir>/node_modules/socket.io-client',
   },
   testEnvironment: 'node',
 };

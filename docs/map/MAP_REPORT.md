@@ -489,3 +489,19 @@ Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU t
 **Validation:** 68/68 across `navState`/`liveFlow`/`mapScreen`; tsc + lint clean. Flag remains **OFF** (acceptance gates in C4b).
 
 **Next:** C4b — measure the real integrated path (TrackingService → NavState → camera/marker), then decide the flag.
+
+### C4b — integrated acceptance (real path, `predictPublish` OFF)
+
+**Path exercised:** `TrackingService` (real EKF, IMU, predictPublish off) → `NavStateAdapter` (snap + motionTrack) → `CameraController.follow`. Tracking-output and displayed-output errors measured **separately** against ground truth, p50/p95 in metres.
+
+| scenario | tracking along p50/p95 | tracking cross p50/p95 | displayed along p50/p95 | displayed cross p50/p95 (max) |
+|---|---|---|---|---|
+| S1 | 0.8 / 2.4 | 1.4 / 4.8 | 3.1 / 6.8 | **0 / 0 (0)** |
+| S11 drift+bursts | 1.9 / 3.9 | 5.4 / 18.8 | 3.0 / 7.1 | **0 / 0 (0)** |
+| S13 launch | 4.3 / 10.9 | 1.7 / 8.2 | 11.9 / 18.7 | **0 / 0 (0)** |
+
+**Gates.** Cross-track / burst survival: **PASS** — the displayed point is on the route for 100 % of frames (max 0.0 m) even through S11's 20 m multipath bursts. Wrong-road capture (S6) is structurally satisfied for the same reason (the snap only accepts the active route). **Along-track: FAIL** — the chase adds 2–8 m of lag (S13 18.7 m p95 vs the 5.5 m limit; S1 6.8 vs 4.6). G1–G3 unaffected (controller untouched).
+
+**Decision:** `nav.pipeline` stays **OFF** (rule 8). The failure is the motionTrack chase lag at speed transients — the same transient that C1-G owns; fixing it once fixes both. Numbers above are the evidence.
+
+**Next:** C1-G trace (stop transient) with the four questions answered, then D1/D2/D3.

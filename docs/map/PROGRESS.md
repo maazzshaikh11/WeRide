@@ -63,7 +63,7 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 - [x] **C1-F** trace + speed-gain fix attempted (S1 passes 2.4 m, S3 fails 48.8 m); `tracking.predictPublish` left OFF per rule 8.
 - [x] **C3** follow camera target fed from navState behind `nav.pipeline` (flag stays OFF).
 - [x] **C4a** own marker fed from the same navState (flag OFF); acceptance gates still open.
-- [ ] **C4b** acceptance gates for the integrated path
+- [ ] **C4b** acceptance: cross-track PASS (0.0 m max), along-track **FAIL** (S13 18.7 m vs 5.5 limit) → `nav.pipeline` stays OFF
       (S11 burst ≤2.5 m 100 %, S6 no capture, S8 outlier clamp, S9/S10 departure,
       G1–G4/G6, C1-G) and enable `nav.pipeline` only if all pass.
 

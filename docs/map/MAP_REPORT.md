@@ -247,3 +247,11 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Gates:** G4 p95 lateral **0.3 m** at σ=5 m (target ≤2 m); G8 parallel-road 20 m stays snapped to our route, 60 m outlier capped by the forward window; G3 heading held at rest and rate-limited. 7/7 tests.
 
 **Next:** M2.2 — `motionTrack` predictive linear chase.
+
+### M2.2 — motionTrack (predictive linear chase)
+
+**Done:** `nav/motionTrack.ts` — target = position + velocity×interval×`PRED_FACTOR` (capped `CREW_PRED_MAX_M`), displayed point chases it linearly from where it currently is; first sample and >150 m reconnects snap; >40 m jumps ease over 300 ms; a zero-length chase costs no animation. One clock bug found and fixed on the way: `lastSampleAt = 0` is falsy, so the first gap fell back to 700 ms (fake clocks start at 0); it now uses `-1` as "no sample".
+
+**Gates:** G9 shape — no slide-in on the first sample, monotonic motion, exact arrival at the interval end, 300 m reconnect snaps, stationary rider never "moves". 7/7 tests.
+
+**Next:** M2.3 — hold-release fix behind `nav.holdFix` (verify the defect first).

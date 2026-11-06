@@ -43,7 +43,7 @@ Spec: `docs/MAP_MASTER_SPEC.md`. Report: `docs/map/MAP_REPORT.md`.
 - [x] **M2.1** `navPipeline`: snap window, heading hysteresis, route bearing, circular
       low-pass + rate limit, prediction gates. Files: `nav/navPipeline.ts`,
       `__tests__/navPipeline.test.ts`. Gate: G3, G4, G8.
-- [ ] **M2.2** `motionTrack` predictive linear chase + tests. Files:
+- [x] **M2.2** `motionTrack` predictive linear chase + tests. Files:
       `nav/motionTrack.ts`, `__tests__/motionTrack.test.ts`. Gate: G4, G9.
 - [ ] **M2.3** Hold-release fix behind `nav.holdFix` (verify defect first, inflated-R
       pseudo-update, release easing). Files: `trackingService.ts`, `mapFlags.ts`.

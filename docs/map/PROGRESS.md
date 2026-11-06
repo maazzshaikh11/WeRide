@@ -45,7 +45,7 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 
 ## Open gates (block the feature they belong to)
 
-- [ ] **C1-G** (FAILED, tracked) along-track p95 ≤ speed×0.3 s + 1 m in S1/S3/S13, IMU + no-IMU, all ticks.
+- [ ] **C1-G** (FAILED, traced) along-track p95 ≤ speed×0.3 s + 1 m in S1/S3/S13, IMU + no-IMU, all ticks.
       Fails at transients (S3/S13 ~40 m). Cause hypothesis: `predict` advances position
       with the pre-update speed. Needs the trace defined in the run notes.
 - [ ] **G7** `tracking.holdFix`: published step ≤ allowance in S3/S7 both modes. Currently
@@ -60,7 +60,8 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 - [x] **C2** `navState` adapter + hook (pure, unwired, behind `nav.pipeline`). Tests for
       first fix, stationary, route change, stale/missing fix, no route, heading wrap,
       low-speed hold, no double prediction, reset/unmount, Safe Mode.
-- [x] **C1-F** trace + speed-gain fix attempted (S1 passes 2.4 m, S3 fails 48.8 m); `tracking.predictPublish` left OFF per rule 8.
+- [x] **C1-F** trace + speed-gain fix (S1 2.4 m pass, S3 48.8 m fail); `tracking.predictPublish` OFF per rule 8.
+- [x] **C1-F2** consistent gain floor (inflate P[10]; posterior ≥ σ²/2) + noisy-Doppler test.
 - [x] **C3** follow camera target fed from navState behind `nav.pipeline` (flag stays OFF).
 - [x] **C4a** own marker fed from the same navState (flag OFF); acceptance gates still open.
 - [ ] **C4b** acceptance: cross-track PASS (0.0 m max), along-track **FAIL** (S13 18.7 m vs 5.5 limit) → `nav.pipeline` stays OFF

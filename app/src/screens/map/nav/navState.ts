@@ -98,6 +98,20 @@ export class NavStateAdapter {
   }
 }
 
+/**
+ * What the camera and the own marker should use right now. With the pipeline
+ * disabled (`nav` null) it is exactly the raw fix, so flag-OFF behaviour is
+ * bit-identical to the M1 code path.
+ */
+export function followTarget(
+  nav: NavState | null,
+  fix: { lat: number; lng: number; heading_deg?: number } | null,
+): { lat: number; lng: number; heading: number } | null {
+  if (nav) return { lat: nav.target.lat, lng: nav.target.lng, heading: nav.heading };
+  if (!fix) return null;
+  return { lat: fix.lat, lng: fix.lng, heading: fix.heading_deg ?? 0 };
+}
+
 /** Stable identity for a route polyline (first/last/count is enough here). */
 export function routeKey(route: RoutePath | null): string {
   if (!route || route.length < 2) return '';

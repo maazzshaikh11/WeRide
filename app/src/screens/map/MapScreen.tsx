@@ -88,6 +88,9 @@ import { MAP_DEBUG_LOG, debugSetCamera, exportMapDebugLogs, logCameraEvent, note
 import { mark } from '@tracking/debugTrace';
 import { T } from './mapTuning';
 import { CameraController, CameraMode } from './camera/cameraController';
+import { flag } from '../../config/mapFlags';
+import { followTarget } from './nav/navState';
+import { useNavState } from './nav/useNavState';
 import { MAP_SIM_ENABLED } from '../../config/simFlag';
 import { useDevRideSim } from './sim/useDevRideSim';
 import MapMetricsOverlay from './sim/MapMetricsOverlay';
@@ -478,6 +481,15 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // mid-animation and MapLibre RN dies with "Text strings must be rendered within a
   // <Text> component" (crash on ride-screen open).
 
+  // C3/C4: the shared navigation state. Inert unless nav.pipeline is enabled
+  // (Safe Mode forces that off), in which case camera AND marker read the same
+  // object — one predictor, one clock.
+  const navState = useNavState(
+    lastValidLocation,
+    (route?.path_points as unknown as Array<[number, number]>) ?? null,
+    flag('nav.pipeline'),
+  );
+
   const ownAvatarPoint = useMemo(() => {
     if (!lastValidLocation) return null;
     return {
@@ -513,9 +525,13 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     if (!mapReady || !following || groupView || introActive.current) return;
     const loc = lastValidLocation;
     if (!loc) return;
+    // C3: the target comes from the shared NavState when the pipeline is on; with
+    // it off followTarget returns the raw fix, i.e. the M1 behaviour.
+    const target = followTarget(navState, loc);
+    if (!target) return;
     // The controller decides: single-flight, dead-band, re-entry vs steady.
-    controllerRef.current?.follow({ lat: loc.lat, lng: loc.lng, heading: loc.heading_deg ?? 0 });
-  }, [mapReady, following, groupView, lastValidLocation]);
+    controllerRef.current?.follow(target);
+  }, [mapReady, following, groupView, lastValidLocation, navState?.target.lat, navState?.target.lng, navState?.heading]);
 
   // Any transition back to follow forces one write on the next fix, even if the
   // rider has not moved (the dead-band reference is stale after a gesture).

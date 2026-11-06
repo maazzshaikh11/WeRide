@@ -473,3 +473,11 @@ Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU t
 **Gate (C1-G, all ticks):** S1 **2.4 m** p95 in both modes (**pass**, limit 4.6). S3 **48.8 m** (**fail**, limit 5.5) at the deceleration/stop; two repairs attempted. Per rule 8 **`tracking.predictPublish` is set OFF** — with it off the no-IMU stream reverts to 33 writes/min and ~45 m along lag; the residual is the stop transient, which the hold/M2.6c work must solve. Code and gain fix kept.
 
 **Next:** C3 (camera fed from navState) — independent of this flag.
+
+### C3 — camera fed from the shared NavState (flag OFF)
+
+**Change:** one decision point, `followTarget(nav, fix)` (`nav/navState.ts`): with the pipeline disabled it returns the raw fix bit-for-bit (M1 behaviour), with it enabled the `NavState.target` + smoothed heading. `MapScreen` calls `useNavState(..., flag('nav.pipeline'))` and the existing follow effect feeds `followTarget(...)` to `cameraController` — still the only writer, same single-flight/dead-band/re-entry. Effect deps are primitives (`navState?.target.lat/lng/heading`), so a re-render cannot restart sampling or double-apply prediction (the adapter keys on the fix).
+
+**Validation:** 13/13 `navState` tests (3 new for the OFF identity, ON target, and null case); 65/65 across `navState`/`liveFlow`/`mapScreen`; tsc + lint clean.
+
+**Flags/risk:** `nav.pipeline` remains **OFF**, so nothing on the device changes. Safe Mode and the breaker are unaffected (the flag gates the hook directly).

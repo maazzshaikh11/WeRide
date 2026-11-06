@@ -1,7 +1,7 @@
 /** C2 — shared nav state adapter (pure) + hook lifecycle. */
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { NavStateAdapter, routeKey } from '../src/screens/map/nav/navState';
+import { NavStateAdapter, followTarget, routeKey } from '../src/screens/map/nav/navState';
 import { useNavState } from '../src/screens/map/nav/useNavState';
 import { T } from '../src/screens/map/mapTuning';
 import { verifiedLocationFromJson } from '../src/models/verifiedLocation';
@@ -104,5 +104,22 @@ describe('useNavState', () => {
     act(() => { tree.update(React.createElement(Probe, { enabled: true, onState: (s) => seen.push(s) })); });
     expect(seen.at(-1)).not.toBeNull();
     act(() => { tree.unmount(); });
+  });
+});
+
+describe('followTarget (C3 wiring decision)', () => {
+  it('returns the raw fix when the pipeline is disabled (flag-OFF identity)', () => {
+    const f = { lat: 18.5, lng: 73.8, heading_deg: 42 };
+    expect(followTarget(null, f)).toEqual({ lat: f.lat, lng: f.lng, heading: 42 });
+  });
+
+  it('returns the shared NavState target when enabled', () => {
+    const a = new NavStateAdapter();
+    const s = a.update(fix(24), ROUTE, 1000)!;
+    expect(followTarget(s, fix(0))).toEqual({ lat: s.target.lat, lng: s.target.lng, heading: s.heading });
+  });
+
+  it('null when there is neither state nor fix', () => {
+    expect(followTarget(null, null)).toBeNull();
   });
 });

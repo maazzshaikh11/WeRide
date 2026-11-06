@@ -63,7 +63,14 @@ async function runReal(sc: Scenario, imu: boolean, holdFix = false): Promise<{ m
       speedMps: truth.speed,
       headingDeg: truth.heading,
     });
-    if (imu) pipeline.pushImu(0, 0);
+    // The gyro must see the TRUTH's yaw rate: feeding 0 through S12's bends made
+    // the filter dead-reckon straight while the bike turned (IMU looked worse
+    // than no-IMU). headingRate is degrees/second.
+    if (imu) {
+      const prevHeading = prev.lat === prev.lat ? sc.motion(Math.max(0, at - period)).heading : truth.heading;
+      const dh = ((truth.heading - prevHeading + 540) % 360) - 180;
+      pipeline.pushImu(0, dh / (period / 1000));
+    }
     jest.advanceTimersByTime(period);
 
     const pub = pipeline.published().at(-1);

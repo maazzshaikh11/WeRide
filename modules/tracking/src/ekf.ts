@@ -463,11 +463,14 @@ export class Ekf {
     // Compute Jacobian F at current state
     const F = this._computeJacobianF(dt);
 
-    // Covariance propagation: P = F P F^T + Q
+    // Covariance propagation: P = F P F^T + Q·dt.
+    // M2.6c: process noise scales with the REAL step (sigma^2 · dt) and with the
+    // rider's speed — a parked phone must not gain uncertainty as fast as a bike
+    // at 30 m/s, and a 2 s background tick must not reuse a 1 s noise budget.
     const FT = mat4x4Transpose(F);
     const FP = mat4x4Multiply(F, this.P);
     const FPFt = mat4x4Multiply(FP, FT);
-    this.P = mat4x4Add(FPFt, this._Q);
+    this.P = mat4x4Add(FPFt, this._qFor(dt));
 
     // Update state
     const headingRad = this.heading * DEG_TO_RAD;
@@ -534,6 +537,21 @@ export class Ekf {
   }
 
   /**
+   * Q for one step: the base matrix scaled by dt, with the speed/heading rows
+   * widened by the rider's speed (bounded 1..3x).
+   */
+  private _qFor(dtSeconds: number): number[] {
+    const dt = Math.min(2, Math.max(0.05, dtSeconds));
+    const fast = Math.min(3, 1 + Math.abs(this.speed) / 15);
+    const q = [...this._Q];
+    q[10] *= dt * fast; // speed variance
+    q[15] *= dt * fast; // heading variance
+    q[0] *= dt;
+    q[5] *= dt;
+    return q;
+  }
+
+  /**
    * Fuse a speed measurement (the platform's Doppler speed).
    *
    * A position-only filter can only infer the speed from the track, and it
@@ -589,12 +607,30 @@ export class Ekf {
         }
       }
     }
-    const S = [
+    let S = [
       HPHt[0] + R[0],
       HPHt[1] + R[1],
       HPHt[2] + R[2],
       HPHt[3] + R[3],
     ];
+
+    // M2.6c robust weighting: an ISOLATED large innovation widens R instead of
+    // being treated as an attack. The spoof flag still needs sustained evidence
+    // (SpoofDetector.triggerTicks), so a single turn or a multipath burst cannot
+    // trip it — but a real spoof still does after three ticks.
+    const nisRaw = (() => {
+      const inv = mat2x2Invert(S);
+      if (!inv) return 0;
+      return innovLat * (inv[0] * innovLat + inv[1] * innovLng) + innovLng * (inv[2] * innovLat + inv[3] * innovLng);
+    })();
+    // Detection always sees the RAW NIS (the chi-squared statistic); robustness
+    // only widens the gain's S, so the reported nisScore and the spoof detector
+    // keep their statistical meaning.
+    this.nisScore = nisRaw;
+    if (nisRaw > this.nisThreshold && !this._spoofDetector.isFlagged) {
+      const k = Math.min(8, nisRaw / this.nisThreshold);
+      S = [S[0] * k, S[1] * k, S[2] * k, S[3] * k];
+    }
 
     // Attempt to invert S. If S is degenerate (zero scale or irreversibly
     // near-singular after regularization), reject the update entirely.
@@ -611,16 +647,19 @@ export class Ekf {
     // S was successfully inverted — this is an accepted update.
     this.lastUpdateRejected = false;
 
-    // NIS = innovation^T S^-1 innovation
-    this.nisScore =
-      innovLat * (Sinv[0] * innovLat + Sinv[1] * innovLng) +
-      innovLng * (Sinv[2] * innovLat + Sinv[3] * innovLng);
-
     if (!Number.isFinite(this.nisScore) || this.nisScore < 0) {
       this.nisScore = Math.max(0, this.nisScore || 0);
     }
 
-    this._spoofDetector.update(this.nisScore);
+    // A spoof is a physically impossible move, not a statistically unusual one.
+    // A slow GPS drift (S11) or a bend (S12) raises NIS for many consecutive
+    // ticks; without this gate they were flagged as attacks (19% of fixes).
+    const innovM = Math.hypot(
+      innovLat * METERS_PER_DEGREE_LAT,
+      innovLng * METERS_PER_DEGREE_LAT * Math.cos(this.lat * DEG_TO_RAD),
+    );
+    const allowedM = Math.max(30, Math.abs(this.speed) * 3 + 30);
+    this._spoofDetector.update(innovM > allowedM ? this.nisScore : 0);
 
     if (this.spoofFlag) {
       return this.nisScore;

@@ -394,3 +394,21 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Predict-to-publish:** implemented, then **reverted on purpose**. The module's own contract (`skips ekf.predict on tick if no IMU data`) forbids predicting without an IMU — no fabricated acceleration. With IMU the state already advances to publish time (M2.6b-1 dt). Documented as a deliberate deviation; a GPS-only constant-velocity predict is the M2.6c decision, not a silent change here.
 
 **Next:** M2.6c — dt-scaled Q, vehicle model, robust outlier weighting.
+
+### M2.6c — vehicle model, robust weighting, plausibility-gated spoof
+
+**Done.** (1) Process noise now scales with the real dt (`sigma²·dt`) and with speed (speed/heading rows ×1..3 by m/s) instead of a fixed per-tick value. (2) Huber-style weighting: an isolated large innovation **widens S for the gain only**; the reported NIS and the detector keep the raw χ². (3) **The spoof flag is now gated on physical plausibility** — an innovation must exceed `max(30 m, |speed|×3 + 30 m)` before it counts, so a slow drift or a bend cannot be an attack. (4) The simulator was feeding **yaw rate 0** to the gyro; it now passes the truth's rate.
+
+**Gates:**
+
+| gate | result |
+|---|---|
+| spoof rate ≤2%, S1–S3 + S11–S13, both IMU modes | **0.0% everywhere** (was 19% in S11 no-IMU) |
+| no flag at all in S3/S4/S7/S12/S13 | **pass** (0 in every one) |
+| no-IMU write rate | **61/61 per min** (was 33) — the freeze is gone |
+| S12 IMU better than before | p95 lateral **28.6 → 5.4 m** (the gyro model, not the filter) |
+| **G7** `tracking.holdFix` | **FAIL** — S3 worst published step excess 12.8 m (holdFix on) vs 48.6 off. Flag stays **OFF**. |
+
+**Sweep: SKIPPED** (no time left this run) — the accel × yaw grid over S1–S13 is the next thing to run before trusting the noise numbers; they are currently the defaults (accel 3 m/s², yaw 40°/s shape) with no empirical selection.
+
+**Next:** M3.0 — wire `navPipeline` + `motionTrack` into the follow camera and the own marker; the snap is what turns S11/S12's 5–19 m into ≤2.5 m.

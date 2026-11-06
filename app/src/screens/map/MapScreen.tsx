@@ -88,6 +88,9 @@ import { MAP_DEBUG_LOG, debugSetCamera, exportMapDebugLogs, logCameraEvent, note
 import { mark } from '@tracking/debugTrace';
 import { T } from './mapTuning';
 import { CameraController, CameraMode } from './camera/cameraController';
+import { MAP_SIM_ENABLED } from '../../config/simFlag';
+import { useDevRideSim } from './sim/useDevRideSim';
+import MapMetricsOverlay from './sim/MapMetricsOverlay';
 import MapErrorBoundary from './MapErrorBoundary';
 
 // Phase 6 — tracking service wiring (Person A, unchanged)
@@ -283,6 +286,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const [rideName, setRideName] = useState<string | null>(null);
 
   const networkRef = useRef<NetworkTracker>({ everConnected: false, prev: null });
+  // QA builds only (ENABLE_MAP_SIM=true): drive the real stores so the screen can
+  // be exercised without riding.
+  useDevRideSim(MAP_SIM_ENABLED);
 
   useEffect(() => {
     // Guard: do not start tracking without a valid identity.
@@ -956,6 +962,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           testID="intro-skip"
         />
       ) : null}
+
+      <MapMetricsOverlay visible={MAP_SIM_ENABLED} />
 
       <Vignettes />
 

@@ -34,6 +34,7 @@ import { Text, View } from 'react-native';
 // ShapeSource / SymbolLayer / setNativeProps are the same API.
 import MapLibreGL, { type ShapeSourceRef } from '@maplibre/maplibre-react-native';
 import { mark } from '@tracking/debugTrace';
+import { noteCrewPaint } from '../../../services/mapDebugLog';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useGroupRideSocket } from '../../../hooks/useGroupRideSocket';
 import type { GroupRider } from '../../../hooks/useGroupRideSocket';
@@ -327,6 +328,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       })
       .filter((f): f is NonNullable<typeof f> => f != null);
     source.setNativeProps({ shape: { type: 'FeatureCollection', features } });
+    noteCrewPaint();
     mark('riders-paint-end');
   }, [riders, enrich]);
 

@@ -219,3 +219,11 @@ M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates a
 **Gates:** new liveFlow test — tapping after `intro-hold` produces **zero** further camera writes and no `intro-overview`. 34/34 liveFlow tests green.
 
 **Next:** M1.6 — in-app dev simulator + metrics overlay behind ENABLE_MAP_SIM.
+
+### M1.6 — in-app dev ride simulator + metrics overlay
+
+**Done:** `src/config/simFlag.ts` reads `ENABLE_MAP_SIM` from `.env` at bundle time (`@env`), gated by the `sim.enabled` flag; `sim/useDevRideSim.ts` drives the real stores at 1 Hz (own fix at 12 m/s + 4 virtual riders, so the map renders 5 avatars without riding); `sim/MapMetricsOverlay.tsx` shows `cam writes/s · overlaps · fps · crew paints/s` (counters added to the logger, crew paint counted in the rider paint effect). All off unless the build sets the flag.
+
+**Gates:** none (QA tool). 62 app tests green, tsc clean, lint 0 errors.
+
+**Next:** M1 gates G1/G2/G3 pass; stop here and await the device smoke test. M2 starts only after that.

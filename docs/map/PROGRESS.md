@@ -34,7 +34,7 @@ Spec: `docs/MAP_MASTER_SPEC.md`. Report: `docs/map/MAP_REPORT.md`.
       `LiveChrome.tsx` (if needed). Gate: G2, G3.
 - [x] **M1.5** Intro gating by ref (effect-order safe, all exit paths, unmount guard,
       tap to skip). Files: `MapScreen.tsx`. Gate: G1.
-- [ ] **M1.6** In-app Dev Ride Simulator behind `ENABLE_MAP_SIM` + `MapMetricsOverlay`.
+- [x] **M1.6** In-app Dev Ride Simulator behind `ENABLE_MAP_SIM` + `MapMetricsOverlay`.
       Files: `src/config/simFlag.ts`, `sim/useDevRideSim.ts`,
       `sim/MapMetricsOverlay.tsx`, `MapScreen.tsx`, `.env` docs. Gate: none (QA tool).
 

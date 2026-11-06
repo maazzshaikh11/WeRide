@@ -33,6 +33,21 @@ const FILE_NAMES = { raw: 'raw-gps.csv', filtered: 'filtered.csv', camera: 'came
 
 type Stream = keyof typeof FILE_NAMES;
 const lines: Record<Stream, string[]> = { raw: [], filtered: [], camera: [], perf: [], hold: [], stall: [] };
+let cameraWrites = 0;
+let cameraOverlaps = 0;
+let crewPaints = 0;
+let lastFps = 0;
+
+/** Live counters for the QA metrics overlay (M1.6). */
+export function mapMetrics(): { writes: number; overlaps: number; crewPaints: number; fps: number } {
+  return { writes: cameraWrites, overlaps: cameraOverlaps, crewPaints, fps: lastFps };
+}
+
+/** One crew layer paint (called by the rider layer per setNativeProps). */
+export function noteCrewPaint(): void {
+  crewPaints += 1;
+}
+
 const headers: Record<Stream, string> = {
   raw: RAW_HEADER,
   filtered: FILTERED_HEADER,
@@ -103,6 +118,7 @@ function flush(): void {
   }
 
   append('perf', [tMs, frames, renders]);
+  lastFps = frames;
   frames = 0;
   renders = 0;
 
@@ -175,6 +191,8 @@ export function debugSetCamera(camera: CameraRef | null, trigger: string, cfg: C
       tMs < lastAnimationEndsAt ? 1 : 0,
       trigger,
     ]);
+    cameraWrites += 1;
+    if (tMs < lastAnimationEndsAt) cameraOverlaps += 1;
     lastAnimationEndsAt = tMs + durationMs;
   }
   camera?.setCamera(cfg);

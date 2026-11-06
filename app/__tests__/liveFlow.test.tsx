@@ -557,4 +557,22 @@ describe('camera writers', () => {
     // Whatever the filter produces is forwarded as-is: never 358, -358 or 361.
     expect(follow[0].stop.heading).toBe(1);
   });
+
+  it('M1.5: tapping skips the intro and no intro beat follows the tap', async () => {
+    setOwn(north(0));
+    useRouteStore.setState({ route: ROUTE });
+    const t = mount();
+    ready(t);
+    await act(async () => { jest.advanceTimersByTime(300); });
+    expect(mockCameraLog.filter((c) => c.trigger === 'intro-hold')).toHaveLength(1);
+
+    const skip = t.root.findAll((n) => n.props.testID === 'intro-skip' && typeof n.props.onPress === 'function')[0];
+    act(() => skip.props.onPress({}));
+    const after = mockCameraLog.length;
+
+    await act(async () => { jest.advanceTimersByTime(10_000); });
+    // The remaining beats (overview / swoop) never run after the skip.
+    expect(mockCameraLog.length).toBe(after);
+    expect(mockCameraLog.filter((c) => c.trigger === 'intro-overview')).toHaveLength(0);
+  });
 });

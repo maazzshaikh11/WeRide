@@ -24,7 +24,7 @@
  *  - The screen stays mounted underneath Stop / Arrive (they are pushed on top), so tracking never restarts
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { View, Text, Linking, ScrollView, Animated, Dimensions } from 'react-native';
+import { View, Text, Linking, ScrollView, Animated, Dimensions, Pressable, StyleSheet } from 'react-native';
 import MapLibreGL, { type CameraRef, type CameraStop } from '@maplibre/maplibre-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -247,6 +247,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   }
   /** The intro owns the camera; the follow writer must stay out while it does. */
   const introActive = useRef(false);
+  /** Tap-to-skip (M1.5): the sequence bails at its next beat. */
+  const [introRunning, setIntroRunning] = useState(false);
+  const introSkip = useRef(false);
   /** Camera bearing, for the compass button (null = north-up). */
   const [mapHeading, setMapHeading] = useState(0);
   /** Auto-return after a gesture (M1.4): 8 s of no interaction → FOLLOW. */
@@ -529,6 +532,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     const plan = planFitCenter(pts);
     if (!plan) { introActive.current = false; return; }
     introDone.current = true;
+    introSkip.current = false;
+    setIntroRunning(true);
     setFollowPref(false); // the cinematic intro owns the camera
     (async () => {
       try {
@@ -544,7 +549,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           }, 'intro-hold', 'INTRO');
         }
         await intro_wait(1300);
-        if (!introAlive.current) return;
+        if (!introAlive.current || introSkip.current) return;
         // 2 · takeoff: lift to the whole route
         moveCamera({
           centerCoordinate: plan.center, zoomLevel: plan.zoom,
@@ -552,7 +557,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           animationDuration: 1900, animationMode: 'flyTo',
         }, 'intro-overview', 'INTRO');
         await intro_wait(2500);
-        if (!introAlive.current) return;
+        if (!introAlive.current || introSkip.current) return;
         // 3 · swoop back behind your arrow
         const loc = locRef.current;
         if (loc) {
@@ -563,10 +568,11 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           }, 'intro-swoop', 'INTRO');
         }
         await intro_wait(2500);
-        if (!introAlive.current) return;
+        if (!introAlive.current || introSkip.current) return;
       } finally {
         // Every exit path releases the camera: completion, an early return, a throw.
         introActive.current = false;
+        setIntroRunning(false);
         controllerRef.current?.setMode('FOLLOW');
         if (introAlive.current) setFollowPref(true); // native follow takes over
       }
@@ -933,6 +939,23 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           <RouteOverlay groupId={groupId} />
         </MapErrorBoundary>
       </MapLibreGL.MapView>
+
+      {/* Tap anywhere that is not a control to skip the cinematic intro. */}
+      {introRunning ? (
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={() => {
+            introSkip.current = true;
+            introActive.current = false;
+            setIntroRunning(false);
+            controllerRef.current?.setMode('FOLLOW');
+            setFollowPref(true);
+          }}
+          accessibilityLabel="Skip the intro"
+          accessibilityRole="button"
+          testID="intro-skip"
+        />
+      ) : null}
 
       <Vignettes />
 

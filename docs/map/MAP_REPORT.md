@@ -211,3 +211,11 @@ M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates a
 **Gates:** G2/G3 unchanged (53 app tests green, tsc clean, lint 0 errors). Auto-return/compass are UI paths, verified by type/tests only.
 
 **Next:** M1.5 — intro gating + tap-to-skip.
+
+### M1.5 — intro gating + tap-to-skip
+
+**Done:** `introActive` still set during render (effect-order safe) and cleared on every exit path (finally covers completion/early-return/throw; the unmount cleanup clears it too); the async sequence bails at every beat when `introSkip` is set; a transparent `intro-skip` layer exists only while the intro runs and hands the camera to FOLLOW on tap; no `setCamera` after unmount (guarded by `introAlive`).
+
+**Gates:** new liveFlow test — tapping after `intro-hold` produces **zero** further camera writes and no `intro-overview`. 34/34 liveFlow tests green.
+
+**Next:** M1.6 — in-app dev simulator + metrics overlay behind ENABLE_MAP_SIM.

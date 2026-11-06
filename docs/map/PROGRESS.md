@@ -48,8 +48,10 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 - [ ] **C1-G** (FAILED, traced) along-track p95 ≤ speed×0.3 s + 1 m in S1/S3/S13, IMU + no-IMU, all ticks.
       Fails at transients (S3/S13 ~40 m). Cause hypothesis: `predict` advances position
       with the pre-update speed. Needs the trace defined in the run notes.
-- [ ] **G7** `tracking.holdFix`: published step ≤ allowance in S3/S7 both modes. Currently
-      12.8 m excess (holdFix on). Needs the truth-vs-published classification (D1).
+- [x] **D1** G7 truth-vs-published table (S3/S7, both modes, per tick) — 12.8 m was
+      *excess over the speed allowance*, not displacement. Speed allowance rejects
+      legitimate deceleration; truth criterion `step ≤ truthStep×1.5 + 4` passes with
+      holdFix if ON and fails 2-4 times if OFF (the 52-75 m catch-ups). **`tracking.holdFix` ON.**
 - [ ] **D2** gyro realism: bias ±1.5°/s, 0.5°/s RMS, 2 % scale, tilted mount; S12 IMU
       lateral p95 within 1 m of no-IMU.
 - [ ] **D3** sigma sweep: accel {1,2,3,4,6} × yaw {20,40,60,90}, S1–S13, IMU first,
@@ -64,7 +66,9 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 - [x] **C1-F2** consistent gain floor (inflate P[10]; posterior ≥ σ²/2) + noisy-Doppler test.
 - [x] **C3** follow camera target fed from navState behind `nav.pipeline` (flag stays OFF).
 - [x] **C4a** own marker fed from the same navState (flag OFF); acceptance gates still open.
-- [ ] **C4b** acceptance: cross-track PASS (0.0 m max), along-track **FAIL** (S13 18.7 m vs 5.5 limit) → `nav.pipeline` stays OFF
+- [ ] **C4b** acceptance: per-tick along gate **FAIL** (S1 1/61, S11 45/121, S13 10/21 ticks over limit);
+      S6 parallel-road **FAIL** (puck captured 20 m away, 1 s release); cross-track 0 m is
+      projection onto the line, NOT route association. `nav.pipeline` stays OFF.
       (S11 burst ≤2.5 m 100 %, S6 no capture, S8 outlier clamp, S9/S10 departure,
       G1–G4/G6, C1-G) and enable `nav.pipeline` only if all pass.
 

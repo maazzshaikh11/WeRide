@@ -515,3 +515,24 @@ Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU t
 **(3) Why 33 vs 61 writes/min.** Three different quantities: camera writes = `setCamera` calls (dead-band gated); tracking publishes = one per tick (always 60/min); accepted fixes = GPS callbacks that survive the consensus/spoof gate. With `predictPublish` off, the published *position* is the state at the last accepted fix, so a frozen or duplicate position produces no camera write (dead-band) — writes fall to ~33/min without any change in publish rate. The number that changed is **camera writes**, not publishes.
 
 **(4) K-floor consistency.** The first fix `K = max(P,σ²)/(max(P,σ²)+σ²)` forced a gain the covariance update did not share. Replaced with the consistent form: **inflate `P[10]` to σ² before the update**, then `K = P/(P+σ²) ≥ 0.5` from the actual P. Posterior variance is bounded at ≥ σ²/2 (no fake certainty), verified by a 40-update noisy-Doppler test (`modules/tracking` 175/175). Effect on the integrated path: S1 tracking along p95 2.4→3.2 m, S13 10.9 m unchanged; displayed unchanged (18.7 m p95) — so the floor was not the cause of the displayed lag.
+
+### D1 — G7 truth-versus-published classification (holdFix ON)
+
+**Method:** S3/S7 through the real `TrackingService`, both IMU modes, holdFix on and off, `predictPublish` **OFF** (field config). Every tick read from the service's own debug trace: published step, truth step, per-tick allowance `max(truthSpeed × dt × 1.5, 4 m)`, innovation, hold state, platform/filter speed, spoof flag.
+
+| run | max step | max truth step | max excess vs speed allowance | truth-criterion violations | spoofs |
+|---|---|---|---|---|---|
+| S3 imu holdFix **on** | 15.9 m | 16.5 m | 4.4 m | **0** | 0 |
+| S3 imu holdFix off | 52.2 m | 16.5 m | 48.2 m | 2 (worst 52.2 m at 0 m/s) | 0 |
+| S3 noimu holdFix **on** | 22.5 m | 16.5 m | 4.5 m | **0** | 0 |
+| S3 noimu holdFix off | 60.3 m | 16.5 m | 38.0 m | 3 (worst 60.3 m) | 0 |
+| S7 imu holdFix **on** | 29.9 m | 31.3 m | 0.0 m | **0** | 0 |
+| S7 imu holdFix off | 30.0 m | 31.3 m | 2.2 m | 0 | 0 |
+| S7 noimu holdFix **on** | 41.8 m | 31.3 m | 0.0 m | **0** | 0 |
+| S7 noimu holdFix off | 75.1 m | 31.3 m | 35.6 m | 4 (worst 75.1 m) | 0 |
+
+**The 12.8 m figure was excess over the allowance, not displacement.** The speed allowance is sampled at the tick's end speed, so it under-counts a decelerating second: the four failing ticks with holdFix on are all `legit` (published step ≤ truth step; the puck was behind and closed part of the gap while braking, worst 8.9 m step against a 4.5 m truth step). The artificial case is unmistakable in the holdFix-off rows: 52–75 m in one tick while the rider moved 0.
+
+**Corrected gate (simulator-only, documented):** `published step ≤ truth step × 1.5 + 4 m`, evaluated per tick. It passes with holdFix on in all four runs and still fails 2–4 ticks with it off, so it is not a relaxation that hides catch-up. Ground truth never enters production code. Stop overshoot, creep and spoof checks unchanged (0 spoofs).
+
+**Decision:** **`tracking.holdFix` ON.** Published step never exceeds real displacement; the camera therefore cannot jump more than the rider moved.

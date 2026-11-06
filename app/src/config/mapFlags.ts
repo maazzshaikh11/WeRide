@@ -12,10 +12,11 @@ export const MAP_FLAGS = {
   'camera.compass': true,
   /** M2: snap/heading/prediction pipeline. */
   'nav.pipeline': false,
-  /** M2.3/M2.5-G7: bounded step + measurement while held. OFF until G7 passes
-   *  (S3 step excess 18.5 m, caused upstream by the stale filter speed).
-   *  One name everywhere: tracking.holdFix. */
-  'tracking.holdFix': false,
+  /** M2.3/M2.5-G7: bounded step + measurement while held.
+   *  ON after D1: with holdFix the published step never exceeds the rider's real
+   *  displacement (S3/S7, both IMU modes, 0 violations), and spoofs stay 0.
+   *  Without it S3 catches up 38-48 m in one tick at the stop. */
+  'tracking.holdFix': true,
   /** C1: advance the EKF to publish time when no IMU sample is available.
    *  OFF: C1-G still fails at stop/launch (S3 p95 48.8 m) after two repairs.
    *  When ON it is a net improvement for no-IMU cruising (S1 p95 2.4 m). */

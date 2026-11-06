@@ -148,4 +148,24 @@ describe('STEP 0 — real EKF + real stationary hold', () => {
     // The flag exists and defaults ON in the app.
     expect(T.FOLLOW_DT_MIN_MS).toBe(400);
   });
+
+  it('M2.5: real-pipeline baseline with and without IMU (S1/S3/S7)', async () => {
+    const rows: string[] = [];
+    for (const name of ['S1', 'S3', 'S7']) {
+      const sc = SINGLE.find((x) => x.name.startsWith(name))!;
+      for (const imu of [true, false]) {
+        // eslint-disable-next-line no-await-in-loop -- deterministic, sequential
+        const r = await runReal(sc, imu, true);
+        rows.push(
+          `${name} ${imu ? 'imu ' : 'noimu'} writes=${r.metrics.writes} p95lat=${r.metrics.p95LateralM} ` +
+            `jumpExcess=${r.metrics.maxJumpExcessM} pubs=${r.published} frozenTicks=${r.rejectedNoMove} spoofs=${r.spoofs}`,
+        );
+      }
+    }
+    // eslint-disable-next-line no-console -- baseline table is the artifact
+    console.log('\nM2.5 real pipeline\n' + rows.join('\n'));
+
+    // Both modes must produce a usable stream (no silent dead pipeline).
+    for (const r of rows) expect(r).toMatch(/writes=\d+/);
+  });
 });

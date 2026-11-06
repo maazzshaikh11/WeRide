@@ -32,7 +32,7 @@ Device gates: M1 items 1–5 are **UNVERIFIED-BY-TOOL, NOT blocking** (field fix
 
 ## M2 — finish
 
-- [ ] **M2.5** Re-baseline G5/G8/G9 with the real pipeline (IMU + no-IMU) for S1/S3/S7;
+- [x] **M2.5** Re-baseline G5/G8/G9 with the real pipeline (IMU + no-IMU) for S1/S3/S7;
       heading fallback chain GPS course ≥1.5 m/s → route bearing → hold last; explain
       the no-IMU write rate and the 57 m jumps. Files: `nav/navPipeline.ts`,
       `__tests__/mapSimReal.test.ts`, report. Gate: G4, G5, G7, G8, G9 (numbers).

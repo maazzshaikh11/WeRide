@@ -301,3 +301,22 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Cause 2 (the auto-switch):** the 8 s auto-return was armed by *every* gesture, including pans made while already browsing (FREE/overview), so a deliberate re-centre was yanked back. It now arms only when the gesture interrupted active FOLLOW — same rule Google uses.
 
 **Gates:** 47/47 on controller + sim + liveFlow; padding unit assertions updated to the bottom-padding formula. tsc clean, lint 0 errors.
+
+### M2.5 — real-pipeline baseline, IMU vs no-IMU
+
+**Done:** heading chain in `navPipeline` (on route → route bearing; else GPS course once ≥1.5 m/s; else hold last). Baseline measured through the **real** `TrackingService` with `holdFix` on, `__tests__/mapSimReal.test.ts`:
+
+| scenario | writes | p95 lat | jump excess | publishes | frozen ticks | spoof flags |
+|---|---|---|---|---|---|---|
+| S1 imu | 61 | 4.8 m | 0.0 | 61 | 0 | 0 |
+| S1 no-IMU | **33** | 4.1 m | 18.3 | 61 | **11** | **11** |
+| S3 imu | 22 | 0 | 11.6 | 26 | 4 | 1 |
+| S3 no-IMU | 18 | 0 | 32.6 | 26 | 7 | 2 |
+| S7 imu | 16 | 0 | 0.0 | 31 | 10 | 1 |
+| S7 no-IMU | 15 | 0 | 10.3 | 31 | 11 | 1 |
+
+**Answer to the addendum questions.** (i) *No-IMU write rate:* 33/60 s, not ~1/s, because **11 of 61 fixes trip the spoof/NIS gate**; a spoof-flagged fix is dropped by `Ekf.update`, so the filter's position stops moving and the camera's dead-band correctly stays put — writes only happen when a fix is accepted. (ii) *The 57 m jumps:* the frozen filter is re-seeded by `reacquire()` on the next accepted fix, so the published point leaps the accumulated distance in one tick (18.3 m excess even at 12 m/s). Both are **upstream of the hold** — the consensus/NIS gate, not the release easing. That is the M2.5-G7 classification (c).
+
+**Gates:** G4 p95 4.8 m without snapping (M2.6d adds snapping); G5/G8/G9 numbers recorded, not claimed.
+
+**Next:** M2.5-G7 — per-tick trace in S3, then fix the re-seed jump behind `tracking.holdFix`.

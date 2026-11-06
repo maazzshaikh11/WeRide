@@ -161,8 +161,11 @@ export class NavPipeline {
     if (fix.speed < T.HEADING_HOLD_IN_MPS) this.held = true;
     else if (fix.speed > T.HEADING_HOLD_OUT_MPS) this.held = false;
 
+    // Heading chain (M2.5): route bearing when ON route (the road is the most
+    // reliable source), else the GPS course once moving, else hold the last value.
     const routeHeading = onRoute && route ? routeBearing(route, cumDistances(route), this.along) : null;
-    const source = routeHeading ?? fix.heading;
+    const gpsCourseUsable = fix.speed >= T.HEADING_HOLD_IN_MPS && Number.isFinite(fix.heading);
+    const source = routeHeading ?? (gpsCourseUsable ? fix.heading : this.heading ?? fix.heading);
     if (this.heading == null) this.heading = wrap360(source);
     else if (!this.held) {
       const k = dt / (T.HEADING_TAU_CAM_S + dt); // circular low-pass

@@ -177,10 +177,16 @@ export class CameraController {
   }
 }
 
-/** FOLLOW keeps the rider in the lower third; every other mode is unpadded. */
+/**
+ * FOLLOW puts the rider at FOLLOW_CENTER_Y_RATIO of the viewport, clear of the
+ * bottom HUD. Padding shrinks the usable viewport, so the offset is BOTTOM
+ * padding: centre = (top + (height - bottom)) / 2 = ratio * height
+ *   => bottom = height * (1 - 2 * ratio)  (0 when ratio >= 0.5).
+ * Every other mode is unpadded.
+ */
 export function followPadding(height: number): CameraPadding {
-  const top = Math.round(height * T.FOLLOW_PAD_TOP_RATIO);
-  return { paddingTop: top, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 };
+  const bottom = Math.max(0, Math.round(height * (1 - 2 * T.FOLLOW_CENTER_Y_RATIO)));
+  return { paddingTop: 0, paddingRight: 0, paddingBottom: bottom, paddingLeft: 0 };
 }
 
 function padZero(p?: CameraPadding): CameraPadding {

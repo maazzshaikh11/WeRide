@@ -7,7 +7,9 @@ export const T = {
   FOLLOW_PITCH: 55,
   /** Until M1's speed table lands, the follow zoom is this fixed value. */
   FOLLOW_ZOOM_FALLBACK: 17,
-  FOLLOW_PAD_TOP_RATIO: 0.36,
+  /** Where the rider sits vertically (0 = top, 1 = bottom). 0.45 = just above
+   *  the middle, clear of the speed/ETA cluster and the control keys. */
+  FOLLOW_CENTER_Y_RATIO: 0.45,
   FOLLOW_DT_MIN_MS: 400,
   FOLLOW_DT_MAX_MS: 1200,
   REENTRY_MS: 700,

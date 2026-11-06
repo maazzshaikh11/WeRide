@@ -88,7 +88,8 @@ describe('CameraController', () => {
     const { c, recs, now } = make();
     c.follow(fix(18.52, 73.85));
     expect(recs[0].padding).toEqual(followPadding(800));
-    expect(followPadding(800).paddingTop).toBe(Math.round(800 * T.FOLLOW_PAD_TOP_RATIO));
+    // Puck at 45% of the viewport: bottom padding = height x (1 - 2 x ratio).
+    expect(followPadding(800).paddingBottom).toBe(Math.round(800 * (1 - 2 * T.FOLLOW_CENTER_Y_RATIO)));
     now.t += 1000; // let the follow animation finish
     c.move({ animationDuration: 500 }, { mode: 'OVERVIEW', trigger: 'fit' });
     expect(recs[1].padding).toEqual({ paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 });

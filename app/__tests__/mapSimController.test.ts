@@ -83,6 +83,6 @@ describe('M1.3 — controller gate numbers', () => {
     clock.t += 1000;
     c.follow({ lat: 1, lng: 1, heading: 0 });
     expect(pads[0]).toEqual({ paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 });
-    expect(pads[1]).toMatchObject({ paddingTop: Math.round(800 * T.FOLLOW_PAD_TOP_RATIO) });
+    expect(pads[1]).toMatchObject({ paddingBottom: Math.round(800 * (1 - 2 * T.FOLLOW_CENTER_Y_RATIO)) });
   });
 });

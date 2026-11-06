@@ -291,3 +291,13 @@ G5/G8/G9 are **not** claimed — they need M2/M4. QA APK built with `ENABLE_MAP_
 **Fix:** `clearAutoReturn()` runs when GROUP is pressed and when FOLLOW/FIT is toggled. New liveFlow test: gesture → GROUP → 9 s must produce **zero** follow writes (the rider stays in FREE/overview).
 
 **Next:** M2.5.
+
+### Field fix — the puck sat behind the bottom HUD
+
+**Reported:** own position / route drawn low, under the ETA + km cluster, and any attempt to move it to the middle was undone automatically.
+
+**Cause 1 (the low position):** `followPadding` used **top** padding (`FOLLOW_PAD_TOP_RATIO: 0.36`). A top pad shifts the camera centre *down*, so the rider rendered at ~68% of the screen — exactly where the speed/ETA cluster and control keys live. Now it is **bottom** padding derived from `FOLLOW_CENTER_Y_RATIO: 0.45` (`bottom = height × (1 − 2×ratio)`), so the puck sits just above the middle with the road ahead visible and the HUD clear.
+
+**Cause 2 (the auto-switch):** the 8 s auto-return was armed by *every* gesture, including pans made while already browsing (FREE/overview), so a deliberate re-centre was yanked back. It now arms only when the gesture interrupted active FOLLOW — same rule Google uses.
+
+**Gates:** 47/47 on controller + sim + liveFlow; padding unit assertions updated to the bottom-padding formula. tsc clean, lint 0 errors.

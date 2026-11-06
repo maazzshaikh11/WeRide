@@ -905,11 +905,14 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             | undefined;
           if (typeof p?.heading === 'number') setMapHeading(p.heading);
           if (p?.isUserInteraction && !p?.animated) {
+            const wasFollowing = followingRef.current;
             markFitted();
             setFollowPref(false);
             controllerRef.current?.setMode('FREE');
             logCameraEvent('gesture-off');
-            armAutoReturn();
+            // Only a pan that interrupted navigation snaps back. Browsing the map
+            // (already in FREE / overview) keeps the rider's own view.
+            if (wasFollowing) armAutoReturn();
           }
         }}
       >

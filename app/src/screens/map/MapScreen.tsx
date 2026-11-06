@@ -86,6 +86,8 @@ import { toggleMuted, startVoice, useVoiceChannel } from '../../hooks/useVoiceCh
 import { loadOlaStyle } from '../../services/olaStyle';
 import { MAP_DEBUG_LOG, debugSetCamera, exportMapDebugLogs, logCameraEvent, noteMapRender } from '../../services/mapDebugLog';
 import { mark } from '@tracking/debugTrace';
+import { T } from './mapTuning';
+import MapErrorBoundary from './MapErrorBoundary';
 
 // Phase 6 — tracking service wiring (Person A, unchanged)
 import { startRideTracking } from '../../services/rideTracking';
@@ -101,14 +103,14 @@ const OLA_STYLE_NAMES = {
 // come from liveLayout() (live/liveLayout.ts): the header, status plate, side buttons, cluster and controls below are
 // all laid out from them, so a short screen or glove mode changes them in one place.
 const NETWORK_BANNER_H = 64;                          // reserved height of the banner (toasts stack below it)
-const FOLLOW_ZOOM = 17;   // locked close-up (spec: 17-18)
-const FOLLOW_PITCH = 55; // tilted, on-route perspective (MapLibre max 60)
+const FOLLOW_ZOOM = T.FOLLOW_ZOOM_FALLBACK; // M1 replaces this with the speed-adaptive table
+const FOLLOW_PITCH = T.FOLLOW_PITCH;
 
 /** Awaits `ms` — the pacing gap between the intro's camera moves. */
 function intro_wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(() => resolve(), ms));
 }
-const GROUP_VIEW_MS = 7000;                           // GROUP button: fit everyone for 7 s, then follow again
+const GROUP_VIEW_MS = T.GROUP_VIEW_MS;                // GROUP button: fit everyone, then follow again
 const PRESENCE_MS = 15000;                            // own presence (riding) is refreshed this often while live
 const GAP_EVENT_M = 500;                              // the recorded "gap" event starts past this spread
 // Status keys that are real events/warnings: their plate stays until it expires.
@@ -918,11 +920,14 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             />
           </MapLibreGL.ShapeSource>
         ) : null}
-        {/* Layer 1 — map overlays */}
-        <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
-        <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />
-        <SosOverlayMapLayer groupId={groupId} userId={userId ?? undefined} onSosEventsChange={onSosEventsChange} />
-        <RouteOverlay groupId={groupId} />
+        {/* Layer 1 — map overlays, behind one boundary so a throwing overlay
+            cannot take the map (or the ride) down. */}
+        <MapErrorBoundary>
+          <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
+          <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />
+          <SosOverlayMapLayer groupId={groupId} userId={userId ?? undefined} onSosEventsChange={onSosEventsChange} />
+          <RouteOverlay groupId={groupId} />
+        </MapErrorBoundary>
       </MapLibreGL.MapView>
 
       <Vignettes />

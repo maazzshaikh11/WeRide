@@ -125,6 +125,8 @@ export async function startRideTracking(opts: {
     ekfInitialized,
     // M2.3: keep measuring while held + ease out of the hold (flag, default ON).
     holdFix: flag('tracking.holdFix'),
+    // C1: publish the state at tick time, not at the last fix.
+    predictPublish: flag('tracking.predictPublish'),
   });
   active = { groupId, uid, service };
 

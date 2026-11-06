@@ -30,7 +30,7 @@ const M_LAT = 1 / 111_320;
 
 /** The same scenario, but the recorded position comes from the real tracker. */
 async function runReal(sc: Scenario, imu: boolean, holdFix = false): Promise<{ metrics: ReturnType<typeof metricsFrom>; published: number; rejectedNoMove: number; maxStepM: number; spoofs: number }> {
-  const pipeline = await createRealPipeline({ imu, holdFix });
+  const pipeline = await createRealPipeline({ imu, holdFix, predictPublish: true });
   let prev = { lat: NaN, lng: NaN };
   let rejectedNoMove = 0;
   const rand = rng(sc.seed);

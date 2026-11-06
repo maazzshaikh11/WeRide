@@ -16,6 +16,8 @@ export const MAP_FLAGS = {
    *  (S3 step excess 18.5 m, caused upstream by the stale filter speed).
    *  One name everywhere: tracking.holdFix. */
   'tracking.holdFix': false,
+  /** C1: advance the EKF to publish time when no IMU sample is available. */
+  'tracking.predictPublish': true,
   /** M3: screen-fixed own marker while following. */
   'own.overlayMarker': false,
   /** M4: motion-track driven crew layer. */

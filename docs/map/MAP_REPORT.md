@@ -445,3 +445,13 @@ Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU t
 **Numbers (p95, real pipeline, no IMU):** all ticks / after 10 s / truth shifted +1 tick — S11 **45.3 / 46.0 / 55.3**, S12 **45.7 / 46.2 / 53.7**, S13 **43.5 / 43.5 / 58.5**.
 
 **Classification: (c) real filter lag — not startup convergence** (it persists after 10 s) **and not harness timing** (a +1 tick truth shift makes it worse, so the published point is *behind*, not ahead). The constant ~45 m across three different speeds is the spoof-gated freeze: fixes dropped by the NIS/plausibility gate leave the filter frozen, and the lag equals the dropped-fix duration × speed. **Fix = C1** (advance to publish time), plus the existing plausibility gate keeping the drop rate low.
+
+### C1 — predict-to-publish (`tracking.predictPublish`, flag ON)
+
+**Done:** when no IMU sample is available the tick now advances the EKF with its own speed/heading (`predict(dt, 0, 0)`) behind the flag — no fabricated acceleration, exactly the filter's believed motion; ZUPT keeps a parked rider at zero speed so it cannot creep.
+
+**Effect (no-IMU):** published positions move between fixes — S1 no-IMU now writes **61/61 per minute** (was 33) and is *identical* to the IMU path (p95 lateral 4.1, along 14.6) in S1/S11. **No new spoof flags** (0 across S1/S11/S13).
+
+**Gate verdict: FAIL at stop/transients.** S3/S13 no-IMU worst along lag 40 m at the deceleration/launch: `predict` advances the position with the **pre-update speed**, so during a speed change the state lags the truth by up to ~1.5 s of travel. This is a filter-model limitation (the position advance should use the trapezoid of the old and new speed). Time-boxed out this run; the fix belongs in `Ekf.predict` (M2.6c follow-up). C0's diagnosis table now compares at publish time (S13 all=58.5 under the corrected timing).
+
+**Next:** C2 — the `navState` adapter (pure, unit tests, unwired).

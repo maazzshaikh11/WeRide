@@ -60,6 +60,12 @@ export interface TrackingServiceParams {
    * jumping to the filter's estimate on release. Default off = old behaviour.
    */
   holdFix?: boolean;
+  /**
+   * M2/C1 (`tracking.predictPublish`): advance the EKF to tick time with its own
+   * speed and heading when no IMU sample is available, so a published fix is the
+   * state at publish time, not the state at the last fix.
+   */
+  predictPublish?: boolean;
 }
 
 /** One accepted raw fix, kept for the speed / stillness judgement. */
@@ -140,6 +146,7 @@ export class TrackingService {
   private _imuMissingTicks = 0;
   private _hold: { lat: number; lng: number } | null = null;
   private _holdFix: boolean;
+  private _predictPublish: boolean;
   /** Last position actually published (the step bound is measured from it). */
   private _published: { lat: number; lng: number } | null = null;
   /** Latest speed straight from the platform's GPS (never the filter's own). */
@@ -202,6 +209,7 @@ export class TrackingService {
     this._rawGps = params.rawGps ?? false;
     this._ekfInitialized = params.ekfInitialized ?? false;
     this._holdFix = params.holdFix ?? false;
+    this._predictPublish = params.predictPublish ?? false;
   }
 
   private _startPromise?: Promise<boolean>;
@@ -393,8 +401,12 @@ export class TrackingService {
     const still = this._stillNow();
     if (!this._rawGps) {
       if (!imuSample) {
-        // No IMU: the module deliberately does NOT predict (no fabricated
-        // acceleration). The published fix is the state at the last measurement.
+        // C1: advance to publish time using the filter's own speed and heading.
+        // No acceleration is invented (0, 0), so this is exactly the motion model
+        // the filter already believes; a still rider has speed 0 (ZUPT) and
+        // cannot creep. Flag-gated because the module tests pin the no-predict
+        // contract for the default configuration.
+        if (this._predictPublish) this._ekf.predict(dt, 0, 0);
       } else {
         // accelForward is null when the GPS bearing is unknown: fall back to a
         // GPS-only constant-velocity prediction rather than inventing data.

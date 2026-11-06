@@ -11,11 +11,12 @@ const p95 = (v: number[]) => {
   return s.length ? Math.round(s[Math.min(s.length - 1, Math.floor(s.length * 0.95))] * 10) / 10 : 0;
 };
 
-async function run(sc: Scenario, imu: boolean) {
-  const pipeline = await createRealPipeline({ imu });
+async function run(sc: Scenario, imu: boolean, predictPublish = false) {
+  const pipeline = await createRealPipeline({ imu, predictPublish });
   const rand = rng(sc.seed);
   const drift = makeDrift(sc, rng(sc.seed ^ 0x5f3a));
   const samples: Array<{ t: number; lat: number; lng: number }> = [];
+  const prevSpeedRef = { v: 0 };
   for (let t = 0; t <= sc.durationMs; t += 1000) {
     const truth = sc.motion(t);
     const sigma = sc.noiseM ?? 0;
@@ -26,10 +27,18 @@ async function run(sc: Scenario, imu: boolean) {
       truth.lng + (dr.dLngM + (sigma ? gauss(rand) * sigma : 0)) / (111_320 * cosLat),
       { accuracyM: 5, speedMps: truth.speed, headingDeg: truth.heading },
     );
-    if (imu) pipeline.pushImu(0, 0);
+    if (imu) {
+      // The harness must feed the TRUTH acceleration too: a launch (S13) with a
+      // zero accelForward would keep the filter at the old speed.
+      const prevSpeed = prevSpeedRef.v;
+      prevSpeedRef.v = truth.speed;
+      const accel = t === 0 ? 0 : (truth.speed - prevSpeed) / 1;
+      pipeline.pushImu(accel, 0);
+    }
     jest.advanceTimersByTime(1000);
     const p = pipeline.published().at(-1);
-    if (p) samples.push({ t, lat: p.lat, lng: p.lng });
+    // The publish happens at the END of the advanced tick, not at the fix time.
+    if (p) samples.push({ t: t + 1000, lat: p.lat, lng: p.lng });
   }
   await pipeline.stop();
   return { sc, samples };
@@ -38,6 +47,33 @@ async function run(sc: Scenario, imu: boolean) {
 describe('C0 along-track diagnosis', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
+
+  it('C1 gate: along-track p95 <= speed*0.3s + 1 m with predictPublish (S1/S3/S13)', async () => {
+    const rows: string[] = [];
+    for (const name of ['S1', 'S3', 'S13']) {
+      const sc = SINGLE.find((x) => x.name.startsWith(name))!;
+      for (const imu of [true, false]) {
+        // eslint-disable-next-line no-await-in-loop -- deterministic
+        const { samples } = await run(sc, imu, true);
+        const errs: number[] = [];
+        const route = sc.route!;
+        for (const s of samples) {
+          const shown = projectAlongM(route, s) ?? 0;
+          const truth = projectAlongM(route, sc.motion(s.t)) ?? 0;
+          errs.push(Math.abs(shown - truth));
+        }
+        const speed = sc.motion(10_000).speed;
+        const limit = speed * 0.3 + 1;
+        const got = p95(errs);
+        rows.push(`${name} ${imu ? 'imu' : 'noimu'} p95=${got} limit=${limit.toFixed(1)}`);
+        // eslint-disable-next-line no-console -- diagnosis
+        console.log(name, imu ? 'imu' : 'noimu', 'worst:', errs.map((e, i) => (e > 10 ? `t=${samples[i].t}:${e.toFixed(0)}m` : '')).filter(Boolean).slice(0, 6).join(' '));
+        expect(got).toBeLessThanOrEqual(limit);
+      }
+    }
+    // eslint-disable-next-line no-console -- the gate table is the artifact
+    console.log('\nC1 gates\n' + rows.join('\n'));
+  });
 
   it('reports all / after 10 s / truth shifted by one tick (no IMU)', async () => {
     const rows: string[] = [];

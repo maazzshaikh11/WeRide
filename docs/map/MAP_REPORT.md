@@ -203,3 +203,11 @@ M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates a
 **Gates (controller + modelled pipeline, `__tests__/mapSimController.test.ts`):** G1 0 overlaps in S1–S9; G2 durations 700–950 ms (re-entry 700, steady 950, S4 1150 at a 1.2 s gap); G3 max heading rate 90°/s (≤120), S1 = 0. Writes/s: S1 61 in 60 s (1/s).
 
 **Next:** M1.4 — compass, gesture props, 8 s auto-return.
+
+### M1.4 — compass, gestures, auto-return
+
+**Done:** explicit `zoomEnabled/scrollEnabled/rotateEnabled/pitchEnabled` on `MapView` (compass disabled: we draw our own); camera heading tracked from `onRegionDidChange`; compass button (`side-compass`, icon `nav`) appears when |heading| > 1 and resets north through the controller (`easeTo`, `REENTRY_MS`); 8 s auto-return (`T.AUTO_RETURN_MS`) after a gesture, cleared when follow resumes and on unmount; GROUP timer already reads `followingRef`, emits `group-end`; `follow-resume` only on the real write (controller).
+
+**Gates:** G2/G3 unchanged (53 app tests green, tsc clean, lint 0 errors). Auto-return/compass are UI paths, verified by type/tests only.
+
+**Next:** M1.5 — intro gating + tap-to-skip.

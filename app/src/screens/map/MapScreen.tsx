@@ -247,6 +247,17 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   }
   /** The intro owns the camera; the follow writer must stay out while it does. */
   const introActive = useRef(false);
+  /** Camera bearing, for the compass button (null = north-up). */
+  const [mapHeading, setMapHeading] = useState(0);
+  /** Auto-return after a gesture (M1.4): 8 s of no interaction → FOLLOW. */
+  const autoReturnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armAutoReturn = useCallback(() => {
+    if (autoReturnTimer.current) clearTimeout(autoReturnTimer.current);
+    autoReturnTimer.current = setTimeout(() => {
+      autoReturnTimer.current = null;
+      setFollowPref(true);
+    }, T.AUTO_RETURN_MS);
+  }, []);
 
   /** Every non-follow write goes through the controller with its mode. */
   const moveCamera = useCallback((stop: CameraStop, trigger: string, mode: CameraMode) => {
@@ -494,10 +505,19 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // Any transition back to follow forces one write on the next fix, even if the
   // rider has not moved (the dead-band reference is stale after a gesture).
   useEffect(() => {
-    if (following) controllerRef.current?.reset();
+    if (following) {
+      controllerRef.current?.reset();
+      if (autoReturnTimer.current) {
+        clearTimeout(autoReturnTimer.current);
+        autoReturnTimer.current = null;
+      }
+    }
   }, [following]);
 
-  useEffect(() => () => { controllerRef.current?.dispose(); }, []);
+  useEffect(() => () => {
+    controllerRef.current?.dispose();
+    if (autoReturnTimer.current) clearTimeout(autoReturnTimer.current);
+  }, []);
 
   useEffect(() => () => { introAlive.current = false; introActive.current = false; }, []);
   useEffect(() => {
@@ -848,19 +868,26 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       <MapLibreGL.MapView
         style={styles.map}
         mapStyle={olaStyle ?? undefined}
+        zoomEnabled
+        scrollEnabled
+        rotateEnabled
+        pitchEnabled
+        compassEnabled={false}
         onDidFinishLoadingMap={() => {
           setMapReady(true);
         }}
         onRegionDidChange={(e) => {
           // A gesture by the rider takes the camera off follow: keep the view they chose.
           const p = e?.properties as unknown as
-            | { isUserInteraction?: boolean; animated?: boolean }
+            | { isUserInteraction?: boolean; animated?: boolean; heading?: number }
             | undefined;
+          if (typeof p?.heading === 'number') setMapHeading(p.heading);
           if (p?.isUserInteraction && !p?.animated) {
             markFitted();
             setFollowPref(false);
             controllerRef.current?.setMode('FREE');
             logCameraEvent('gesture-off');
+            armAutoReturn();
           }
         }}
       >
@@ -993,6 +1020,28 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           accessibilityLabel={following ? 'Show the whole route' : 'Follow my location'}
           testID="side-follow"
         />
+        {Math.abs(mapHeading) > 1 && following ? (
+          <SideButton
+            icon="nav"
+            label="N"
+            onPress={() => {
+              controllerRef.current?.move(
+                {
+                  centerCoordinate: lastValidLocation ? [lastValidLocation.lng, lastValidLocation.lat] : undefined,
+                  zoomLevel: FOLLOW_ZOOM,
+                  pitch: FOLLOW_PITCH,
+                  heading: 0,
+                  animationDuration: T.REENTRY_MS,
+                  animationMode: 'easeTo',
+                },
+                { mode: 'FOLLOW', trigger: 'compass' },
+              );
+              setMapHeading(0);
+            }}
+            accessibilityLabel="Compass: reset the map to north"
+            testID="side-compass"
+          />
+        ) : null}
         {/* MAP_DEBUG_LOG only: shares raw-gps / filtered / camera / perf CSVs. */}
         {MAP_DEBUG_LOG ? (
           <SideButton

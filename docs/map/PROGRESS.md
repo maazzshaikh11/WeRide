@@ -29,7 +29,7 @@ Spec: `docs/MAP_MASTER_SPEC.md`. Report: `docs/map/MAP_REPORT.md`.
 - [x] **M1.3** Follow behaviour: linearTo + clamped gap + lower-third padding, zero
       padding elsewhere, dead-band cleared on every mode change, no prediction.
       Files: `MapScreen.tsx`, `cameraController.ts`. Gate: G2, G3 (+G1).
-- [ ] **M1.4** Compass button, explicit gesture props, 8 s auto-return, GROUP timer via
+- [x] **M1.4** Compass button, explicit gesture props, 8 s auto-return, GROUP timer via
       ref, `group-end` / `follow-resume` events. Files: `MapScreen.tsx`,
       `LiveChrome.tsx` (if needed). Gate: G2, G3.
 - [ ] **M1.5** Intro gating by ref (effect-order safe, all exit paths, unmount guard,

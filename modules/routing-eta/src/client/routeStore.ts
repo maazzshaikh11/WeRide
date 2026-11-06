@@ -10,6 +10,7 @@ import { create } from 'zustand';
 import { RouteResponse } from '@app/models/routeResponse';
 import { VerifiedLocation } from '@app/models/verifiedLocation';
 import { HazardCluster } from '@app/models/hazardCluster';
+import { mark } from '@tracking/debugTrace';
 
 export interface RouteStoreState {
   // Phase 5
@@ -39,10 +40,10 @@ export const useRouteStore = create<RouteStoreState>((set) => ({
   lastValidLocation: null,
   activeClusters: [],
 
-  setRoute: (route) => set({ route }),
+  setRoute: (route) => { mark('route-store-setRoute'); set({ route }); },
   setAvoidHazardTypes: (types) => set({ avoidHazardTypes: types }),
   setIsLoading: (loading) => set({ isLoading: loading }),
   setCurrentLocation: (location) => set({ currentLocation: location }),
-  setLastValidLocation: (location) => set({ lastValidLocation: location }),
-  setActiveClusters: (clusters) => set({ activeClusters: clusters }),
+  setLastValidLocation: (location) => { mark('route-store-setLocation'); set({ lastValidLocation: location }); },
+  setActiveClusters: (clusters) => { mark('route-store-setClusters'); set({ activeClusters: clusters }); },
 }));

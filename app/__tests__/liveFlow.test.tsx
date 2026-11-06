@@ -22,6 +22,20 @@ const mockSocket = {
 jest.mock('../src/services/socketService', () => ({ getLocationSocket: () => mockSocket, getVoxSocket: () => ({}) }));
 const mockFit = jest.fn();
 const mockSetCamera = jest.fn();
+// Camera writes are asserted by trigger: the logger is the only place that knows
+// which writer issued a stop, so the mock records it and forwards to the camera.
+const mockCameraLog: Array<{ trigger: string; stop: any; t: number }> = [];
+jest.mock('../src/services/mapDebugLog', () => ({
+  MAP_DEBUG_LOG: true,
+  noteMapRender: () => undefined,
+  csvNum: () => '',
+  exportMapDebugLogs: () => 0,
+  logCameraEvent: (trigger: string) => { mockCameraLog.push({ trigger, stop: null, t: Date.now() }); },
+  debugSetCamera: (cam: any, trigger: string, stop: any) => {
+    mockCameraLog.push({ trigger, stop, t: Date.now() });
+    cam?.setCamera(stop);
+  },
+}));
 jest.mock('@maplibre/maplibre-react-native', () => {
   const React = require('react');
   const Camera = React.forwardRef((_p: any, ref: any) => {
@@ -405,6 +419,9 @@ describe('controls, prefs and recording', () => {
     expect(mockSetCamera).toHaveBeenCalled();
     // The group overview ends after ~7 s and the camera tracks the rider again.
     act(() => { jest.advanceTimersByTime(7100); });
+    // Ending the overview issues one follow-resume (easeTo, 700 ms); a fix that
+    // arrives while that animation runs is deliberately skipped, so let it finish.
+    act(() => { jest.advanceTimersByTime(800); });
     mockSetCamera.mockClear();
     setOwn(north(5));
     expect(mockSetCamera).toHaveBeenCalled();
@@ -418,5 +435,122 @@ describe('controls, prefs and recording', () => {
     setOwn(north(0));
     expect(plate(mount())).toBeDefined();
     expect(Text).toBeDefined();
+  });
+});
+
+/**
+ * Camera writers: one owner at a time, no overlapping animations (the 0814b8b
+ * crash), and a follow writer that re-snaps after another writer moved the camera.
+ */
+describe('camera writers', () => {
+  const ready = (t: ReactTestRenderer) => act(() => {
+    (t.root.findAll((n) => (n.type as unknown as string) === 'MapView')[0].props as { onDidFinishLoadingMap: () => void }).onDidFinishLoadingMap();
+  });
+  const triggers = () => mockCameraLog.map((c) => c.trigger);
+  const writes = (trigger: string) => mockCameraLog.filter((c) => c.trigger === trigger);
+  const at = (m: number, h: number) => verifiedLocationFromJson({
+    rider_id: 'me', group_id: 'g1', timestamp_hlc: '1:0',
+    lat: north(m).lat, lng: north(m).lng,
+    speed_mps: 10, heading_deg: h, spoof_flag: false, nis_score: 1, accuracy_m: 5,
+  });
+
+  beforeEach(() => { mockCameraLog.length = 0; });
+
+  it('after GROUP a stationary rider gets exactly one follow-resume, easeTo 700', () => {
+    setOwn(north(0));
+    setRider('m', north(400));
+    const t = mount();
+    ready(t);
+    mockCameraLog.length = 0;
+
+    act(() => pressable(t, 'Show the whole group').props.onPress({}));
+    expect(triggers()).toEqual(['group']);
+
+    act(() => { jest.advanceTimersByTime(7100); });
+    // The overview ends, says so, and the follow writer takes the camera back once.
+    expect(writes('group-end')).toHaveLength(1);
+    const resume = writes('follow-resume');
+    expect(resume).toHaveLength(1);
+    expect(resume[0].stop).toMatchObject({ animationMode: 'easeTo', animationDuration: 700, zoomLevel: 17, pitch: 55 });
+
+    // Still stationary: no further writes (dead-band), nothing else ticks.
+    act(() => { jest.advanceTimersByTime(3000); });
+    expect(writes('follow-resume')).toHaveLength(1);
+    expect(writes('follow')).toHaveLength(0);
+  });
+
+  it('the intro owns the camera: a fix during it writes nothing and no two stops overlap', async () => {
+    setOwn(north(0));
+    useRouteStore.setState({ route: ROUTE });
+    const t = mount();
+    ready(t);
+
+    // Fixes keep arriving while the cinematic intro runs. The intro awaits between
+    // beats, so the microtasks have to be flushed after each tick.
+    for (let i = 1; i <= 6; i++) {
+      await act(async () => { jest.advanceTimersByTime(1000); });
+      setOwn(north(i * 40));
+    }
+
+    const list = triggers();
+    expect(list.slice(0, 2)).toEqual(['intro-hold', 'intro-overview']);
+    expect(writes('follow')).toHaveLength(0);
+    expect(writes('follow-resume')).toHaveLength(0);
+
+    const animated = mockCameraLog.filter((c) => c.stop && c.stop.animationDuration > 0);
+    for (let i = 1; i < animated.length; i++) {
+      expect(animated[i].t).toBeGreaterThanOrEqual(animated[i - 1].t + animated[i - 1].stop.animationDuration);
+    }
+  });
+
+  it('unmounting mid-intro issues no further camera writes', () => {
+    setOwn(north(0));
+    useRouteStore.setState({ route: ROUTE });
+    const t = mount();
+    ready(t);
+    act(() => { jest.advanceTimersByTime(500); });
+    const before = mockCameraLog.length;
+
+    mounted.pop(); // the afterEach unmount would double-unmount it
+    act(() => { t.unmount(); });
+    act(() => { jest.advanceTimersByTime(10000); });
+    expect(mockCameraLog.length).toBe(before);
+  });
+
+  it('follow writes are linearTo with the clamped gap; a fix inside the window is skipped', () => {
+    setOwn(north(0));
+    const t = mount();
+    ready(t);
+    mockCameraLog.length = 0;
+
+    act(() => { jest.advanceTimersByTime(1000); });
+    setOwn(north(20));
+    let follow = writes('follow');
+    expect(follow).toHaveLength(1);
+    expect(follow[0].stop).toMatchObject({ animationMode: 'linearTo', animationDuration: 1000 });
+
+    setOwn(north(40)); // the 1000 ms animation is still running
+    expect(writes('follow')).toHaveLength(1);
+
+    act(() => { jest.advanceTimersByTime(5000); });
+    setOwn(north(60));
+    follow = writes('follow');
+    expect(follow).toHaveLength(2);
+    expect(follow[1].stop).toMatchObject({ animationMode: 'linearTo', animationDuration: 1200 });
+  });
+
+  it('passes the heading through unchanged across 359 → 1 (no spin)', () => {
+    act(() => useRouteStore.getState().setLastValidLocation(at(0, 359)));
+    const t = mount();
+    ready(t);
+    mockCameraLog.length = 0;
+
+    act(() => { jest.advanceTimersByTime(1000); });
+    act(() => useRouteStore.getState().setLastValidLocation(at(20, 1)));
+
+    const follow = writes('follow');
+    expect(follow).toHaveLength(1);
+    // Whatever the filter produces is forwarded as-is: never 358, -358 or 361.
+    expect(follow[0].stop.heading).toBe(1);
   });
 });

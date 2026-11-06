@@ -33,6 +33,7 @@ import { Text, View } from 'react-native';
 // on a @maplibre/maplibre-react-native migration only this import changes —
 // ShapeSource / SymbolLayer / setNativeProps are the same API.
 import MapLibreGL, { type ShapeSourceRef } from '@maplibre/maplibre-react-native';
+import { mark } from '@tracking/debugTrace';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useGroupRideSocket } from '../../../hooks/useGroupRideSocket';
 import type { GroupRider } from '../../../hooks/useGroupRideSocket';
@@ -301,6 +302,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
   // the rider-markers source. The Go gateway snapshot path is not deployed, so
   // the store — fed by the live Socket.io backend — is the source of truth here.
   useEffect(() => {
+    mark('riders-paint-start');
     const source = shapeSourceRef.current as unknown as
       | { setNativeProps?: (props: { shape?: unknown }) => void }
       | null;
@@ -325,6 +327,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       })
       .filter((f): f is NonNullable<typeof f> => f != null);
     source.setNativeProps({ shape: { type: 'FeatureCollection', features } });
+    mark('riders-paint-end');
   }, [riders, enrich]);
 
   const onPress = useCallback(

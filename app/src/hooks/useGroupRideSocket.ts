@@ -30,6 +30,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { ShapeSourceRef } from '@maplibre/maplibre-react-native';
 import { WS_GATEWAY_BASE_URL } from '../services/endpoints';
+import { mark } from '@tracking/debugTrace';
 
 /** One rider as sent by the gateway. */
 export type GroupRider = {
@@ -183,6 +184,7 @@ export function useGroupRideSocket({
   /** Apply an incoming room snapshot. */
   const applyUpdate = useCallback(
     (update: GroupLocationUpdate) => {
+      mark('snapshot-start');
       const tracked = trackedRef.current;
       const seen = new Set<string>();
 
@@ -220,6 +222,7 @@ export function useGroupRideSocket({
       const snapshot = update.riders ?? [];
       setRiders(snapshot);
       onRidersRef.current?.(snapshot);
+      mark('snapshot-end');
     },
     [ensureAnimating, pushShape],
   );

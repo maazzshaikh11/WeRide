@@ -10,8 +10,9 @@
  * Results are cached per (styleName, apiKey) for the process lifetime.
  */
 
-const OLA_BASE = 'https://api.olamaps.io/tiles/vector/v1/styles';
+import { mark } from '@tracking/debugTrace';
 
+const OLA_BASE = 'https://api.olamaps.io/tiles/vector/v1/styles';
 /** Recursively append the api_key to every URL string in the style JSON. */
 export function injectApiKeyIntoStyle(node: unknown, apiKey: string): unknown {
   if (typeof node === 'string') {
@@ -102,8 +103,12 @@ export async function loadOlaStyle(
   if (!res.ok) {
     throw new Error(`Ola Maps style "${styleName}" → HTTP ${res.status} (check OLA_MAPS_API_KEY)`);
   }
+  mark('style-inject-start');
   const style = injectApiKeyIntoStyle(await res.json(), apiKey) as Record<string, unknown>;
+  mark('style-inject-end');
+  mark('style-vectors-start');
   await resolveVectorSources(style, apiKey);
+  mark('style-vectors-end');
   cache.set(cacheKey, style);
   return style;
 }

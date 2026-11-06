@@ -18,6 +18,7 @@
  * a React Native import and remains unit-testable on Node.
  */
 import { AttitudeEstimator, Vec3 } from './attitude';
+import { pushRawFix } from './debugTrace';
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore unresolved when compiled from app context (deps live in module node_modules)
@@ -185,6 +186,15 @@ export class SensorStream {
    * device has moved enough, then forwards the fix to the caller.
    */
   private _handleGpsFix(lat: number, lng: number, callbacks: SensorDataCallbacks, meta?: GpsFixMeta): void {
+    // MAP_DEBUG_LOG: the raw hardware fix, before any fusion (no-op unless enabled).
+    pushRawFix({
+      tMs: Date.now(),
+      lat,
+      lng,
+      accuracyM: meta?.accuracyM ?? NaN,
+      speedMps: meta?.speedMps ?? NaN,
+      headingDeg: meta?.headingDeg ?? NaN,
+    });
     const prev = this._lastGps;
     this._lastGps = { lat, lng };
     if (prev) {

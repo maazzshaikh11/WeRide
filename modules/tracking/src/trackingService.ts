@@ -21,6 +21,7 @@ import { requestLocationPermission } from './permissions';
 import { persistHlc } from './hlcStore';
 import { persistEkf } from './ekfStore';
 import { FixConsensus, TRACK_STALE_MS } from './fixConsensus';
+import { mark, pushHold, pushTick } from './debugTrace';
 import { HLC } from '@hazard/hlc/hlc';
 
 /**
@@ -139,6 +140,13 @@ export class TrackingService {
   private _fixHistory: FixSample[] = [];
   /** When the last fix arrived (ms). */
   private _lastFixAt: number | null = null;
+  /**
+   * MAP_DEBUG_LOG diagnostics only (never read by the filter): the latest raw fix,
+   * when the filter last fused one, and the innovation of that fusion.
+   */
+  private _lastGps: { lat: number; lng: number } | null = null;
+  private _lastUpdateAtMs = 0;
+  private _lastInnovM = NaN;
 
   /**
    * The rider's speed from the displacement over the last few seconds, or null
@@ -209,6 +217,9 @@ export class TrackingService {
           }
           this._outlierFix = false;
           this._hasInitialFix = true;
+          // Diagnostics: the raw fix and the innovation of whatever the filter does with it.
+          this._lastGps = { lat, lng };
+          this._lastInnovM = distanceMeters({ lat: this._ekf.lat, lng: this._ekf.lng }, { lat, lng });
 
           if (meta?.speedMps != null && Number.isFinite(meta.speedMps)) {
             const v = Math.max(0, meta.speedMps);
@@ -240,6 +251,7 @@ export class TrackingService {
           if (!this._ekfInitialized) {
             this._ekf.initialize(lat, lng, meta?.headingDeg, meta?.accuracyM);
             this._ekfInitialized = true;
+            this._lastUpdateAtMs = Date.now();
             return;
           }
           // The filter lost the rider: it was restored from a stale save, or
@@ -247,6 +259,7 @@ export class TrackingService {
           // the rider's real position instead of freezing the whole ride.
           if (this._ekf.spoofFlag || this._consensus.isFilterDrifted(this._ekf.lat, this._ekf.lng)) {
             this._ekf.reacquire(lat, lng, meta?.headingDeg, meta?.accuracyM);
+            this._lastUpdateAtMs = Date.now();
             return;
           }
           // Zero-velocity update. The 12 m publish hold alone let the filter keep
@@ -258,6 +271,7 @@ export class TrackingService {
             this._ekf.updateSpeed(0, PLATFORM_SPEED_SIGMA_M);
           } else {
             this._ekf.update(lat, lng, meta?.accuracyM);
+            this._lastUpdateAtMs = Date.now();
           }
         }
       }, useBackground);
@@ -302,6 +316,7 @@ export class TrackingService {
   }
 
   private _onTick(): void {
+    mark('ekf-tick');
     if (!this._hasInitialFix) {
       return;
     }
@@ -368,7 +383,25 @@ export class TrackingService {
           nisScore: this._ekf.nisScore,
           accuracyM: this._ekf.accuracyM,
         };
-    this._publisher.publish(this._holdStill(payload));
+    // MAP_DEBUG_LOG: record the published (filtered) fix, then publish it unchanged.
+    const { payload: published, held } = this._holdStill(payload);
+    pushTick({
+      tMs: Date.now(),
+      lat: published.lat,
+      lng: published.lng,
+      speedMps: published.speedMps,
+      headingDeg: published.headingDeg,
+      accuracyM: published.accuracyM,
+      nisScore: published.nisScore,
+      held,
+      stillReason: this._stillReason() ?? 'moving',
+      updated: Date.now() - this._lastUpdateAtMs <= this._tickMs,
+      innovM: this._lastInnovM,
+      spoof: this._spoofFlag(),
+      rawLat: this._lastGps?.lat ?? NaN,
+      rawLng: this._lastGps?.lng ?? NaN,
+    });
+    this._publisher.publish(published);
   }
 
   /**
@@ -391,22 +424,27 @@ export class TrackingService {
    * believe the rider never moved — which pinned the published position to the
    * start of the ride for the whole ride.
    */
-  private _stillNow(): boolean {
+  /** Why the rider counts as still, or null when moving. (Diagnostics + the gate.) */
+  private _stillReason(): 'platformSpeed' | 'window' | null {
     const fresh =
       this._platformSpeed != null && Date.now() - this._platformSpeed.atMs <= PLATFORM_SPEED_MAX_AGE_MS;
     // A fresh platform (Doppler) speed settles it BOTH ways. A parked phone reports
     // ~0 m/s; GPS displacement in the same second can be 60-85 m of multipath noise,
     // which used to veto "still" and let the filter follow that noise for hours.
-    if (fresh) return this._platformSpeed!.v < STILL_SPEED_MPS;
+    if (fresh) return this._platformSpeed!.v < STILL_SPEED_MPS ? 'platformSpeed' : null;
 
     // No fresh speed: has the rider actually moved beyond the fix noise?
     const window = this._displacementWindow();
     if (window) {
       const noise = Math.max(window.first.accuracyM, window.last.accuracyM, 5);
-      return window.distanceM < noise * 2;
+      return window.distanceM < noise * 2 ? 'window' : null;
     }
     // Nothing to judge with: do not claim the rider is standing still.
-    return fresh ? this._platformSpeed!.v < STILL_SPEED_MPS : false;
+    return null;
+  }
+
+  private _stillNow(): boolean {
+    return this._stillReason() != null;
   }
 
   /**
@@ -429,20 +467,43 @@ export class TrackingService {
     return { first, last, distanceM: distanceMeters(first, last) };
   }
 
-  private _holdStill(p: VerifiedLocationPayload): VerifiedLocationPayload {
-    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return p;
+  private _holdStill(p: VerifiedLocationPayload): { payload: VerifiedLocationPayload; held: boolean } {
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return { payload: p, held: false };
     const still = this._stillNow();
+    const anchorToRawM = this._lastGps && this._hold ? distanceMeters(this._hold, this._lastGps) : NaN;
+    const ekfToRawM = this._lastGps
+      ? distanceMeters({ lat: this._ekf.lat, lng: this._ekf.lng }, this._lastGps)
+      : NaN;
 
     if (this._hold) {
       const radius = Math.max(STILL_RADIUS_M, (Number.isFinite(p.accuracyM) ? p.accuracyM : 0) * 1.5);
       if (still && distanceMeters(this._hold, p) <= radius) {
-        return { ...p, lat: this._hold.lat, lng: this._hold.lng, speedMps: 0 };
+        // `held` is what MAP_DEBUG_LOG reports: this fix was replaced by the frozen one.
+        return { payload: { ...p, lat: this._hold.lat, lng: this._hold.lng, speedMps: 0 }, held: true };
       }
+      pushHold({
+        tMs: Date.now(),
+        kind: 'hold-release',
+        reason: still ? 'outside-radius' : 'still=false',
+        anchorToRawM,
+        ekfToRawM,
+        still,
+      });
       this._hold = null; // a real move — follow the filter again
-      return p;
+      return { payload: p, held: false };
     }
-    if (still) this._hold = { lat: p.lat, lng: p.lng };
-    return p;
+    if (still) {
+      this._hold = { lat: p.lat, lng: p.lng };
+      pushHold({
+        tMs: Date.now(),
+        kind: 'hold-start',
+        reason: this._stillReason() ?? 'still',
+        anchorToRawM: this._lastGps ? distanceMeters(this._hold, this._lastGps) : NaN,
+        ekfToRawM,
+        still,
+      });
+    }
+    return { payload: p, held: false };
   }
 
   /**

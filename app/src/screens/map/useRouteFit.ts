@@ -13,7 +13,7 @@
  *  - waits for the map to finish loading (camera ref is not usable before).
  */
 import { RefObject, useCallback, useEffect, useRef } from 'react';
-import type { CameraRef } from '@maplibre/maplibre-react-native';
+import type { CameraRef, CameraStop } from '@maplibre/maplibre-react-native';
 import { planFitCenter, LatLng } from '../../utils/mapFit';
 
 type Padding = [number, number, number, number]; // top, right, bottom, left
@@ -26,6 +26,11 @@ interface Args {
   signature: string;
   padding: Padding;
   animationMs?: number;
+  /**
+   * The camera writer. MapScreen passes its `moveCamera` so a non-follow write
+   * also clears the follow dead-band (and gets logged); defaults to setCamera.
+   */
+  writeCamera?: (stop: CameraStop) => void;
 }
 
 export function useRouteFit({
@@ -36,6 +41,7 @@ export function useRouteFit({
   signature,
   padding,
   animationMs = 700,
+  writeCamera,
 }: Args) {
   const fittedFor = useRef<string | null>(null);
   // Latest inputs for the imperative fit() without re-creating the callback.
@@ -50,7 +56,7 @@ export function useRouteFit({
       const duration = animated ? animationMs : 0;
       const pad = latest.current.padding;
       // One primitive only: centre + zoom (never camera.fitBounds).
-      camera.setCamera({
+      const stop = {
         centerCoordinate: plan.center,
         zoomLevel: plan.zoom,
         // An overview is flat and north-up (Google does the same): inheriting the
@@ -64,11 +70,13 @@ export function useRouteFit({
           paddingLeft: pad[3],
         },
         animationDuration: duration,
-        animationMode: animated ? 'easeTo' : 'moveTo',
-      });
+        animationMode: animated ? ('easeTo' as const) : ('moveTo' as const),
+      };
+      if (writeCamera) writeCamera(stop);
+      else camera.setCamera(stop);
       return true;
     },
-    [cameraRef, animationMs],
+    [cameraRef, animationMs, writeCamera],
   );
 
   // Entering follow mode forgets the last fit so leaving it re-frames the route.

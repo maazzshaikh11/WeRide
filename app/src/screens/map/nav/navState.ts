@@ -1,0 +1,107 @@
+/**
+ * C2 — shared navigation state (unwired).
+ *
+ * Turns the EKF fix + the active route into ONE NavState consumed by the camera
+ * and the own marker, so they cannot drift apart. There is exactly one predictor:
+ * `motionTrack`. `navPipeline.predicted` is deliberately ignored (using both would
+ * compound the prediction and break §2.3).
+ */
+import type { VerifiedLocation } from '../../../models/verifiedLocation';
+import { MotionTrack } from './motionTrack';
+import { NavPipeline, RoutePath } from './navPipeline';
+import { T } from '../mapTuning';
+
+export interface NavState {
+  /** Where to draw the own marker now (snapped, then chased). */
+  lat: number;
+  lng: number;
+  /** Where the camera aims — the same chased point, never a second prediction. */
+  target: { lat: number; lng: number };
+  heading: number;
+  speed: number;
+  /** Metres along the route, -1 when off route. */
+  alongM: number;
+  onRoute: boolean;
+  /** No fix for longer than GPS_WEAK_AFTER_MS. */
+  gpsWeak: boolean;
+  /** Monotonic time of the fix this state derives from. */
+  sourceAtMs: number;
+}
+
+const fixKey = (f: VerifiedLocation): string => `${f.timestamp_hlc}|${f.lat}|${f.lng}`;
+
+export class NavStateAdapter {
+  private pipeline = new NavPipeline();
+  private track = new MotionTrack();
+  private state: NavState | null = null;
+  private lastFixKey = '';
+  private lastFixAt = 0;
+
+  /**
+   * `nowMs` must be monotonic (performance.now). The route is passed every call;
+   * a caller that swaps routes must call `reset()` (the hook does it by key).
+   */
+  update(fix: VerifiedLocation | null, route: RoutePath | null, nowMs: number): NavState | null {
+    if (fix && Number.isFinite(fix.lat) && Number.isFinite(fix.lng)) {
+      const key = fixKey(fix);
+      if (key !== this.lastFixKey) {
+        this.lastFixKey = key;
+        this.lastFixAt = nowMs;
+        const nav = this.pipeline.update(
+          { lat: fix.lat, lng: fix.lng, speed: Math.max(0, fix.speed_mps ?? 0), heading: fix.heading_deg ?? 0 },
+          route,
+          nowMs,
+        );
+        // Feed the SNAPPED point (not `nav.predicted`): one predictor only.
+        this.track.sample(
+          { lat: nav.lat, lng: nav.lng, speed: Math.max(0, fix.speed_mps ?? 0), heading: nav.heading },
+          nowMs,
+          { intervalMs: T.CREW_DT_MAX_MS, predMaxM: T.PRED_MAX_M },
+        );
+        const at = this.track.at(nowMs);
+        this.state = {
+          lat: at.lat,
+          lng: at.lng,
+          target: at,
+          heading: nav.heading,
+          speed: Math.max(0, fix.speed_mps ?? 0),
+          alongM: nav.alongM,
+          onRoute: nav.onRoute,
+          gpsWeak: false,
+          sourceAtMs: nowMs,
+        };
+        return this.state;
+      }
+    }
+
+    if (!this.state) return null;
+    const at = this.track.at(nowMs);
+    const weak = nowMs - this.lastFixAt > T.GPS_WEAK_AFTER_MS;
+    const frozen = nowMs - this.lastFixAt > T.DEADRECKON_MAX_MS;
+    // Past the dead-reckon cap the marker FREEZES (never invents a newer place);
+    // it only reports weak.
+    this.state = { ...this.state, lat: frozen ? this.state.lat : at.lat, lng: frozen ? this.state.lng : at.lng, target: frozen ? { lat: this.state.lat, lng: this.state.lng } : at, gpsWeak: weak };
+    return this.state;
+  }
+
+  /** Route change, ride reset, Safe Mode, unmount. */
+  reset(): void {
+    this.pipeline = new NavPipeline();
+    this.track = new MotionTrack();
+    this.state = null;
+    this.lastFixKey = '';
+    this.lastFixAt = 0;
+  }
+
+  get current(): NavState | null {
+    return this.state;
+  }
+}
+
+/** Stable identity for a route polyline (first/last/count is enough here). */
+export function routeKey(route: RoutePath | null): string {
+  if (!route || route.length < 2) return '';
+  const a = route[0];
+  const b = route[route.length - 1];
+  return `${route.length}:${a[0]},${a[1]}:${b[0]},${b[1]}`;
+}

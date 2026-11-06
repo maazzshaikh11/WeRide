@@ -57,7 +57,7 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 
 ## C — shared navigation state (next)
 
-- [ ] **C2** `navState` adapter + hook (pure, unwired, behind `nav.pipeline`). Tests for
+- [x] **C2** `navState` adapter + hook (pure, unwired, behind `nav.pipeline`). Tests for
       first fix, stationary, route change, stale/missing fix, no route, heading wrap,
       low-speed hold, no double prediction, reset/unmount, Safe Mode.
 - [ ] **C1-F** fix the transient along-track lag (trace first; trapezoidal advance only

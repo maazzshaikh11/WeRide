@@ -455,3 +455,11 @@ Lateral is still 19 m on S11 because **nothing snaps yet** (M3.0). Without IMU t
 **Gate verdict: FAIL at stop/transients.** S3/S13 no-IMU worst along lag 40 m at the deceleration/launch: `predict` advances the position with the **pre-update speed**, so during a speed change the state lags the truth by up to ~1.5 s of travel. This is a filter-model limitation (the position advance should use the trapezoid of the old and new speed). Time-boxed out this run; the fix belongs in `Ekf.predict` (M2.6c follow-up). C0's diagnosis table now compares at publish time (S13 all=58.5 under the corrected timing).
 
 **Next:** C2 — the `navState` adapter (pure, unit tests, unwired).
+
+### C2 — shared NavState adapter (unwired)
+
+**Change:** `nav/navState.ts` (pure) + `nav/useNavState.ts` (hook). One `NavPipeline` for snap/heading and **one** `MotionTrack` for the chase; `navPipeline.predicted` is ignored on purpose, so the camera and marker cannot compound prediction. Tracks the fix by `timestamp_hlc|lat|lng` (a re-render does not restart the chase), goes weak after 3 s without a fix, **freezes** after the 6 s dead-reckon cap, resets on route key change/unmount, and is inert unless the caller enables it (`nav.pipeline`, which Safe Mode forces off).
+
+**Validation:** 10/10 tests — first fix, single-predictor bound, repeat fix stability, weak/freeze, no route, NaN input, heading wrap at rest, reset, routeKey identity, hook off/on/unmount.
+
+**Flags/risk:** `nav.pipeline` still **OFF**; nothing calls the hook yet (C3/C4). No camera or marker behaviour changed by this commit.

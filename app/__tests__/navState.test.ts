@@ -1,0 +1,108 @@
+/** C2 — shared nav state adapter (pure) + hook lifecycle. */
+import React from 'react';
+import { act, create } from 'react-test-renderer';
+import { NavStateAdapter, routeKey } from '../src/screens/map/nav/navState';
+import { useNavState } from '../src/screens/map/nav/useNavState';
+import { T } from '../src/screens/map/mapTuning';
+import { verifiedLocationFromJson } from '../src/models/verifiedLocation';
+
+const O = { lat: 18.52, lng: 73.85 };
+const M_LAT = 1 / 111_320;
+const north = (m: number) => ({ lat: O.lat + m * M_LAT, lng: O.lng });
+const ROUTE: Array<[number, number]> = Array.from({ length: 6 }, (_, i) => [north(i * 1000).lat, north(i * 1000).lng]);
+const fix = (m: number, speed = 12, heading = 0) =>
+  verifiedLocationFromJson({
+    rider_id: 'me', group_id: 'g', timestamp_hlc: `${m}`, lat: north(m).lat, lng: north(m).lng,
+    speed_mps: speed, heading_deg: heading, spoof_flag: false, nis_score: 1, accuracy_m: 5,
+  });
+
+describe('NavStateAdapter', () => {
+  it('first fix with a route snaps and reports progress', () => {
+    const a = new NavStateAdapter();
+    const s = a.update(fix(0), ROUTE, 1000)!;
+    expect(s.onRoute).toBe(true);
+    expect(s.alongM).toBeGreaterThanOrEqual(0);
+    expect(Math.abs((s.lat - O.lat) * 111_320)).toBeLessThan(30);
+    expect(s.target).toEqual({ lat: s.lat, lng: s.lng });
+  });
+
+  it('one predictor only: the target never sits further than PRED_MAX_M ahead of the snapped point', () => {
+    const a = new NavStateAdapter();
+    a.update(fix(0), ROUTE, 0);
+    const s = a.update(fix(12, 35), ROUTE, 1000)!;
+    expect(Math.hypot((s.target.lat - s.lat) * 111_320, (s.target.lng - s.lng) * 111_320)).toBeLessThanOrEqual(T.PRED_MAX_M + 0.5);
+  });
+
+  it('a repeated identical fix does not restart the chase', () => {
+    const a = new NavStateAdapter();
+    const f = fix(0);
+    a.update(f, ROUTE, 0);
+    const first = a.update(f, ROUTE, 500)!;
+    const again = a.update(f, ROUTE, 600)!;
+    expect(again.lat).toBeCloseTo(first.lat, 10);
+  });
+
+  it('goes weak after 3 s without a fix and freezes after the dead-reckon cap', () => {
+    const a = new NavStateAdapter();
+    a.update(fix(0), ROUTE, 0);
+    expect(a.update(null, ROUTE, 2000)!.gpsWeak).toBe(false);
+    expect(a.update(null, ROUTE, 3500)!.gpsWeak).toBe(true);
+    const frozen = a.update(null, ROUTE, T.DEADRECKON_MAX_MS + 1000)!;
+    expect(frozen.lat).toBeCloseTo(north(0).lat, 6);
+  });
+
+  it('no route: off-route, still a usable position', () => {
+    const a = new NavStateAdapter();
+    const s = a.update(fix(120), null, 0)!;
+    expect(s.onRoute).toBe(false);
+    expect(s.alongM).toBe(-1);
+  });
+
+  it('rejects non-finite input and keeps the last state', () => {
+    const a = new NavStateAdapter();
+    a.update(fix(0), ROUTE, 0);
+    const bad = { ...fix(0), lat: NaN } as any;
+    expect(a.update(bad, ROUTE, 1000)!.lat).toBeCloseTo(north(0).lat, 6);
+  });
+
+  it('heading wraps and never spins at rest', () => {
+    const a = new NavStateAdapter();
+    a.update(fix(0, 12, 359), null, 0);
+    const s = a.update(fix(12, 0.4, 1), null, 1000)!;
+    expect(s.heading).toBeGreaterThanOrEqual(0);
+    expect(s.heading).toBeLessThan(360);
+    expect(Math.abs(((s.heading - 359 + 540) % 360) - 180)).toBeLessThanOrEqual(1);
+  });
+
+  it('reset forgets everything (route change / ride reset)', () => {
+    const a = new NavStateAdapter();
+    a.update(fix(0), ROUTE, 0);
+    a.reset();
+    expect(a.current).toBeNull();
+    expect(a.update(null, ROUTE, 1000)).toBeNull();
+  });
+
+  it('routeKey changes with the polyline, not with object identity', () => {
+    expect(routeKey(ROUTE)).toBe(routeKey([...ROUTE]));
+    expect(routeKey(ROUTE)).not.toBe(routeKey(ROUTE.slice(0, 3)));
+    expect(routeKey(null)).toBe('');
+  });
+});
+
+describe('useNavState', () => {
+  function Probe({ enabled, onState }: { enabled: boolean; onState: (s: unknown) => void }) {
+    const s = useNavState(fix(0), ROUTE, enabled, () => 0);
+    onState(s);
+    return null;
+  }
+
+  it('returns null while disabled and a state when enabled', () => {
+    const seen: Array<unknown> = [];
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(React.createElement(Probe, { enabled: false, onState: (s) => seen.push(s) })); });
+    expect(seen.at(-1)).toBeNull();
+    act(() => { tree.update(React.createElement(Probe, { enabled: true, onState: (s) => seen.push(s) })); });
+    expect(seen.at(-1)).not.toBeNull();
+    act(() => { tree.unmount(); });
+  });
+});

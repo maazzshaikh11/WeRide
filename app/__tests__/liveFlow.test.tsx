@@ -413,6 +413,9 @@ describe('controls, prefs and recording', () => {
     // Follow only engages once the style has loaded (mapReady), like on device.
     act(() => { (t.root.findAll((n) => (n.type as unknown as string) === 'MapView')[0].props as { onDidFinishLoadingMap: () => void }).onDidFinishLoadingMap(); });
     const side = pressable(t, 'Show the whole group');
+    // Let the first follow animation finish: a move inside busyUntil is deferred
+    // by design (single-flight, 0814b8b), not applied instantly.
+    act(() => { jest.advanceTimersByTime(1000); });
     mockSetCamera.mockClear();
     act(() => side.props.onPress({}));
     // showGroup frames the crew with one camera primitive: setCamera (fitBounds is gone).
@@ -461,6 +464,7 @@ describe('camera writers', () => {
     setRider('m', north(400));
     const t = mount();
     ready(t);
+    act(() => { jest.advanceTimersByTime(1000); }); // first follow animation settles
     mockCameraLog.length = 0;
 
     act(() => pressable(t, 'Show the whole group').props.onPress({}));

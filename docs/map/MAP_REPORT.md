@@ -179,3 +179,11 @@ M1 (camera controller), then M2–M9 in order. Each gets its own commit, gates a
 **Gates:** 8/8 controller unit tests pass (G1 interleaved burst included); tsc clean; lint 0 errors.
 
 **Next:** M1.2 — migrate MapScreen, useRouteFit, intro, GROUP, SOS, toggleFollow and the no-route centre through the controller, then flip the flag.
+
+### M1.2a — passthrough migration (flag ON)
+
+**Done:** every write goes through `CameraController`. Sites: `MapScreen.tsx` follow effect (1 site), intro ×3 (`intro-hold`/`intro-overview`/`intro-swoop`), GROUP, SOS, no-route centre, `useRouteFit` fit via `writeCamera`. Flag `camera.controller` flipped ON in the same commit. The old `lastCam`/`busyUntil`/`lastFollowWriteAt` refs are gone — one owner.
+
+**Gates:** G1 via 70 tests (controller burst + sim + liveFlow); tsc clean, lint 0 errors. **Deferrals observed:** GROUP pressed inside the first follow animation is deferred (logged as `camera-defer:group`); no other site deferred in tests.
+
+**Next:** M1.2b — explicit test that a GROUP arriving during an in-flight follow write runs after `busyUntil`.

@@ -20,7 +20,7 @@ Spec: `docs/MAP_MASTER_SPEC.md`. Report: `docs/map/MAP_REPORT.md`.
 
 ## M1 — camera controller (stop after M1.6, await device smoke test)
 
-- [ ] **M1.2a** Passthrough migration: every write through the controller, identical
+- [x] **M1.2a** Passthrough migration: every write through the controller, identical
       stops/durations, flag ON. Files: `MapScreen.tsx`, `useRouteFit.ts`,
       `camera/cameraController.ts`. Gate: G1 (no overlapping writes), existing tests.
 - [ ] **M1.2b** Test: GROUP during an in-flight follow write runs after `busyUntil`,

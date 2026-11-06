@@ -18,7 +18,7 @@ export interface CameraPadding {
 }
 
 export interface CameraStopLike {
-  centerCoordinate?: [number, number];
+  centerCoordinate?: number[];
   zoomLevel?: number;
   pitch?: number;
   heading?: number;
@@ -42,6 +42,8 @@ export interface ControllerDeps {
   height?: number;
   /** Zoom used by FOLLOW until M5's speed table lands. */
   followZoom?: number;
+  /** Called when a write had to wait for the animation in flight (diagnostics). */
+  onDeferred?: (trigger: string) => void;
 }
 
 export interface MoveOptions {
@@ -72,6 +74,11 @@ export class CameraController {
 
   get busy(): boolean {
     return (this.deps.now?.() ?? Date.now()) < this.busyUntil;
+  }
+
+  /** Forget the dead-band reference (FOLLOW -> FOLLOW after a gesture). */
+  reset(): void {
+    this.lastCam = null;
   }
 
   /** Every mode change clears the dead-band so the next FOLLOW tick writes. */
@@ -140,6 +147,7 @@ export class CameraController {
     if (now < this.busyUntil) {
       // Latest wins, but a user move never loses to a follow tick.
       if (!this.pending || priority >= this.pending.priority) this.pending = { stop, trigger, priority };
+      this.deps.onDeferred?.(trigger);
       this.scheduleFlush(this.busyUntil - now);
       return;
     }

@@ -6,9 +6,8 @@
  * (and is recorded in docs/map/MAP_REPORT.md).
  */
 export const MAP_FLAGS = {
-  /** M1: the camera controller owns every camera write. OFF until every call
-   *  site is migrated (M1.2 flips it). */
-  'camera.controller': false,
+  /** M1: the camera controller owns every camera write (M1.2a migration). */
+  'camera.controller': true,
   /** M1: compass button + north reset. */
   'camera.compass': true,
   /** M2: snap/heading/prediction pipeline. */

@@ -87,6 +87,7 @@ import { loadOlaStyle } from '../../services/olaStyle';
 import { MAP_DEBUG_LOG, debugSetCamera, exportMapDebugLogs, logCameraEvent, noteMapRender } from '../../services/mapDebugLog';
 import { mark } from '@tracking/debugTrace';
 import { T } from './mapTuning';
+import { CameraController, CameraMode } from './camera/cameraController';
 import MapErrorBoundary from './MapErrorBoundary';
 
 // Phase 6 — tracking service wiring (Person A, unchanged)
@@ -233,26 +234,23 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const cameraRef = useRef<CameraRef | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
-  // Dead-band reference for the follow writer. ANY other camera writer clears it
-  // (moveCamera), otherwise a stationary rider never passes 0.8 m / 2° again and
-  // follow silently never re-snaps after GROUP / fit / intro / SOS.
-  const lastCam = useRef<{ lat: number; lng: number; h: number } | null>(null);
-  /** When the last follow write was issued (for the constant-speed duration). */
-  const lastFollowWriteAt = useRef(0);
-  /** Single-flight: no animated write while a previous animation may still run. */
-  const busyUntil = useRef(0);
+  /** The single camera writer. It owns the dead-band, the single-flight window
+   *  and the mode state; everything below only asks it to move. */
+  const controllerRef = useRef<CameraController | null>(null);
+  if (!controllerRef.current) {
+    controllerRef.current = new CameraController({
+      write: (stop, trigger) => debugSetCamera(cameraRef.current, trigger, stop as CameraStop),
+      // M1.3 turns the lower-third padding on by passing the viewport height.
+      height: 0,
+      onDeferred: (trigger) => mark(`camera-defer:${trigger}`),
+    });
+  }
   /** The intro owns the camera; the follow writer must stay out while it does. */
   const introActive = useRef(false);
 
-  /**
-   * The one writer for every NON-follow camera move (intro, GROUP, SOS, fit,
-   * no-route fallback): invalidates the follow dead-band, keeps the single-flight
-   * window closed, and logs the trigger.
-   */
-  const moveCamera = useCallback((stop: CameraStop, trigger: string) => {
-    lastCam.current = null;
-    busyUntil.current = Date.now() + (stop.animationDuration ?? 0);
-    debugSetCamera(cameraRef.current, trigger, stop);
+  /** Every non-follow write goes through the controller with its mode. */
+  const moveCamera = useCallback((stop: CameraStop, trigger: string, mode: CameraMode) => {
+    controllerRef.current?.move(stop, { mode, trigger });
   }, []);
 
   const planStart = useRidePlanStore((s) => s.start);
@@ -428,7 +426,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     // second animated write here would re-stop its animation (0814b8b crash).
     writeCamera: (stop) => {
       if (introActive.current) return;
-      moveCamera(stop, 'fit');
+      moveCamera(stop, 'fit', 'OVERVIEW');
     },
   });
 
@@ -442,7 +440,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       centerCoordinate: [lastValidLocation.lng, lastValidLocation.lat],
       zoomLevel: FOLLOW_ZOOM,
       animationDuration: 600,
-    }, 'no-route');
+    }, 'no-route', 'FOLLOW');
   }, [mapReady, following, fitPoints.length, lastValidLocation, moveCamera]);
 
 
@@ -489,40 +487,17 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     if (!mapReady || !following || groupView || introActive.current) return;
     const loc = lastValidLocation;
     if (!loc) return;
-    const now = Date.now();
-    if (now < busyUntil.current) return; // an animation is still in flight — never re-stop it
-
-    const prev = lastCam.current;
-    const h = loc.heading_deg ?? 0;
-    const movedM = prev
-      ? Math.hypot((loc.lat - prev.lat) * 111320, (loc.lng - prev.lng) * 111320 * 0.94)
-      : Infinity;
-    const turnedDeg = prev ? Math.abs(((h - prev.h + 540) % 360) - 180) : Infinity;
-    if (prev && movedM < 0.8 && turnedDeg < 2) return; // dead-band: at rest, do not touch the camera
-
-    // Coming back from GROUP / fit / intro / gesture is a large move: ease it.
-    // Steady following is constant-speed over the real gap between fixes, so the
-    // camera glides instead of pulsing every second.
-    const reentry = !prev;
-    const duration = reentry ? 700 : Math.min(1200, Math.max(400, now - lastFollowWriteAt.current));
-    debugSetCamera(cameraRef.current, reentry ? 'follow-resume' : 'follow', {
-      centerCoordinate: [loc.lng, loc.lat],
-      zoomLevel: FOLLOW_ZOOM,
-      pitch: FOLLOW_PITCH,
-      heading: h, // passed unchanged: this writer never unwraps or smooths heading
-      animationDuration: duration,
-      animationMode: reentry ? 'easeTo' : 'linearTo',
-    });
-    lastCam.current = { lat: loc.lat, lng: loc.lng, h };
-    lastFollowWriteAt.current = now;
-    busyUntil.current = now + duration;
+    // The controller decides: single-flight, dead-band, re-entry vs steady.
+    controllerRef.current?.follow({ lat: loc.lat, lng: loc.lng, heading: loc.heading_deg ?? 0 });
   }, [mapReady, following, groupView, lastValidLocation]);
 
   // Any transition back to follow forces one write on the next fix, even if the
   // rider has not moved (the dead-band reference is stale after a gesture).
   useEffect(() => {
-    if (following) lastCam.current = null;
+    if (following) controllerRef.current?.reset();
   }, [following]);
+
+  useEffect(() => () => { controllerRef.current?.dispose(); }, []);
 
   useEffect(() => () => { introAlive.current = false; introActive.current = false; }, []);
   useEffect(() => {
@@ -546,7 +521,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             centerCoordinate: [start.lng, start.lat],
             zoomLevel: 17, pitch: FOLLOW_PITCH,
             animationDuration: 900, animationMode: 'easeTo',
-          }, 'intro-hold');
+          }, 'intro-hold', 'INTRO');
         }
         await intro_wait(1300);
         if (!introAlive.current) return;
@@ -555,7 +530,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           centerCoordinate: plan.center, zoomLevel: plan.zoom,
           pitch: 0, heading: 0, // lift off to a flat overview, like Google
           animationDuration: 1900, animationMode: 'flyTo',
-        }, 'intro-overview');
+        }, 'intro-overview', 'INTRO');
         await intro_wait(2500);
         if (!introAlive.current) return;
         // 3 · swoop back behind your arrow
@@ -565,13 +540,14 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             centerCoordinate: [loc.lng, loc.lat], zoomLevel: FOLLOW_ZOOM,
             pitch: FOLLOW_PITCH, heading: loc.heading_deg ?? 0,
             animationDuration: 1900, animationMode: 'flyTo',
-          }, 'intro-swoop');
+          }, 'intro-swoop', 'INTRO');
         }
         await intro_wait(2500);
         if (!introAlive.current) return;
       } finally {
         // Every exit path releases the camera: completion, an early return, a throw.
         introActive.current = false;
+        controllerRef.current?.setMode('FOLLOW');
         if (introAlive.current) setFollowPref(true); // native follow takes over
       }
     })();
@@ -656,13 +632,13 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       pitch: 0,
       heading: 0, // flat, north-up overview
       animationDuration: 600,
-    }, 'group');
+    }, 'group', 'GROUP_FIT');
     if (groupTimer.current) clearTimeout(groupTimer.current);
     groupTimer.current = setTimeout(() => {
       groupTimer.current = null;
-      // The overview owned the camera: clear the dead-band BEFORE groupView flips,
-      // so the follow effect (which depends on groupView) re-runs and writes.
-      lastCam.current = null;
+      // The overview owned the camera: flipping groupView re-runs the follow
+      // effect, and the controller clears its dead-band on the mode change, so
+      // the next tick always writes.
       setGroupView(false);
       // Read the ref: a gesture-off or FOLLOW toggle during the 7 s must win over
       // whatever `following` was when GROUP was pressed.
@@ -762,7 +738,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       pitch: 0,
       heading: 0,
       animationDuration: 600,
-    }, 'sos');
+    }, 'sos', 'SOS_FOCUS');
   }, [sosEvents, lastValidLocation, padding, moveCamera]);
   const sosActive = sosEvents.some((e) => e.isSender && !e.resolved);
   const speedKmh = lastValidLocation && Number.isFinite(lastValidLocation.speed_mps) ? Math.max(0, lastValidLocation.speed_mps * 3.6) : null;
@@ -883,6 +859,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           if (p?.isUserInteraction && !p?.animated) {
             markFitted();
             setFollowPref(false);
+            controllerRef.current?.setMode('FREE');
             logCameraEvent('gesture-off');
           }
         }}

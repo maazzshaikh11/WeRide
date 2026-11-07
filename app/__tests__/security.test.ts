@@ -85,7 +85,7 @@ describe('Android manifest', () => {
     const perms = [...mainManifest().matchAll(/<uses-permission android:name="([^"]+)"(?![^>]*tools:node="remove")/g)].map((m) => m[1].replace('android.permission.', ''));
     expect(perms.sort()).toEqual(
       [
-        'ACCESS_BACKGROUND_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION',
+        'ACCESS_BACKGROUND_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'CAMERA', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION',
         'HIGH_SAMPLING_RATE_SENSORS', 'INTERNET', 'POST_NOTIFICATIONS', 'READ_PHONE_STATE', 'RECORD_AUDIO', 'SEND_SMS', 'VIBRATE', 'WAKE_LOCK',
       ].sort(),
     );
@@ -114,7 +114,7 @@ describe('Android release build', () => {
 
   it('keeps the native libraries that are loaded by reflection/JNI', () => {
     const rules = read(APP, 'android/app/proguard-rules.pro');
-    for (const pkg of ['io.invertase.firebase', 'com.rnmapbox.rnmbx', 'org.webrtc', 'com.reactnativemmkv', 'com.oblador.keychain', 'com.transistorsoft', 'com.horcrux.svg']) {
+    for (const pkg of ['io.invertase.firebase', 'org.maplibre.reactnative', 'org.webrtc', 'com.reactnativemmkv', 'com.oblador.keychain', 'com.transistorsoft', 'com.horcrux.svg']) {
       expect(rules).toContain(pkg);
     }
   });

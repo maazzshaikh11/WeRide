@@ -138,7 +138,12 @@ describe('CrewsScreen', () => {
     useCrewsStore.setState({
       crews: [crew(), crew({ id: 'c2', name: 'Sunday Slow Rollers', member_ids: ['me'], join_code: 'SLOW22' })],
     });
-    useRidesStore.setState({ rides: [ride({ start_time_ms: Date.now() + 5 * HOUR })] });
+    // Deterministic "tomorrow": +5 h from *now* is still today for most of the day,
+    // which is exactly why this test used to fail between midnight and 7 PM.
+    const tomorrow6 = new Date();
+    tomorrow6.setDate(tomorrow6.getDate() + 1);
+    tomorrow6.setHours(6, 0, 0, 0);
+    useRidesStore.setState({ rides: [ride({ start_time_ms: tomorrow6.getTime() })] });
     const t = mount(<CrewsScreen navigation={nav()} />, id, scheme);
     const txt = flat(t);
     expect(txt).toContain('Ghat Ghosts');

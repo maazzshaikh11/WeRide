@@ -285,19 +285,6 @@ export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, e
   if (!own) {
     return { key: 'no-fix', tone: 'white', icon: 'gps', title: 'Finding you', subtitle: 'Waiting for a GPS fix' };
   }
-  if (gpsWeak) {
-    return {
-      key: 'gps-weak', tone: 'yellow', icon: 'gps',
-      title: 'GPS weak', subtitle: 'Position is a dead-reckoned guess',
-    };
-  }
-  if (arrivingM != null && arrivingM <= ARRIVING_PLATE_M) {
-    return {
-      key: 'arriving', tone: 'green', icon: 'check',
-      title: `Arriving ∙ ${formatShortDistance(Math.max(0, arrivingM), units)}`,
-      subtitle: 'Your destination is just ahead',
-    };
-  }
   if (hazard) {
     return {
       key: 'hazard', tone: 'yellow', icon: 'haz',
@@ -324,6 +311,20 @@ export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, e
       title: `${stop.name} ∙ ${formatShortDistance(Math.max(0, stop.distanceM), units)}`, subtitle: 'Pull in together',
     };
   }
+  if (gpsWeak) {
+    return {
+      key: 'gps-weak', tone: 'yellow', icon: 'gps',
+      title: 'GPS weak', subtitle: 'Position is a dead-reckoned guess',
+    };
+  }
+  if (arrivingM != null && arrivingM <= ARRIVING_PLATE_M) {
+    return {
+      key: 'arriving', tone: 'green', icon: 'check',
+      title: `Arriving ∙ ${formatShortDistance(Math.max(0, arrivingM), units)}`,
+      subtitle: 'Your destination is just ahead',
+    };
+  }
+
   if (staleRider) {
     return {
       key: 'rider-no-signal', tone: 'yellow', icon: 'wifioff',

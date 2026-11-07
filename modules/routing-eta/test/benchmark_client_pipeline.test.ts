@@ -47,6 +47,9 @@ describe('Client Routing Pipeline Performance', () => {
     const client = new RoutingClient({
       baseUrl: 'http://localhost:3000',
       debounceMs: 50, // Reduced for testing
+      // The benchmark measures 10 back-to-back runs; the production anti-churn
+      // budget (one recalculation per 30 s) would stop after the first.
+      minRecalcIntervalMs: 0,
       onUpdate: (route: RouteResponse) => {
         callbackTime = performance.now();
         measurements.triggerToCallbackTime = callbackTime - triggerTime;
@@ -123,6 +126,7 @@ describe('Client Routing Pipeline Performance', () => {
     const client = new RoutingClient({
       baseUrl: 'http://localhost:3000',
       debounceMs: 50,
+      minRecalcIntervalMs: 0,
       onUpdate: (route: RouteResponse) => {
         const callbackTime = performance.now();
         const latency = callbackTime - triggerStartTime;

@@ -15,6 +15,10 @@ describe('RoutingClient (Phase 6)', () => {
     client = new RoutingClient({
       baseUrl: 'http://localhost:3000',
       debounceMs: 100,
+      // These tests exercise the DISTANCE rule in 150 ms windows. The production
+      // budget is one recalculation per 30 s (a deliberate anti-churn limit), so it
+      // is lifted here; the budget itself is covered separately.
+      minRecalcIntervalMs: 0,
     });
   });
 

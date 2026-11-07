@@ -63,7 +63,6 @@ import { useRidersStore } from '../src/store/ridersStore';
 import { useRouteStore } from '@routing/client/routeStore';
 import { ThemeContext, buildTheme } from '../src/theme/ThemeProvider';
 import { THEMES } from '../src/theme/palettes';
-import { GAP_LABEL_W } from '../src/screens/map/live/LiveAvatar';
 import { verifiedLocationFromJson } from '../src/models/verifiedLocation';
 
 const ORIGIN = { lat: 18.52, lng: 73.85 };
@@ -94,9 +93,21 @@ function mount(palette = THEMES.demo.dark, roadScheme?: 'light' | 'dark') {
   mounted.push(tree);
   return tree;
 }
-const label = (t: ReactTestRenderer) => {
-  const n = t.root.findAll((x) => x.props.testID === 'live-gap-label' && typeof x.type === 'string')[0];
-  return n ? [n.props.children].flat().join('') : null;
+/** The own marker is a map layer (A3): read its ShapeSource geometry. */
+const ownMarker = (t: ReactTestRenderer) => {
+  const src = t.root.findAll((n) => n.props.id === 'own-avatar-source')[0];
+  return (src?.props.shape as { features?: Array<{ geometry?: { coordinates?: number[] } }> } | undefined)?.features?.[0]?.geometry
+    ?.coordinates ?? null;
+};
+/** The rider strip entry for a rider, and its gap text (B3.2 replaced the old avatar label). */
+const stripEntry = (t: ReactTestRenderer, id: string) => t.root.findAll((n) => n.props.testID === `rider-strip-${id}`)[0];
+const stripGap = (t: ReactTestRenderer, id: string) => {
+  const e = stripEntry(t, id);
+  if (!e) return null;
+  const texts = e
+    .findAll((n) => typeof n.type === 'string' && n.props.children != null)
+    .map((n) => [n.props.children].flat().join(''));
+  return texts.find((x) => /^\d+(\.\d)? (m|km)$/.test(x)) ?? null;
 };
 const plate = (t: ReactTestRenderer) =>
   t.root.findAll((n) => n.props.testID === 'status-plate' && typeof n.type === 'string')[0];
@@ -111,72 +122,65 @@ describe('live ride screen', () => {
     mounted.splice(0).forEach((t) => act(() => t.unmount()));
   });
 
-  it('no own fix: no avatar, no label', () => {
+  it('no own fix: no marker, no strip', () => {
     const t = mount();
-    expect(t.root.findAll((n) => n.props.testID === 'live-avatar')).toHaveLength(0);
-    expect(label(t)).toBeNull();
+    expect(ownMarker(t)).toBeNull();
+    expect(t.root.findAll((n) => n.props.testID === 'rider-strip')).toHaveLength(0);
   });
 
-  it('own fix but nobody else live: the avatar shows with NO label (nothing to measure)', () => {
+  it('own fix but nobody else live: the marker shows and there is no strip', () => {
     setOwn(ORIGIN);
     const t = mount();
-    expect(t.root.findAll((n) => n.props.testID === 'live-avatar' && typeof n.type === 'string')).toHaveLength(1);
-    expect(label(t)).toBeNull();
+    expect(ownMarker(t)).toEqual([ORIGIN.lng, ORIGIN.lat]);
+    expect(t.root.findAll((n) => n.props.testID === 'rider-strip')).toHaveLength(0);
   });
 
-  it('pins the distance to the nearest live rider beside the avatar and updates it live', () => {
+  it('the strip shows each rider\'s gap and updates it live', () => {
     setOwn(ORIGIN);
     setRider('a', north(300));
     setRider('b', north(900));
     const t = mount();
-    expect(label(t)).toBe('300m');
+    expect(stripGap(t, 'a')).toBe('300 m');
 
-    // the avatar moves 200 m towards them -> label follows, without a remount
+    // the rider moves 200 m towards them -> gap follows, without a remount
     setOwn(north(200));
-    expect(label(t)).toBe('100m');
+    expect(stripGap(t, 'a')).toBe('100 m');
 
     // a closer rider appears
     setRider('c', north(240));
-    expect(label(t)).toBe('40m');
+    expect(stripGap(t, 'c')).toBe('40 m');
 
     // beyond a kilometre it switches to km
     setOwn(north(-2000));
-    expect(label(t)).toBe('2.2km');
+    expect(stripGap(t, 'a')).toMatch(/^2\.\d km$/);
   });
 
-  it('the marker sits on the own fix and the label is on the avatar\'s RIGHT', () => {
+  it('the marker sits on the own fix and the strip lists the other rider', () => {
     setOwn(north(50));
     setRider('a', north(250));
     const t = mount();
-    const marker = t.root.findAll((n) => n.type === ('MarkerView' as any) && n.props.id === 'own-avatar')[0];
-    expect(marker.props.coordinate).toEqual([ORIGIN.lng, north(50).lat]);
-    expect(marker.props.anchor).toEqual({ x: 0.5, y: 0.5 });
-    const row = t.root.findAll((n) => n.props.testID === 'live-avatar' && typeof n.type === 'string')[0];
-    const kids = React.Children.toArray(row.props.children) as any[];
-    // [left spacer, avatar, label slot]: the label slot is the LAST child, after the avatar
-    expect(kids).toHaveLength(3);
-    expect(StyleSheet.flatten(kids[0].props.style).width).toBe(GAP_LABEL_W);
-    expect(StyleSheet.flatten(kids[2].props.style).width).toBe(GAP_LABEL_W);
-    expect(StyleSheet.flatten(kids[2].props.style).alignItems).toBe('flex-start');
+    expect(ownMarker(t)).toEqual([ORIGIN.lng, north(50).lat]);
+    expect(stripGap(t, 'a')).toBe('200 m');
   });
 
-  it('ignores stale and unverified riders when measuring', () => {
+  it('ignores stale and unverified riders in the strip', () => {
     setOwn(ORIGIN);
     act(() => useRidersStore.getState().upsertRider({ ...fix('stale', north(20)), timestamp_hlc: `${Date.now() - 60000}:0` }));
     act(() => useRidersStore.getState().upsertRider({ ...fix('spoof', north(30)), spoof_flag: true }));
     setRider('real', north(500));
     const t = mount();
-    expect(label(t)).toBe('500m');
+    expect(stripGap(t, 'real')).toBe('500 m');
+    expect(stripEntry(t, 'stale')).toBeUndefined();
+    expect(stripEntry(t, 'spoof')).toBeUndefined();
   });
 
-  it('label text is small and monospaced; it is not a separate panel', () => {
+  it('the strip gap text is small and never says ahead/behind', () => {
     setOwn(ORIGIN);
     setRider('a', north(100));
     const t = mount();
-    const n = t.root.findAll((x) => x.props.testID === 'live-gap-label' && typeof x.type === 'string')[0];
-    const st = StyleSheet.flatten(n.props.style);
-    expect(st.fontSize).toBe(12);
-    expect(st.fontFamily).toBe('OverpassMono-Bold');
+    const entry = stripEntry(t, 'a');
+    const gapText = entry.findAll((n) => typeof n.type === 'string' && n.props.children === '100 m')[0];
+    expect(StyleSheet.flatten(gapText.props.style).fontSize).toBeLessThanOrEqual(11);
     expect(t.root.findAll((x) => /ahead|behind/i.test(String(x.props.accessibilityLabel ?? '')))).toHaveLength(0);
   });
 

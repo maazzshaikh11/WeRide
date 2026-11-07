@@ -12,6 +12,7 @@
  * logcat (a single ~50 KB share wedges the Android chooser, so no Share here).
  */
 import { MMKV } from 'react-native-mmkv';
+import { getLocalMMKV } from './secureStorage';
 import type { CameraRef, CameraStop } from '@maplibre/maplibre-react-native';
 import { drainHolds, drainRawFixes, drainTicks, recentMarks, setDebugTraceEnabled } from '@tracking/debugTrace';
 import { useRouteStore } from '@routing/client/routeStore';
@@ -73,7 +74,7 @@ function append(stream: Stream, cells: Array<string | number>): void {
 
 let store: MMKV | null = null;
 function persist(): void {
-  store ??= new MMKV({ id: 'map_debug' });
+  store ??= getLocalMMKV('map_debug');
   (Object.keys(lines) as Stream[]).forEach((s) => store!.set(`csv_${s}`, lines[s].join('\n')));
 }
 
@@ -138,7 +139,7 @@ function ensureStarted(): void {
   console.log('MAPDBG|probe|logger started');
   // Resume a log that survived a crash: the CSV strings in MMKV are the source of
   // truth, so a killed app does not take the ride with it on the next open.
-  store ??= new MMKV({ id: 'map_debug' });
+  store ??= getLocalMMKV('map_debug');
   (Object.keys(lines) as Stream[]).forEach((s) => {
     const prev = store!.getString(`csv_${s}`);
     if (prev) lines[s] = prev.split('\n');

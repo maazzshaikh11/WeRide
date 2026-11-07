@@ -1028,3 +1028,24 @@ Audited every control this closeout touched and filled the gaps:
 | lane guidance, speed limits | **no provider data** |
 
 **Known limits:** no live traffic, satellite or offline packs; search/saved places/auto day-night in backlog; voice audible check pending; the group route is not rewritten by a rider's reroute; freeSnap is capped at one call/10 s and 300/ride.
+
+### Fix pass — the 19 pre-existing failures are gone (and what they hid)
+
+**`crewScreens` (4).** The fixture set the next ride to `Date.now() + 5 h`, which is "today" for most of the day and "tomorrow" only after 7 PM — a clock-dependent test, not a product bug. It now pins tomorrow 06:00. **Real finding inside:** nothing.
+
+**`liveScreen` (5).** These asserted the per-avatar gap label and a `MarkerView`, both removed when A3 rebuilt the own marker as map layers. Rewritten to the current contract: the marker is the `own-avatar-source` geometry, and the gap lives in the rider strip (B3.2). **Real finding:** the strip was listing stale (GREY) and spoofed riders — it now uses `freshRiders()`, the same set the map paints.
+
+**`security` (3).**
+- *Permissions:* the expected list predated the QR join feature; `CAMERA` is genuinely needed (`ScanCodeSheet`, vision-camera). Expected list updated.
+- *ProGuard:* **real gap** — the rules file still named `com.rnmapbox.rnmbx` from before the MapLibre migration, so nothing kept `org.maplibre.reactnative` under R8. Rule added; the test now asserts the library actually shipped.
+- *MMKV:* four instances were created outside `services/secureStorage` (`mapFlags`, `mapDebugLog` ×2, `voiceGuidance`). Added `getLocalMMKV()` there (device-local, non-PII, documented) and switched all call sites; the audit rule holds again.
+
+**`useRouteFit` (7).** Asserted `fitBounds`, which the hook replaced with a single `setCamera` (centre + zoom) to stop fighting the follow camera. Rewritten to the `setCamera` contract, same intents (once per signature, waits for mapReady, never while following, re-frames on leaving follow, street zoom for a zero-length route, late camera attach).
+
+**`routing-eta` client (4 + 2 benchmarks).** The production anti-churn budget is one recalculation per 30 s; the tests drive several recalcs inside 150 ms. They now construct the client with `minRecalcIntervalMs: 0` because they test the distance/debounce rule, not the budget. **Real behaviour unchanged.**
+
+**Plate priority (found by the fixes):** turning `nav.gpsWeak` ON put "GPS weak" above an active hazard/signal/stop. A weak fix is self-health, not an emergency: `gps-weak` and `arriving` now sit **after** hazard, signal, crew event, stop and rider-no-signal, before solo/gap/together.
+
+**Result:** app suite **2007/2007**, tracking 182/182, routing-eta client **56/56**, server 293/293, tsc + lint clean.
+
+**Mic / VOX:** nothing was disabled. `RECORD_AUDIO` is still declared in the manifest (line 14) and the voice channel code is untouched by this closeout (its last commits are `0b17c52`/`d7766c5`, both before this run). `nav.voice` is the *spoken turn guidance* flag and is unrelated to push-to-talk.

@@ -34,8 +34,8 @@ function engine(): TtsNative | null {
 function store(): { getBoolean?: (k: string) => boolean | undefined; set: (k: string, v: boolean) => void } | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- optional in tests
-    const { MMKV } = require('react-native-mmkv') as { MMKV: new (o: { id: string }) => never };
-    return new MMKV({ id: 'map_flags' }) as never;
+    const { getLocalMMKV } = require('./secureStorage') as { getLocalMMKV: (id: string) => never };
+    return getLocalMMKV('map_flags');
   } catch {
     return null;
   }

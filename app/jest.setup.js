@@ -127,6 +127,7 @@ jest.mock('react-native-keychain', () => {
 jest.mock('./src/services/secureStorage', () => ({
   initSecureStorage: jest.fn(async () => undefined),
   getEncryptedMMKV: jest.fn((id) => new (require('react-native-mmkv').MMKV)({ id })),
+  getLocalMMKV: jest.fn((id) => new (require('react-native-mmkv').MMKV)({ id })),
   getSecureStorageStatus: jest.fn(() => 'ready'),
 }));
 

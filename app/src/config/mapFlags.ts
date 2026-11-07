@@ -107,9 +107,11 @@ function store(): {
   set: (k: string, v: boolean | string) => void;
 } | null {
   try {
+    // The instance opener lives in secureStorage so every MMKV in the app is
+    // created (and reviewed) in one place; flags contain no PII.
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- optional in tests
-    const { MMKV } = require('react-native-mmkv') as { MMKV: new (o: { id: string }) => never };
-    return new MMKV({ id: 'map_flags' }) as never;
+    const { getLocalMMKV } = require('../services/secureStorage') as { getLocalMMKV: (id: string) => never };
+    return getLocalMMKV('map_flags');
   } catch {
     return null;
   }

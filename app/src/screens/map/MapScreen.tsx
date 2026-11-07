@@ -995,10 +995,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
 
   const strip = useMemo(() => {
     if (!flag('crew.strip') || !lastValidLocation) return { entries: [], overflow: 0 };
-    const others = Array.from(riders.entries())
-      .filter(([id]) => id !== userId)
-      .map(([riderId, entry]) => ({ riderId, location: entry.location }))
-      .filter((r) => r.location && Number.isFinite(r.location.lat) && Number.isFinite(r.location.lng));
+    // The strip lists the same fresh crew the map paints: stale (GREY) and
+    // spoofed riders are not candidates for "who is ahead of me".
+    const others = freshRiders(riders, userId).map((entry) => ({
+      riderId: entry.location.rider_id,
+      location: entry.location,
+    }));
     return riderStrip(
       lastValidLocation,
       others,

@@ -14,6 +14,12 @@
 -keep class io.invertase.firebase.** { *; }
 -dontwarn io.invertase.firebase.**
 
+# --- MapLibre (the map renderer; view managers and native modules are registered
+# by name through the React view-manager registry). Older app builds used Mapbox;
+# the package here must match the library actually shipped: org.maplibre.reactnative. ---
+-keep class org.maplibre.reactnative.** { *; }
+-dontwarn org.maplibre.**
+
 # --- react-native-webrtc (JNI into libjingle_peerconnection_so). org.webrtc is looked up by name from native code. ---
 -keep class org.webrtc.** { *; }
 -keep class com.oney.WebRTCModule.** { *; }

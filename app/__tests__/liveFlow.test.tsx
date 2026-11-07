@@ -178,6 +178,9 @@ describe('status plate: new demo states', () => {
     expect(plate(t)).toBe('Meera ∙ Wait up. Signal from the crew');
     act(() => { jest.advanceTimersByTime(14_000); });
     expect(plate(t)).toMatch(/^Meera/);
+    // A real ride gets a fix every second: refresh it, or the plate correctly says
+    // "GPS weak" (15 s without a fix) instead of "Riding solo".
+    setOwn(north(0));
     act(() => { jest.advanceTimersByTime(1_500); });
     expect(plate(t)).toMatch(/Riding solo/i);
   });

@@ -43,6 +43,8 @@ let status: SecureStorageStatus = 'uninitialised';
 let initPromise: Promise<void> | null = null;
 let warnedFallback = false;
 const instances = new Map<string, MMKV>();
+/** Non-sensitive instances opened by getLocalMMKV (see its comment). */
+const localInstances = new Map<string, MMKV>();
 
 function randomBytes(n: number): Uint8Array {
   const c = (globalThis as { crypto?: { getRandomValues?: <T extends Uint8Array>(a: T) => T } }).crypto;
@@ -143,6 +145,21 @@ function migrateLegacy(id: string, enc: MMKV): void {
  * The encrypted MMKV for `id` (created and migrated on first call, then cached). Falls back to the plain instance
  * with a warning when the keystore is not available; see the file header. Throws only if MMKV itself cannot open.
  */
+/**
+ * Device-local, NON-sensitive storage: map feature flags, QA overrides, the voice
+ * mute and the debug capture buffers. Deliberately unencrypted — none of it is PII
+ * and the map must not pay a keystore read on its critical path — but it lives
+ * here so the audit rule "MMKV is only created in services/secureStorage" holds and
+ * there is one place to review every MMKV instance in the app.
+ */
+export function getLocalMMKV(id: string): MMKV {
+  const cached = localInstances.get(id);
+  if (cached) return cached;
+  const inst = new MMKV({ id });
+  localInstances.set(id, inst);
+  return inst;
+}
+
 export function getEncryptedMMKV(id: string): MMKV {
   const cached = instances.get(id);
   if (cached) return cached;

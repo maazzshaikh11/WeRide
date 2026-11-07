@@ -919,3 +919,11 @@ Collapsible row of crew avatars, **leader first by along-route position**; gap t
 **Validation:** 4/4 strip tests (ordering/gap, SOS pinning, off-route fallback + last, overflow + solo); map/live suites 66/66; tsc + lint clean.
 
 **Device: UNVERIFIED.**
+
+### B3.3 — RIDER_FOCUS follows the rider, and control comes back
+
+Tapping a chip, strip entry or avatar (one shared `focusRider()`) does one `easeTo`, records `focusedRiderId`, then the camera **tracks that rider through the controller** on every new fix until control is taken back. Control returns on: any map gesture (`following` false), the FOLLOW/FIT button, GROUP, an SOS fit, the intro, or the **8 s auto-return** — each clears the focus and own follow resumes. The controller stays the only writer, so the single-flight/dead-band rules still bound every animation.
+
+**Validation:** liveFlow adds a focus test that asserts **no two animated writes overlap (G1)**; GROUP/SOS/intro suites unchanged and green; 76/76 on the touched suites; tsc + lint clean.
+
+**Device: UNVERIFIED.**

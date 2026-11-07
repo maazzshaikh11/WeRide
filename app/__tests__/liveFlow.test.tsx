@@ -557,6 +557,26 @@ describe('camera writers', () => {
     expect(follow[1].stop).toMatchObject({ animationMode: 'linearTo', animationDuration: 1150 });
   });
 
+  it('B3.3: focusing a rider from the strip writes once and never overlaps (G1)', () => {
+    setOwn(north(0));
+    useRouteStore.setState({ route: ROUTE });
+    setRider('m', north(400));
+    const t = mount();
+    ready(t);
+    act(() => { jest.advanceTimersByTime(1000); });
+    mockCameraLog.length = 0;
+    const entry = t.root.findAll((n) => n.props?.testID === 'rider-strip-m')[0];
+    expect(entry).toBeTruthy();
+    act(() => { entry.props.onPress(); });
+    act(() => { jest.advanceTimersByTime(3000); });
+    const animated = mockCameraLog.filter((c) => c.stop && c.stop.animationDuration > 0);
+    expect(animated.length).toBeGreaterThan(0);
+    for (let i = 1; i < animated.length; i += 1) {
+      expect(animated[i].t).toBeGreaterThanOrEqual(animated[i - 1].t + animated[i - 1].stop.animationDuration);
+    }
+    act(() => { t.unmount(); });
+  });
+
   it('passes the heading through unchanged across 359 → 1 (no spin)', () => {
     act(() => useRouteStore.getState().setLastValidLocation(at(0, 359)));
     const t = mount();

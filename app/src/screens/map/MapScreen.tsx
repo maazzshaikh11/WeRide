@@ -302,6 +302,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     autoReturnTimer.current = setTimeout(() => {
       autoReturnTimer.current = null;
       setFollowPref(true);
+      // B3.3: the 8 s window ends the rider focus as well.
+      setFocusedRiderId(null);
     }, T.AUTO_RETURN_MS);
   }, []);
 
@@ -315,6 +317,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const planDestination = useRidePlanStore((s) => s.destination);
   // null = automatic (follow only when there is nothing to frame), else rider's choice.
   const [followPref, setFollowPref] = useState<boolean | null>(null);
+  /** B3.3: the rider the camera is following (RIDER_FOCUS). Null = own follow. */
+  const [focusedRiderId, setFocusedRiderId] = useState<string | null>(null);
 
   // UI state
   const [sosEvents, setSosEvents] = useState<ActiveSos[]>([]);
@@ -672,6 +676,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // Recenter control: toggles between "frame the route" and "follow me".
   const toggleFollow = useCallback(() => {
     clearAutoReturn();
+    setFocusedRiderId(null);
     if (fitPoints.length === 0) {
       push('Nothing to frame yet — follow mode is on', 'warn');
       return;
@@ -734,6 +739,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // GROUP: fit every rider for 7 s, then the camera goes back to following / framing the route.
   const showGroup = useCallback(() => {
     mark('group-press');
+    setFocusedRiderId(null); // GROUP takes the camera; focus does not survive it
     // A pending auto-return must not fire inside the group view: that "switched the
     // camera angle and dropped GROUP" 1 s after the overview ended.
     clearAutoReturn();
@@ -960,11 +966,33 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         },
         { mode: `RIDER_FOCUS:${riderId}`, trigger: 'rider-chip' },
       );
+      setFocusedRiderId(riderId);
       armAutoReturn();
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- armAutoReturn is stable for a ride
     [riders],
   );
+  // B3.3: after the easeTo, track that rider through the same controller. Any
+  // gesture (following=false), GROUP, SOS, the FOLLOW button or the 8 s
+  // auto-return clears the focus and own follow resumes.
+  useEffect(() => {
+    if (!focusedRiderId) return;
+    if (!following || groupView) {
+      setFocusedRiderId(null);
+      return;
+    }
+    const entry = riders.get(focusedRiderId);
+    if (!entry) {
+      setFocusedRiderId(null);
+      return;
+    }
+    controllerRef.current?.follow({
+      lat: entry.location.lat,
+      lng: entry.location.lng,
+      heading: entry.location.heading_deg ?? 0,
+    });
+  }, [focusedRiderId, riders, following, groupView]);
+
   const strip = useMemo(() => {
     if (!flag('crew.strip') || !lastValidLocation) return { entries: [], overflow: 0 };
     const others = Array.from(riders.entries())
@@ -1001,6 +1029,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     const sos = sosEvents.find((e) => !e.resolved && !e.isSender);
     if (!sos || lastFitSos.current === sos.sos_id || !lastValidLocation) return;
     lastFitSos.current = sos.sos_id;
+    setFocusedRiderId(null); // SOS owns the camera; a rider focus must not fight it
     const fitPlan = planFitCenter([
       { lat: lastValidLocation.lat, lng: lastValidLocation.lng },
       { lat: sos.lat, lng: sos.lng },

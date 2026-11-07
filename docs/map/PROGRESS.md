@@ -10,9 +10,8 @@ backlog and must not be touched.
 
 - [x] **B3.2** rider strip (`crew.strip` ON): collapsible, leader-first, SOS pinned red,
       along-route gap with off-route fallback, overflow +N, hidden solo, tap focuses.
-- [ ] **B3.3** `RIDER_FOCUS`: tap chip/avatar/strip -> easeTo, then follow that rider
-      through the controller; any gesture or FOLLOW returns control; 8 s auto-return.
-      Tests: G1 no overlapping writes; GROUP/SOS/intro still work.
+- [x] **B3.3** `RIDER_FOCUS`: chip/strip/avatar -> easeTo then follows that rider; gesture,
+      FOLLOW, GROUP, SOS and the 8 s auto-return return control; G1 overlap test added.
 - [ ] **B4** Alternates: grey below the main route with casing, label chips
       (Fastest/Safest/Alternative + ETA), tap previews LOCALLY. Group route and reroute
       untouched. Flag `nav.alternates`.

@@ -852,3 +852,11 @@ every device item remain UNVERIFIED.**
 **Client:** `utils/freeSnap.ts` — bounded batch (100), offset clamped to 25 m, exponential decay with a 10 s tau, hard staleness at 5 s, one 429 retry, wrong-length responses rejected. 4/4 tests.
 
 **Blocker (recorded, not worked around):** the provider's **response body could not be verified live** from this environment — the parse handles the three plausible shapes, but until one run with the real key confirms which one Ola returns, wiring the offset into the puck would be guessing. **`nav.freeSnap` stays OFF.** The one-line unblock: run `POST /snap` against the live server with 3 points, then confirm/repair `parseSnapResponse` and flip the flag.
+
+### B5 — voice guidance: **BLOCKED (dependency), no code**
+
+**Dependency check (spec §8 allowance):** the app has **no** TTS/speech package (`package.json` has no `react-native-tts`/speech entry; `node_modules` confirms none installed). Adding one means a new **native** dependency on RN 0.73 + old architecture + Hermes, a Gradle rebuild and audible verification — none of which can be done or verified from here, and the standing rule is no new dependency without that compatibility check.
+
+**Not attempted:** no stub player, no silent no-op flag that would look implemented. `nav.voice` stays **OFF**.
+
+**Unblock:** pick `react-native-tts` (or a maintained equivalent), verify it builds on RN 0.73/old-arch/Hermes, then implement behind `nav.voice`: ~20 s ahead bounded 150–600 m, repeat at 50 m, discard stale, duck under PTT/VOX, persisted mute.

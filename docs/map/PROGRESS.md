@@ -33,7 +33,7 @@ A `[x]` means implemented **and** its stated gate passed.
 - [ ] **B2** Ola freeSnap — server proxy + client built and tested; **BLOCKED: response body unverified against the live key, flag OFF**. Unblock: one live `POST /snap` with 3 points.
 - [ ] **B3** Off-screen rider indicators; rider strip; `RIDER_FOCUS`.
 - [ ] **B4** Alternates drawn and previewable (local preview only).
-- [ ] **B5** Voice guidance (dependency check; skip if it fails).
+- [ ] **B5** Voice guidance — **BLOCKED**: no TTS dependency installed; adding a native lib needs a build + audible device check. Unblock: choose and verify a TTS package on RN 0.73/old-arch/Hermes.
 
 ## DEFERRED — do not touch
 

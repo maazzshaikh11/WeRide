@@ -43,6 +43,7 @@ backlog and must not be touched.
 - [x] **F7** a pan no longer auto-re-follows; only the FOLLOW button restores it.
 - [x] **F8** the published position is route-snapped, so the crew sees the same dot the rider sees.
 - [x] **F9** `routeKey` samples interior points, so a reroute resets the snap (own dot stays on the line).
+- [x] **F10** rider-strip distance/chevron/overflow use the theme ink (readable in light mode).
 
 ## Backlog — do not touch
 

@@ -1156,3 +1156,14 @@ Both are auth'd and share the route rate-limit bucket (30/min per uid), return *
 **Fix:** `routeKey` now samples interior points as well (5 evenly spaced vertices + the last), so any real geometry change resets the adapter. Test: a rerouted path with identical endpoints and count produces a different key.
 
 **Validation:** navState 17/17 (new reroute-key test), publish-snap 4/4, **full app suite 2026/2026**, tsc + lint clean.
+
+### Fix — rider strip distance was white-on-white in light mode
+
+The gap text under each crew avatar in the rider strip used a hardcoded `#fff`, so on a
+light map it was invisible. The strip now uses the theme ink (`colors.ink`) for the gap,
+the expand/collapse chevron and the overflow count, and the overflow chip takes `card2` /
+`line2` instead of translucent white. Dark mode is unchanged (the theme ink is near-white
+there).
+
+**Validation:** 2/2 new theme tests (light text equals the light theme's ink and is not
+`#fff`; dark unchanged); strip + map suites green; tsc + lint clean.

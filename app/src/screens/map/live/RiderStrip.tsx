@@ -11,6 +11,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { StripEntry } from './liveGeometry';
 import { avatarColor } from '../../../theme/palettes';
 import { MARKER_INK_DARK } from '../overlays/riderMarkerState';
+import { useTheme } from '../../../theme/ThemeProvider';
 
 export function RiderStrip({
   entries,
@@ -26,6 +27,7 @@ export function RiderStrip({
   testID?: string;
 }): React.ReactElement | null {
   const [expanded, setExpanded] = useState(false);
+  const { colors } = useTheme();
   // Stable colour per rider: alphabetical key, not list position (the order moves).
   const colorOf = useMemo(() => {
     const ids = [...entries.map((e) => e.riderId)].sort();
@@ -47,7 +49,7 @@ export function RiderStrip({
         testID={`${testID}-toggle`}
         style={styles.toggle}
       >
-        <Text style={styles.toggleText}>{expanded ? '▾' : '▸'}</Text>
+        <Text style={[styles.toggleText, { color: colors.ink }]}>{expanded ? '▾' : '▸'}</Text>
       </Pressable>
       {shown.map((e) => {
         const name = nameOf(e.riderId);
@@ -72,7 +74,7 @@ export function RiderStrip({
                 {initials || '·'}
               </Text>
             </View>
-            <Text style={styles.gap} maxFontSizeMultiplier={1.4} numberOfLines={1}>
+            <Text style={[styles.gap, { color: colors.ink }]} maxFontSizeMultiplier={1.4} numberOfLines={1}>
               {gap}
             </Text>
           </Pressable>
@@ -84,9 +86,9 @@ export function RiderStrip({
           accessibilityRole="button"
           accessibilityLabel={`${hidden} more riders`}
           testID={`${testID}-overflow`}
-          style={[styles.avatar, styles.overflow]}
+          style={[styles.avatar, styles.overflow, { backgroundColor: colors.card2, borderColor: colors.line2 }]}
         >
-          <Text style={styles.overflowText} maxFontSizeMultiplier={1.4}>{`+${hidden}`}</Text>
+          <Text style={[styles.overflowText, { color: colors.ink }]} maxFontSizeMultiplier={1.4}>{`+${hidden}`}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -96,11 +98,11 @@ export function RiderStrip({
 const styles = StyleSheet.create({
   root: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10 },
   toggle: { width: 22, height: 34, alignItems: 'center', justifyContent: 'center' },
-  toggleText: { color: '#fff', fontSize: 14 },
+  toggleText: { fontSize: 14 },
   item: { alignItems: 'center', gap: 2 },
   avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   initials: { fontSize: 12, fontWeight: '800' },
-  gap: { color: '#fff', fontSize: 9, fontWeight: '600', maxWidth: 44, textAlign: 'center' },
-  overflow: { backgroundColor: 'rgba(255,255,255,0.22)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)' },
-  overflowText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  gap: { fontSize: 9, fontWeight: '600', maxWidth: 44, textAlign: 'center' },
+  overflow: { borderWidth: 1 },
+  overflowText: { fontSize: 12, fontWeight: '800' },
 });

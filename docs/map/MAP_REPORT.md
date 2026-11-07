@@ -1195,3 +1195,15 @@ and key are unchanged and verified on Cloud Run.
 
 **Validation:** geocode/plan/ola-search suites 48/48, tsc + lint clean. **Device:** the next
 build is the check — search for a local place that OSM could not find.
+
+### Fix — search never reached the server: React Native's `URLSearchParams.set()` throws
+
+**Symptom:** "Where to" returned foreign/irrelevant places (the screenshot showed a Muscat result for a Mumbai shop), while the provider itself returns the right answer.
+
+**Cause:** `olaServerSearch` built its query with `new URLSearchParams({q})` and then `params.set('lat'…)`. React Native ships a **partial** polyfill whose `set()` throws `"URLSearchParams.set is not implemented"` (`node_modules/react-native/Libraries/Blob/URL.js`). Because the call sits before the `try`, it propagated to `geocodeSearchStrict`, which silently fell through to the keyless OSM sources — so the app never issued a `/geo/search` request at all (confirmed: zero such requests in the Cloud Run log while `/geo/reverse` returned 200s, i.e. auth was fine).
+
+Node's `URLSearchParams` in Jest implements `set()`, which is why the unit tests passed while the device failed.
+
+**Fix:** the query string is built by hand with `encodeURIComponent`. New test stubs a partial `URLSearchParams` whose `set()` throws and asserts the request still goes out with `q`/`lat`/`lng`.
+
+**Proof the provider has the place:** the server geocoder returns *Farid Seekh Kabab Center, Jogeshwari West, Mumbai* as its first hit.

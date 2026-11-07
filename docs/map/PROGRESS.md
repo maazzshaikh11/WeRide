@@ -46,6 +46,7 @@ backlog and must not be touched.
 - [x] **F10** rider-strip distance/chevron/overflow use the theme ink (readable in light mode).
 - [x] **F11** Display switches actually toggle (stateful, one list); map style applies immediately.
 - [x] **F12** crew avatars interpolate between snapped fixes (no heading extrapolation off the line).
+- [x] **F13** search request built without RN's broken `URLSearchParams.set` (it threw, so search fell back to OSM).
 
 ## Backlog — do not touch
 

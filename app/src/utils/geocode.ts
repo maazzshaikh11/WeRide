@@ -330,15 +330,15 @@ export async function olaServerSearch(
 ): Promise<GeoResult[] | null> {
   const q = query.trim();
   if (q.length < 3) return null;
-  const params = new URLSearchParams({ q });
-  if (near) {
-    params.set('lat', String(near.lat));
-    params.set('lng', String(near.lng));
-  }
+  // Built by hand: Hermes' URLSearchParams is partial in this RN version, and a
+  // throw here was swallowed by the catch below — the request never left the
+  // device and search silently fell back to the free OSM sources.
+  let qs = `q=${encodeURIComponent(q)}`;
+  if (near) qs += `&lat=${encodeURIComponent(String(near.lat))}&lng=${encodeURIComponent(String(near.lng))}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4000);
   try {
-    const res = await authedFetch(`${ROUTING_BASE_URL}/geo/search?${params.toString()}`, {
+    const res = await authedFetch(`${ROUTING_BASE_URL}/geo/search?${qs}`, {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });

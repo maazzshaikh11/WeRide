@@ -88,7 +88,13 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
         res.status(503).json({ error: 'geocoder unavailable' });
         return;
       }
+      const startedAt = Date.now();
       const results = await geocoder.forward(q, { proximity, limit: 5 });
+      // One line per search so a "no results" report can be answered with evidence:
+      // did the request arrive, which provider, and how many rows came back.
+      console.log(
+        `[geo] search q="${q}" provider=${geocoder.name} results=${Array.isArray(results) ? results.length : 0} ${Date.now() - startedAt}ms`,
+      );
       res.json({ provider: geocoder.name, results });
     } catch (e) {
       res.status(502).json({ error: 'geocoder failed' });

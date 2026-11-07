@@ -25,7 +25,7 @@ import { useRidesStore } from '../../../store/ridesStore';
 import { useRidePlanStore } from '@app/store/ridePlanStore';
 import { registerToggleAvoidHazards } from './routeControls';
 import { createOriginGuard } from '../../../utils/recalcGuard';
-import { createOffRouteWatcher } from '../../../utils/routeProgress';
+import { createOffRouteWatcher, offRouteThresholdM } from '../../../utils/routeProgress';
 import { useToastStore } from '../../../store/toastStore';
 import { buildRidePins, routeLatLngs } from '../rideGeometry';
 import { useTheme } from '../../../theme/ThemeProvider';
@@ -245,6 +245,8 @@ export default function RouteOverlay({ groupId }: Props) {
       useRouteStore.getState().route?.path_points,
       origin,
       Date.now(),
+      // B1: the threshold scales with speed and fix accuracy.
+      offRouteThresholdM(typeof speedMps === 'number' ? speedMps : 0, lastValidLocation.accuracy_m ?? 0),
     );
     if (!moving) offRouteWatcher.current.reset();
     if (offRoute) {

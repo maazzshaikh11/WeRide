@@ -800,10 +800,27 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     units,
   });
   const stale = staleRider(riders, userId);
+  // Left-to-ride from the live position along the actual path — never the
+  // planned totals (those do not shrink and belong to a possibly stale route).
+  const progress = useMemo(
+    () =>
+      route && lastValidLocation
+        ? routeProgress(
+            route.path_points,
+            { lat: lastValidLocation.lat, lng: lastValidLocation.lng },
+            route.eta_minutes,
+            route.turn_steps,
+          )
+        : null,
+    [route, lastValidLocation],
+  );
+
   const status = liveStatus({
     own,
     others,
     gpsWeak: flag('nav.gpsWeak') && !!navState?.gpsWeak,
+    // B1: the arrival HUD appears within 200 m; the Arrive screen still owns arrival.
+    arrivingM: progress && progress.remainingKm != null ? progress.remainingKm * 1000 : null,
     signalLost: networkBanner === 'lost',
     sosFrom,
     hazard: flow.hazard,
@@ -836,19 +853,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   }, [sosEvents, lastValidLocation, padding, moveCamera]);
   const sosActive = sosEvents.some((e) => e.isSender && !e.resolved);
   const speedKmh = lastValidLocation && Number.isFinite(lastValidLocation.speed_mps) ? Math.max(0, lastValidLocation.speed_mps * 3.6) : null;
-  // Left-to-ride from the live position along the actual path — never the
-  // planned totals (those do not shrink and belong to a possibly stale route).
-  const progress = useMemo(
-    () =>
-      route && lastValidLocation
-        ? routeProgress(
-            route.path_points,
-            { lat: lastValidLocation.lat, lng: lastValidLocation.lng },
-            route.eta_minutes,
-          )
-        : null,
-    [route, lastValidLocation],
-  );
   const etaClock = progress?.remainingMin != null ? clockAfter(progress.remainingMin) : null;
   const remainingKm = progress?.remainingKm ?? null;
   // Degraded straight-line fallback (exactly [origin, destination]): the HUD

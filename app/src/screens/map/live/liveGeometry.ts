@@ -86,7 +86,7 @@ export function groupSpreadM(points: readonly LatLng[]): number {
 
 export interface LiveStatus {
   /** Stable key so the plate only re-animates when the state really changes. */
-  key: 'sos' | 'no-signal' | 'no-fix' | 'gps-weak' | 'hazard' | 'signal' | 'crew-event' | 'stop-ahead' | 'rider-no-signal' | 'solo' | 'gap' | 'together';
+  key: 'sos' | 'no-signal' | 'no-fix' | 'gps-weak' | 'arriving' | 'hazard' | 'signal' | 'crew-event' | 'stop-ahead' | 'rider-no-signal' | 'solo' | 'gap' | 'together';
   tone: PlateTone;
   icon: IconName;
   title: string;
@@ -133,6 +133,8 @@ export interface LiveStatusInput {
   staleRider?: PlateStale | null;
   /** A6: this rider's own GPS went weak — the puck is dead-reckoned. */
   gpsWeak?: boolean;
+  /** B1: distance to the destination while closing in, metres (null = not yet). */
+  arrivingM?: number | null;
   /** Rider id -> display name (defaults to "Rider 1234"). */
   nameOf?: (riderId: string) => string;
   units?: Units;
@@ -140,11 +142,14 @@ export interface LiveStatusInput {
 
 const shortId = (id: string) => `Rider ${id.slice(-4)}`;
 
+/** B1: show the arrival plate from this distance (the Arrive screen takes over on arrival). */
+export const ARRIVING_PLATE_M = 200;
+
 /**
  * The one-glance answer to "is the group OK?" — a single plate.
  * Priority: SOS, no signal, no fix, hazard ahead, signal from the crew, stop ahead, rider no signal, solo, gap, together.
  */
-export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, event, stop, staleRider, gpsWeak, nameOf, units = 'km' }: LiveStatusInput): LiveStatus {
+export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, event, stop, staleRider, gpsWeak, arrivingM, nameOf, units = 'km' }: LiveStatusInput): LiveStatus {
   const who = nameOf ?? shortId;
   if (sosFrom) {
     return { key: 'sos', tone: 'red', icon: 'warn', title: 'SOS', subtitle: `${who(sosFrom)} needs help` };
@@ -159,6 +164,13 @@ export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, e
     return {
       key: 'gps-weak', tone: 'yellow', icon: 'gps',
       title: 'GPS weak', subtitle: 'Position is a dead-reckoned guess',
+    };
+  }
+  if (arrivingM != null && arrivingM <= ARRIVING_PLATE_M) {
+    return {
+      key: 'arriving', tone: 'green', icon: 'check',
+      title: `Arriving ∙ ${formatShortDistance(Math.max(0, arrivingM), units)}`,
+      subtitle: 'Your destination is just ahead',
     };
   }
   if (hazard) {

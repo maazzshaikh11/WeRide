@@ -48,6 +48,7 @@ export function routeProgress(
   pathPairs: number[][] | null | undefined,
   pos: { lat: number; lng: number } | null | undefined,
   etaMinutesTotal: number | null | undefined,
+  steps?: readonly TurnStep[] | null,
 ): RouteProgress | null {
   if (!pathPairs || !pos) return null;
   const path = pairsToPoints(pathPairs);
@@ -57,10 +58,14 @@ export function routeProgress(
   const along = distanceAlongPathKm(path, pos);
   const coveredKm = along == null || !Number.isFinite(along) ? 0 : Math.max(0, Math.min(totalKm, along));
   const remainingKm = Math.max(0, totalKm - coveredKm);
-  const remainingMin =
+  // B1: prefer the SERVER's per-step drive times for the part still ahead. The
+  // proportional share assumes uniform speed across the whole route, which is
+  // wrong the moment the tall end of the route is a fast road.
+  const proportional =
     etaMinutesTotal != null && Number.isFinite(etaMinutesTotal) && etaMinutesTotal > 0
       ? Math.max(0, (remainingKm / totalKm) * etaMinutesTotal)
       : null;
+  const remainingMin = remainingMinutesFromSteps(steps, coveredKm * 1000, proportional);
   return { coveredKm, remainingKm, totalKm, remainingMin };
 }
 
@@ -238,6 +243,44 @@ export function formatTurnDistance(m: number): string {
 /** Further than this from the drawn route counts as "off the road". */
 export const OFF_ROUTE_THRESHOLD_M = 30;
 
+/**
+ * B1: the off-route threshold belongs to the rider's speed and fix quality, not
+ * to a constant. At 30 m/s a 30 m deviation is one second of riding; with a 20 m
+ * fix a 30 m threshold is inside the noise. max(30, 2 x accuracy, 2.5 x speed).
+ */
+export function offRouteThresholdM(speedMps: number, accuracyM = 0): number {
+  const v = Number.isFinite(speedMps) ? Math.max(0, speedMps) : 0;
+  const acc = Number.isFinite(accuracyM) ? Math.max(0, accuracyM) : 0;
+  return Math.max(OFF_ROUTE_THRESHOLD_M, 2 * acc, 2.5 * v);
+}
+
+/**
+ * B1: remaining time from the SERVER's step drive times, prorating the step the
+ * rider is currently inside. Null-safe: falls back to `fallbackMin` when the
+ * route carries no steps (the straight-line estimator, old routes).
+ */
+export function remainingMinutesFromSteps(
+  steps: readonly TurnStep[] | null | undefined,
+  alongM: number,
+  fallbackMin: number | null,
+): number | null {
+  if (!steps || steps.length === 0) return fallbackMin;
+  let accM = 0;
+  let seconds = 0;
+  const at = Number.isFinite(alongM) ? Math.max(0, alongM) : 0;
+  for (const step of steps) {
+    const start = accM;
+    const end = accM + Math.max(0, step.distance || 0);
+    accM = end;
+    if (end <= at) continue;
+    const remainingInStep = start < at ? end - at : end - start;
+    const share = step.distance > 0 ? remainingInStep / step.distance : 1;
+    seconds += Math.max(0, step.driveTime || 0) * share;
+  }
+  if (seconds <= 0) return fallbackMin;
+  return seconds / 60;
+}
+
 /** The rider must stay off the road this long before we re-route (a wrong lane is not a detour). */
 export const OFF_ROUTE_HOLD_MS = 5000;
 
@@ -260,7 +303,7 @@ export interface OffRouteWatcher {
    * True once the rider has been off the drawn route for the whole hold window.
    * False while they are on it (and while the deviation is still a blip).
    */
-  update(pathPairs: number[][] | null | undefined, pos: { lat: number; lng: number } | null | undefined, nowMs?: number): boolean;
+  update(pathPairs: number[][] | null | undefined, pos: { lat: number; lng: number } | null | undefined, nowMs?: number, overrideThresholdM?: number): boolean;
   /** Forget the current deviation streak (a new route starts a new judgement). */
   reset(): void;
 }
@@ -279,13 +322,14 @@ export function createOffRouteWatcher(
   let offSince: number | null = null;
 
   return {
-    update(pathPairs, pos, nowMs: number = Date.now()): boolean {
+    update(pathPairs, pos, nowMs: number = Date.now(), overrideThresholdM?: number): boolean {
       const deviation = deviationFromPath(pathPairs, pos);
       if (deviation == null) {
         offSince = null;
         return false;
       }
-      if (deviation <= thresholdM) {
+      const threshold = overrideThresholdM ?? thresholdM;
+      if (deviation <= threshold) {
         offSince = null;
         return false;
       }

@@ -830,3 +830,15 @@ Sanity before build: tsc + lint clean, 129/129 map/tracking suites, 182/182 trac
 80 307 560 bytes, built 2026-11-07 14:41, contains 2 `classes*.dex` (valid zip). The Kotlin
 change compiled in the same task (`:app:compileReleaseKotlin` exit 0). **Installation and
 every device item remain UNVERIFIED.**
+
+### B1 — step ETA, speed-scaled off-route, arrival HUD
+
+**ETA:** `remainingMinutesFromSteps()` walks the server's `turn_steps`, prorates the step the rider is inside, and sums only what is ahead — the old number scaled the whole-route ETA by the remaining *share*, which assumes uniform speed. Falls back to the proportional value when a route has no steps (the two-point straight-line estimator), so the HUD keeps its "estimated" honesty.
+
+**Off-route:** threshold `max(30 m, 2 × accuracy, 2.5 × speed)` per call, 5 s hold unchanged. At 20 m/s the old 30 m was one second of riding; with a 20 m fix it was inside the noise. The parked-bike guard (only judge while moving) is untouched.
+
+**Arrival HUD:** a green `arriving` plate inside 200 m ("Arriving · 150 m"), below `gps-weak` so a dead-reckoned position never claims arrival. The Arrive screen still owns the actual arrival.
+
+**Validation:** 5/5 new tests (proration at 0/50/100 %, fallback, threshold math, plate priority, 5 s hold); `mapScreen`/`liveFlow`/`navState` 76/76; tsc + lint clean.
+
+**Device: UNVERIFIED.**

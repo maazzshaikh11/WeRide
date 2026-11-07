@@ -726,3 +726,18 @@ Gate: ON p95 ≤ OFF p95 + 0.5 m in **every** window, plus cruise p95 ≤ v·0.3
 Along-track is unchanged by these (it is the C1/motion-model path): S11 displayed along p95 7.3 m. `nav.pipeline` is still **OFF**; nothing ships.
 
 **Not done:** (d) the radius×hold sweep {1.5,2,2.5,3} × {4,6,8,10} over S6/S11/S15 — the values above use 2.5×/8 s and are the first working point, not a tuned optimum.
+
+
+### A2 — nav.pipeline ON (the shared state now drives the camera and the marker)
+
+`nav.pipeline` is **ON**. The follow camera aims at the chase **target** (the one-interval
+prediction) and the own marker draws the eased point — both from the same `NavState`, so
+there is one predictor and no compounded latency. `liveFlow` camera tests now pin the M1
+contract with `setFlagOverride('nav.pipeline', false)`; the ON contract is covered by
+`navState`, `navS6`, `navIntegration`.
+
+Numbers with the flag ON: S6 100 % not captured (noise-free) / 90 % noisy, S11 cross
+p95 0 m (max 5.9), S15 0 captures, S1 displayed along p95 3.8 m, G1–G3 green,
+liveFlow 35/35, tracking 182/182, tsc + lint clean.
+
+**Device: UNVERIFIED.** The next APK is the first with the pipeline on.

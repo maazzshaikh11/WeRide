@@ -60,8 +60,8 @@ export function Vignettes() {
   );
 }
 
-export function SideButton({ icon, label, onPress, active, accessibilityLabel, testID }: {
-  icon: IconName; label: string; onPress: () => void; active?: boolean; accessibilityLabel: string; testID?: string;
+export function SideButton({ icon, label, onPress, onLongPress, active, accessibilityLabel, testID }: {
+  icon: IconName; label: string; onPress: () => void; onLongPress?: () => void; active?: boolean; accessibilityLabel: string; testID?: string;
 }) {
   const { road, roadType } = useTheme();
   const { sideBtn } = useLiveLayout();
@@ -71,6 +71,7 @@ export function SideButton({ icon, label, onPress, active, accessibilityLabel, t
   return (
     <PressableScale
       onPress={onPress}
+      onLongPress={onLongPress}
       haptic="select"
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}

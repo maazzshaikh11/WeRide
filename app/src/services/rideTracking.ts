@@ -22,6 +22,7 @@ import { getLocationSocket } from './socketService';
 import { OwnLocationPublisher, isUsableOwnFix } from './ownLocationPublisher';
 import { rideRecorder } from './rideRecorder';
 import { noteAnyFix } from './sosFlowService';
+import { bump, noteMockLocation } from './mapDiagnostics';
 import { requestSmsPermission } from './sosSms';
 import { useRidersStore } from '../store/ridersStore';
 import { useToastStore } from '../store/toastStore';
@@ -113,6 +114,7 @@ export async function startRideTracking(opts: {
       routeState.setLastValidLocation(fix);
       // the ride recorder takes the same trusted fixes (1 Hz)
       rideRecorder.onOwnFix(fix);
+      bump('fixes.accepted');
     },
   );
 
@@ -130,6 +132,7 @@ export async function startRideTracking(opts: {
     // Escape hatches (item 0): each restores the pre-APK behaviour when OFF.
     realDt: flag('tracking.realDt'),
     cleanInput: flag('tracking.cleanInput'),
+    onMockLocation: noteMockLocation,
   });
   active = { groupId, uid, service };
 

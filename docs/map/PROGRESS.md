@@ -96,11 +96,10 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 
 ## E — diagnostics
 
-- [ ] **s2** diagnostics screen: last 50 errors, breaker log, effective flags, Safe Mode
-      toggle entry point, counters, Copy < 8 KB encoded, no credentials/precise history.
-- [ ] **E2** mock-location: bounded diagnostic event + one-time rider notice
-      ("Mock location detected: your position is not being shared"), wording matched to
-      actual behaviour; document external GNSS/mock-provider delivery.
+- [x] **s2** diagnostics screen: last 50 errors, breaker log, effective flags, Safe Mode
+      toggle, counters, Copy < 8 KB encoded (TextEncoder), long-press compass entry.
+- [x] **E2** mock-location event + one-time notice; wording matches (rejected, never fused/published);
+      external mock-provider delivery documented on the diagnostics screen.
 
 ## M3 — own marker (separate items)
 

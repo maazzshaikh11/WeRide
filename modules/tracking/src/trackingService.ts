@@ -70,6 +70,8 @@ export interface TrackingServiceParams {
   realDt?: boolean;
   /** Item 0: drop hopeless/stale fixes (default) or fuse everything the consensus allows. */
   cleanInput?: boolean;
+  /** E: called once per rejected mock-provider fix (the rider notice + counter). */
+  onMockLocation?: () => void;
 }
 
 /** One accepted raw fix, kept for the speed / stillness judgement. */
@@ -161,6 +163,7 @@ export class TrackingService {
   private _lastAcceptedAtMs = 0;
   /** Item 1: true while the last accepted fix was a rescued hopeless one. */
   private _gpsWeak = false;
+  private _onMockLocation: (() => void) | null;
   private _imuMissingTicks = 0;
   private _hold: { lat: number; lng: number } | null = null;
   private _holdFix: boolean;
@@ -232,6 +235,7 @@ export class TrackingService {
     this._predictPublish = params.predictPublish ?? false;
     this._realDt = params.realDt !== false;
     this._cleanInput = params.cleanInput !== false;
+    this._onMockLocation = params.onMockLocation ?? null;
   }
 
   private _startPromise?: Promise<boolean>;
@@ -333,6 +337,7 @@ export class TrackingService {
           this._mockedFix = meta?.mocked === true;
           if (this._mockedFix) {
             this._outlierFix = true;
+            this._onMockLocation?.();
             return;
           }
           this._fixHistory.push({ lat, lng, accuracyM: meta?.accuracyM ?? 0, atMs: Date.now() });

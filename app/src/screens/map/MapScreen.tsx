@@ -41,6 +41,7 @@ import { useRidersStore } from '../../store/ridersStore';
 import { useCrewNoticeStore } from '../../store/crewNoticeStore';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useToastStore } from '../../store/toastStore';
+import { onMockLocation } from '../../services/mapDiagnostics';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { getToggleAvoidHazards } from './overlays/routeControls';
 import LivePill from '../../components/LivePill';
@@ -163,6 +164,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const ride = useRidesStore((s) => s.rides.find((r) => r.id === groupId) ?? null);
   const profiles = useProfileStore((s) => s.byId);
   const push = useToastStore((s) => s.push);
+  // E: a mocked fix is rejected, never fused — tell the rider once.
+  useEffect(() => onMockLocation(() => push('Mock location detected: your position is not being shared', 'warn')), [push]);
   const crewNotice = useCrewNoticeStore((s) => s.notice);
   const insets = useSafeAreaInsets();
   const { road, scheme, roadType } = useTheme();
@@ -1101,6 +1104,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
               );
               setMapHeading(0);
             }}
+            onLongPress={() => navigation?.navigate?.('Diagnostics')}
             accessibilityLabel="Compass: reset the map to north"
             testID="side-compass"
           />

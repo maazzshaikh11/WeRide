@@ -37,6 +37,7 @@ export type RootStackParamList = {
   // road
   Meetup: { groupId: string };
   Live: { groupId: string };
+  Diagnostics: undefined;
   Stop: { groupId: string; stopId?: string };
   Arrive: { groupId: string };
 };

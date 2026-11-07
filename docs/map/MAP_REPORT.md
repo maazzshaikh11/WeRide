@@ -635,3 +635,15 @@ Five changes since the last installed APK had no kill switch. All are now flags,
 **Harness:** the IMU is now fed the real longitudinal acceleration for the interval the next tick integrates (it was `pushImu(0, 0)` — telling the filter a braking rider was still at full speed).
 
 **Re-measured D1 (post-fix):** holdFix ON still has **0** truth-criterion violations in all four runs; OFF now has 1 (S3 imu) and 3 (S3 noimu) with 51–60 m catch-ups. `tracking.holdFix` stays ON.
+
+### E — diagnostics MVP (s2)
+
+**Added:** `services/mapDiagnostics.ts` (bounded ring buffer of the last 50 errors, counters, one-time mock-location event, `diagnosticsText()`), `screens/map/DiagnosticsScreen.tsx`, registered as `Diagnostics`, opened by **long-pressing the compass** (deliberate, no visible UI change).
+
+**Contents:** effective flag values (base + Safe Mode + breaker reason), Safe Mode switch (persisted), breaker log (last 10), counters, last errors, mock-location explanation, one Copy button. The copy is capped at **8 192 bytes measured with `TextEncoder`**, dropping the oldest errors first and then truncating on a code-point boundary.
+
+**Mock location:** the service still rejects a `mocked` fix before the consensus and now calls `onMockLocation`; `rideTracking` bumps the counter and the map shows the one-time toast *"Mock location detected: your position is not being shared"* — the wording matches the code (the fix is never fused or published). The screen also documents that some Android GNSS integrations deliver positions through the mock-provider API.
+
+**Validation:** 3/3 tests — 50 × 400-byte errors stay under 8 KB and keep the newest; Safe Mode flips every post-M1 flag off while `camera.controller` stays on; the screen renders the counter and the notice. `mapScreen`/`liveFlow` 55/55 still green. Also removed a pre-existing lint error (`flushCount` dead `let` in `mapDebugLog.ts`).
+
+**Not done:** no error capture outside the map error boundary (a global JS handler is a separate decision), and the ride recorder's 1 Hz history is not included (privacy).

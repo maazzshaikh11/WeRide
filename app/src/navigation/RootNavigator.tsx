@@ -33,6 +33,7 @@ import DisplayScreen from '../screens/garage/DisplayScreen';
 import PrivacyScreen from '../screens/garage/PrivacyScreen';
 import MeetupScreen from '../screens/road/MeetupScreen';
 import MapScreen from '../screens/map/MapScreen';
+import DiagnosticsScreen from '../screens/map/DiagnosticsScreen';
 import StopScreen from '../screens/road/StopScreen';
 import ArriveScreen from '../screens/road/ArriveScreen';
 
@@ -77,6 +78,7 @@ export default function RootNavigator() {
 
       <Stack.Screen name="Meetup" component={MeetupScreen} />
       <Stack.Screen name="Live" component={MapScreen} options={{ ...TransitionPresets.ModalFadeTransition, gestureEnabled: false }} />
+      <Stack.Screen name="Diagnostics" component={DiagnosticsScreen} options={{ title: 'Diagnostics' }} />
       <Stack.Screen name="Stop" component={StopScreen} options={{ ...TransitionPresets.ModalFadeTransition, gestureEnabled: false }} />
       <Stack.Screen name="Arrive" component={ArriveScreen} options={{ ...TransitionPresets.ModalFadeTransition, gestureEnabled: false }} />
     </Stack.Navigator>

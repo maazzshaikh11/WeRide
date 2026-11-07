@@ -4,6 +4,7 @@
  * throws, and logs once so the failure is visible in a device log.
  */
 import React from 'react';
+import { recordError } from '../../services/mapDiagnostics';
 
 interface Props {
   /** Shown when a child threw; defaults to nothing. */
@@ -24,6 +25,7 @@ export default class MapErrorBoundary extends React.Component<Props, State> {
 
   componentDidCatch(error: unknown, info: React.ErrorInfo): void {
     console.warn('[map] overlay crashed, hiding it:', String(error), info.componentStack);
+    recordError('overlay', error);
   }
 
   render(): React.ReactNode {

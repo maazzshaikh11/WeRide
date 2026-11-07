@@ -32,6 +32,10 @@ backlog and must not be touched.
 - [~] **B5** voice guidance shipped OFF (own Kotlin TTS + scheduler + settings toggle);
       audible check pending a device run.
 
+## Feature batch (independent of the camera/tracking)
+
+- [x] **F1** auto day/night map style: on-device sunrise/sunset, Settings Auto/Light/Dark/App theme (default app theme).
+
 ## Backlog — do not touch
 
 Search / saved places, auto day/night, offline packs, traffic, satellite, any further

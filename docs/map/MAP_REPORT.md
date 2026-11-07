@@ -1072,3 +1072,13 @@ i.e. never in the clean APK. What remains OFF is either **not built** or **QA-on
 
 Everything else — snap, camera, own marker, crew layer, strip, chips, focus, zoom,
 alternates, weak GPS, free-snap, voice, tracking reliability — is **ON and wired**.
+
+### Feature 1 — auto day/night map style
+
+`utils/sunTimes.ts` computes sunrise/sunset on device from position + date (standard solar position, no network, no dependency; polar day returns null → treated as day). `services/mapScheme.ts` persists the choice and resolves it: **Auto** (light after sunrise, dark after sunset), **Light**, **Dark**, **Follow app theme** — default is app theme so an existing rider sees no change.
+
+MapScreen draws `OLA_STYLE_NAMES[mapScheme]` and re-evaluates once a minute (a single `setInterval`, no per-frame work). Settings → Display → **Map style** segmented control. Camera, nav pipeline, marker, tracking and tuning constants untouched.
+
+**Validation:** 5/5 (Pune equinox sunrise ~06:40 / sunset ~18:45 ±15 min; noon daylight, midnight not; null position and polar day → day; mode persistence and all four resolutions). Map/live suites 64/64; tsc + lint clean.
+
+**Device: UNVERIFIED** (visual check at dusk is a device item).

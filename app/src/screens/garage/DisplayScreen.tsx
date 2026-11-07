@@ -11,6 +11,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { useThemeStore } from '../../theme/themeStore';
 import { usePrefsStore } from '../../store/prefsStore';
 import { isVoiceMuted, setVoiceMuted } from '../../services/voiceGuidance';
+import { MAP_STYLE_LABELS, MAP_STYLE_MODES, MapStyleMode, getMapStyleMode, setMapStyleMode } from '../../services/mapScheme';
 import { useToastStore } from '../../store/toastStore';
 import type { RoadTheme, Units } from '../../models/domain';
 import SubScreen, { FieldLabel, NavLike } from './parts/SubScreen';
@@ -65,6 +66,22 @@ export default function DisplayScreen({ navigation }: { navigation?: NavLike }) 
         <Swatch id={themeId} />
         <Text style={[type.sm, { flex: 1 }]}>{THEME_LABELS[themeId].blurb}</Text>
       </View>
+
+      <FieldLabel>Map style</FieldLabel>
+      <Segmented
+        options={MAP_STYLE_MODES.map((m) => ({ value: m, label: MAP_STYLE_LABELS[m] }))}
+        value={getMapStyleMode()}
+        onChange={(mode) => {
+          setMapStyleMode(mode as MapStyleMode);
+          // Force a re-render so the selected pill moves.
+          useThemeStore.setState({});
+        }}
+        testID="seg-map-style"
+      />
+      <Text style={[type.sm, { marginTop: 8 }]}>
+        Auto follows the sun where you are (no network): light after sunrise, dark after sunset. App theme follows
+        the garage theme.
+      </Text>
 
       <FieldLabel>Road theme</FieldLabel>
       <Segmented options={ROAD} value={prefs.road} onChange={(v) => setPref('road', v)} testID="seg-road" />

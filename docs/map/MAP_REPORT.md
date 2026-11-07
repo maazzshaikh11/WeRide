@@ -1267,3 +1267,21 @@ a start dot and a proper teardrop **destination pin** instead of the old square.
 no key, no network — deliberately a sketch, so it never pretends to be imagery.
 
 **Validation:** log/recap/map suites 64/64, full suite green.
+
+### Fix — a U-turn showed a right arrow
+
+`turnIcon` looked for `maneuverType === 'uturn'` or a modifier containing the literal
+`u-turn`; Ola spells it `uturn` (no hyphen) or only says it in the instruction ("Make a
+U-turn onto …"). The geometry fallback then scored the drawn U-turn as two 90° bends and
+returned a right arrow.
+
+The U-turn check now normalises the type/modifier and scans the instruction
+(`/u[\s-]?turn|make a u\b|reverse direction/`) before any angle heuristic. Four tests: the
+no-hyphen modifier, instruction-only, a genuine right turn (still `aright`), and
+arrive/roundabout unchanged.
+
+**Note on Ola static maps (previous question):** Ola **does** sell a Static Maps product
+(₹0 up to 100k/month) and the endpoint `https://api.olamaps.io/tiles/v1/staticmap` exists —
+it validates `size` then `marker`, but the public docs do not show the marker syntax and
+every documented-style variant returns 400. Getting it working needs the logged-in API
+reference (or support), so the on-device sketch remains the shipped thumbnail for now.

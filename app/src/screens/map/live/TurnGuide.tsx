@@ -23,11 +23,15 @@ import { CAP } from '../../../theme/textPolicy';
  * (no live position) falls back to the modifier text.
  */
 export function turnIcon(step: TurnStep, angleDeg?: number | null): IconName {
-  const t = step.maneuverType;
-  const m = step.modifier ?? '';
+  const t = (step.maneuverType ?? '').toLowerCase();
+  const m = (step.modifier ?? '').toLowerCase();
+  // Providers spell it "uturn", "u-turn" or only say it in the instruction
+  // ("Make a U-turn onto …"). The geometry alone is not enough: a U-turn drawn as
+  // two 90° bends scored as a plain right turn and the rider saw a right arrow.
+  const text = `${t} ${m} ${step.instruction ?? ''}`.toLowerCase();
+  if (/u[\s-]?turn|make a u\b|reverse direction/.test(text)) return 'auturn';
   if (t === 'arrive') return 'pin';
   if (t === 'roundabout' || t === 'rotary' || t === 'exit roundabout' || t === 'roundabout turn' || m.includes('roundabout')) return 'aroundb';
-  if (t === 'uturn' || m.includes('u-turn') || m.includes('reverse')) return 'auturn';
   if (angleDeg != null) return turnIconForAngle(angleDeg);
   if (m.includes('left')) return 'aleft';
   if (m.includes('right')) return 'aright';

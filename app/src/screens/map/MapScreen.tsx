@@ -70,7 +70,8 @@ import { useStopsStore } from '../../store/stopsStore';
 import { Button, Icon, PressableScale, Sheet } from '../../ui';
 import { fitPadding, planFitCenter } from '../../utils/mapFit';
 import { isStraightLineEstimate, nextTurn, routeProgress } from '../../utils/routeProgress';
-import { offScreenChips } from './live/liveGeometry';
+import { offScreenChips, riderStrip } from './live/liveGeometry';
+import { RiderStrip } from './live/RiderStrip';
 import { pushBatch, recordSnap, recordSnapFailure, requestSnap, resetSnapSession, snapDue, snapOffset, snapOffsetAt } from '../../utils/freeSnap';
 import { ROUTING_BASE_URL } from '../../services/endpoints';
 import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
@@ -940,6 +941,44 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     return offScreenChips(lastValidLocation, others, { ...chipBounds, width, height });
   }, [chipBounds, lastValidLocation, riders, userId]);
 
+  const sosRiderIds = useMemo(() => sosEvents.filter((e) => !e.resolved).map((e) => e.rider_id), [sosEvents]);
+
+  // B3.3: one focus path for chips, strip and avatars. The controller owns the
+  // write; the 8 s auto-return and any gesture/FOLLOW bring the camera home.
+  const focusRider = useCallback(
+    (riderId: string) => {
+      const entry = riders.get(riderId);
+      if (!entry) return;
+      controllerRef.current?.move(
+        {
+          centerCoordinate: [entry.location.lng, entry.location.lat],
+          zoomLevel: FOLLOW_ZOOM,
+          pitch: FOLLOW_PITCH,
+          heading: entry.location.heading_deg ?? 0,
+          animationDuration: T.REENTRY_MS,
+          animationMode: 'easeTo',
+        },
+        { mode: `RIDER_FOCUS:${riderId}`, trigger: 'rider-chip' },
+      );
+      armAutoReturn();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- armAutoReturn is stable for a ride
+    [riders],
+  );
+  const strip = useMemo(() => {
+    if (!flag('crew.strip') || !lastValidLocation) return { entries: [], overflow: 0 };
+    const others = Array.from(riders.entries())
+      .filter(([id]) => id !== userId)
+      .map(([riderId, entry]) => ({ riderId, location: entry.location }))
+      .filter((r) => r.location && Number.isFinite(r.location.lat) && Number.isFinite(r.location.lng));
+    return riderStrip(
+      lastValidLocation,
+      others,
+      route?.path_points as unknown as Array<[number, number]> | undefined,
+      sosRiderIds,
+    );
+  }, [riders, userId, lastValidLocation, route?.path_points, sosRiderIds]);
+
   const status = liveStatus({
     own,
     others,
@@ -956,7 +995,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     nameOf,
     units,
   });
-  const sosRiderIds = useMemo(() => sosEvents.filter((e) => !e.resolved).map((e) => e.rider_id), [sosEvents]);
   // Looking at an SOS: fit rider → SOS once, per SOS id (the rider glances then keeps riding).
   const lastFitSos = useRef<string | null>(null);
   useEffect(() => {
@@ -1204,20 +1242,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
               <Pressable
                 key={c.riderId}
                 style={[styles.riderChip, { left: c.edgeX * width - 28, top: c.edgeY * height - 28 }]}
-                onPress={() => {
-                  controllerRef.current?.move(
-                    {
-                      centerCoordinate: [entry.location.lng, entry.location.lat],
-                      zoomLevel: FOLLOW_ZOOM,
-                      pitch: FOLLOW_PITCH,
-                      heading: entry.location.heading_deg ?? 0,
-                      animationDuration: T.REENTRY_MS,
-                      animationMode: 'easeTo',
-                    },
-                    { mode: `RIDER_FOCUS:${c.riderId}`, trigger: 'rider-chip' },
-                  );
-                  armAutoReturn();
-                }}
+                onPress={() => focusRider(c.riderId)}
                 accessibilityRole="button"
                 accessibilityLabel={`Focus ${nameOf(c.riderId)}, ${label} away`}
                 testID={`rider-chip-${c.riderId}`}
@@ -1380,6 +1405,13 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           <RiderInfoCard />
         </ScrollView>
       </View>
+
+      {/* B3.2: rider strip — leader first, SOS pinned, hidden on a solo ride. */}
+      {flag('crew.strip') && strip.entries.length > 0 ? (
+        <View style={{ position: 'absolute', left: layout.sideMargin, right: layout.sideMargin, bottom: controlsBottom + ctlH + ROUTE_SHEET_HANDLE_H + 96, zIndex: 21 }} pointerEvents="box-none">
+          <RiderStrip entries={strip.entries} overflow={strip.overflow} nameOf={nameOf} onFocus={focusRider} />
+        </View>
+      ) : null}
 
       {/* Speed, ETA, distance left — tap for route details (opens the bottom sheet) */}
       <View style={{ position: 'absolute', left: layout.sideMargin, right: layout.sideMargin, bottom: controlsBottom + ctlH + ROUTE_SHEET_HANDLE_H, zIndex: 20 }} pointerEvents="box-none">

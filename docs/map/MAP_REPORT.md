@@ -911,3 +911,11 @@ Tapping a chip issues one `RIDER_FOCUS:<id>` camera write through the controller
 **Flag:** `nav.freeSnap` **ON**. Tests: 8/8 freeSnap, server 293/293 (quota math), diagnostics line covered.
 
 **Device: UNVERIFIED.** What to watch on the ride: the puck should hold the road while free-riding, and Diagnostics should show calls climbing ~6/min, not ~12.
+
+### B3.2 — rider strip (`crew.strip` ON)
+
+Collapsible row of crew avatars, **leader first by along-route position**; gap to self is the along-route difference (straight-line fallback when either is >100 m off the line, and those riders sort last). **SOS pinned first and drawn red.** Collapsed shows 3 + a `+N` overflow chip; beyond 8 entries the rest collapse into overflow. Hidden entirely on a solo ride. Tap → the same `focusRider()` path as the off-screen chips.
+
+**Validation:** 4/4 strip tests (ordering/gap, SOS pinning, off-route fallback + last, overflow + solo); map/live suites 66/66; tsc + lint clean.
+
+**Device: UNVERIFIED.**

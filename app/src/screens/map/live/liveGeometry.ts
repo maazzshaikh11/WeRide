@@ -142,6 +142,62 @@ export interface LiveStatusInput {
 
 const shortId = (id: string) => `Rider ${id.slice(-4)}`;
 
+import { distanceAlongPathKm, distanceToPathM } from '../../../utils/routeGeo';
+
+/** B3.2: one rider in the strip, ordered leader-first. */
+export interface StripEntry {
+  riderId: string;
+  /** Metres along the route (null when off route or no route). */
+  alongM: number | null;
+  /** Gap to the rider's own position, metres. */
+  gapM: number;
+  sos: boolean;
+}
+
+/**
+ * B3.2: the rider strip. SOS riders are pinned first (and drawn red); everyone
+ * else is ordered by progress along the route (leader first). Off-route riders
+ * fall back to straight-line gap and sit after the on-route ones. A solo ride
+ * returns an empty list, which is how the caller hides the strip.
+ */
+export function riderStrip(
+  own: LatLng | null,
+  riders: ReadonlyArray<{ riderId: string; location: LatLng }>,
+  routePath: ReadonlyArray<readonly [number, number]> | null | undefined,
+  sosIds: ReadonlyArray<string>,
+  max = 8,
+): { entries: StripEntry[]; overflow: number } {
+  if (!own || riders.length === 0) return { entries: [], overflow: 0 };
+  const path = routePath ? routePath.map(([lat, lng]) => ({ lat, lng })) : null;
+  const alongOf = (p: LatLng): number | null => {
+    if (!path || path.length < 2) return null;
+    // A rider 100 m+ off the line has no meaningful along-route position: the
+    // projection would still return a number, which would sort them as if they
+    // were on the route.
+    const off = distanceToPathM(p, path);
+    if (off != null && off > 100) return null;
+    const km = distanceAlongPathKm(path, p);
+    return km == null ? null : km * 1000;
+  };
+  const ownAlong = alongOf(own);
+  const rows: StripEntry[] = riders.map((r) => {
+    const alongM = alongOf(r.location);
+    const gapM =
+      ownAlong != null && alongM != null
+        ? Math.abs(alongM - ownAlong)
+        : haversineMeters(own.lat, own.lng, r.location.lat, r.location.lng);
+    return { riderId: r.riderId, alongM, gapM, sos: sosIds.includes(r.riderId) };
+  });
+  rows.sort((a, b) => {
+    if (a.sos !== b.sos) return a.sos ? -1 : 1; // SOS pinned first
+    if (a.alongM != null && b.alongM != null) return b.alongM - a.alongM; // leader first
+    if (a.alongM != null) return -1; // on-route before off-route
+    if (b.alongM != null) return 1;
+    return b.gapM - a.gapM;
+  });
+  return { entries: rows.slice(0, max), overflow: Math.max(0, rows.length - max) };
+}
+
 /** B3: a crew member who is outside the viewport gets an edge chip. */
 export interface OffScreenChip {
   riderId: string;

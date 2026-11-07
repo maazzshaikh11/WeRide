@@ -842,3 +842,13 @@ every device item remain UNVERIFIED.**
 **Validation:** 5/5 new tests (proration at 0/50/100 %, fallback, threshold math, plate priority, 5 s hold); `mapScreen`/`liveFlow`/`navState` 76/76; tsc + lint clean.
 
 **Device: UNVERIFIED.**
+
+### B2 — Ola freeSnap: server proxy + client ready, **flag OFF (blocker)**
+
+**Capability verified:** Ola Maps documents `GET https://api.olamaps.io/routing/v1/snapToRoad?points=lat,lng|…&enhancePath=false&api_key=…` with an `X-Request-Id` header (maps.olakrutrim.com/docs/roads-apis/snap-to-road-api). The server already holds `OLA_MAPS_API_KEY` (never in the APK).
+
+**Server:** `providers/ola_snap_provider.js` + `POST /snap` (auth + its own rate-limit bucket). Batches at the documented 100 points, retries 429 twice with backoff, 8 s timeout, and parses the body defensively (`snappedPoints[].location`, `snapped_points`, or GeoJSON `features`; `originalIndex` restores order). An unrecognised body, a 4xx/5xx or a timeout returns `null` → **503**, never a fabricated position. 7 new `node --test` cases; server suite **291/291**.
+
+**Client:** `utils/freeSnap.ts` — bounded batch (100), offset clamped to 25 m, exponential decay with a 10 s tau, hard staleness at 5 s, one 429 retry, wrong-length responses rejected. 4/4 tests.
+
+**Blocker (recorded, not worked around):** the provider's **response body could not be verified live** from this environment — the parse handles the three plausible shapes, but until one run with the real key confirms which one Ola returns, wiring the offset into the puck would be guessing. **`nav.freeSnap` stays OFF.** The one-line unblock: run `POST /snap` against the live server with 3 points, then confirm/repair `parseSnapResponse` and flip the flag.

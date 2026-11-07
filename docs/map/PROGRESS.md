@@ -30,7 +30,7 @@ A `[x]` means implemented **and** its stated gate passed.
 ## PHASE B — after A8
 
 - [x] **B1** ETA from remaining step durations; speed-scaled off-route threshold; arrival HUD.
-- [ ] **B2** Ola freeSnap for off-route riding (server proxy, batched, 429 backoff).
+- [ ] **B2** Ola freeSnap — server proxy + client built and tested; **BLOCKED: response body unverified against the live key, flag OFF**. Unblock: one live `POST /snap` with 3 points.
 - [ ] **B3** Off-screen rider indicators; rider strip; `RIDER_FOCUS`.
 - [ ] **B4** Alternates drawn and previewable (local preview only).
 - [ ] **B5** Voice guidance (dependency check; skip if it fails).

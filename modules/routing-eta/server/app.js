@@ -8,6 +8,7 @@ import http from 'http';
 import { Server } from 'socket.io';
 
 import { handleRoute } from './astar.js';
+import { snapToRoad } from './providers/ola_snap_provider.js';
 import { handleFlSubmit, handleFlGlobal } from './fl_proxy.js';
 import { voxTurnHandler } from './vox_turn.js';
 import { setupVoxSignaling } from './vox_signaling.js';
@@ -54,6 +55,8 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
 
   const auth = requireAuth({ authFail, trustProxy: config.trustProxy });
   const routeLimit = rateLimitByUid(new KeyedLimiter(config.limits.route));
+  // B2: snap has its own bucket so a rider off-route cannot eat the route quota.
+  const snapLimit = rateLimitByUid(new KeyedLimiter(config.limits.route));
   const flSubmitLimit = rateLimitByUid(new KeyedLimiter(config.limits.flSubmit));
   const flGlobalLimit = rateLimitByUid(new KeyedLimiter(config.limits.flGlobal));
   const turnLimit = rateLimitByUid(new KeyedLimiter(config.limits.turn));
@@ -63,6 +66,23 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
 
   // Routing/ETA API (Person C)
   app.post('/route', auth, routeLimit, json, requireGroupMembership(), handleRoute);
+
+  // B2: Ola SnapToRoad proxy. The provider key stays server-side; the client only
+  // ever sends points. Null (unconfigured/rejected) is an honest 503, never a
+  // fabricated snapped position.
+  app.post('/snap', auth, snapLimit, json, async (req, res) => {
+    const points = Array.isArray(req.body?.points) ? req.body.points : null;
+    if (!points || points.length === 0 || points.length > 500) {
+      res.status(400).json({ error: 'points must be 1..500 [{lat,lng}]' });
+      return;
+    }
+    const snapped = await snapToRoad(points, { requestId: req.uid ? `u-${req.uid}` : undefined });
+    if (!snapped) {
+      res.status(503).json({ error: 'snap unavailable' });
+      return;
+    }
+    res.json({ points: snapped });
+  });
 
   // FL aggregation proxy (Person D). The submitting identity is the verified uid, never the body's claim.
   app.post(

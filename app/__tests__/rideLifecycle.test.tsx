@@ -160,24 +160,24 @@ describe('RideLifecycleBridge', () => {
     act(() => t.unmount());
   });
 
-  it('the ride service runs while this phone is on a live ride, and stops when it is not', () => {
+  it('the ride service runs while this phone is on an active ride (meetup or live), and stops when it is not (A5)', () => {
     const nativeService = { start: jest.fn(), stop: jest.fn() };
     (NativeModules as any).WeRideRideService = nativeService;
     let t: any;
     act(() => { t = create(<RideLifecycleBridge />); });
 
-    // The ride is 'meetup' in the beforeEach: no live ride → the service is stopped.
-    expect(nativeService.start).not.toHaveBeenCalled();
-    expect(nativeService.stop).toHaveBeenCalled();
-
-    // The ride goes live → the service starts (the "Ride in progress" notification).
-    act(() => useRidesStore.setState({ rides: [ride({ status: 'live' })] }));
+    // The ride is 'meetup' in the beforeEach: tracking runs from the meetup, so
+    // the service must already be up (A5: the service matches tracking exactly).
     expect(nativeService.start).toHaveBeenCalledTimes(1);
     expect(nativeService.start.mock.calls[0][0]).toContain('Ride in progress');
 
-    // The rider leaves the ride → the service stops again.
+    // The ride goes live → no new start (same active ride, one effect).
+    act(() => useRidesStore.setState({ rides: [ride({ status: 'live' })] }));
+    expect(nativeService.start).toHaveBeenCalledTimes(1);
+
+    // The rider leaves the ride → the service stops.
     act(() => useAppStore.setState({ groupId: null }));
-    expect(nativeService.stop).toHaveBeenCalledTimes(2);
+    expect(nativeService.stop).toHaveBeenCalledTimes(1);
 
     act(() => t.unmount());
     delete (NativeModules as any).WeRideRideService;

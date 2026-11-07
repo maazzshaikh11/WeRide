@@ -36,14 +36,15 @@ export default function RideLifecycleBridge() {
     if (uid) flushPending(uid).catch((e) => warn('[Bridge] pending log retry failed:', e));
   }, [uid]);
 
-  // The ride service follows the RIDE: it runs while this phone is on a live ride
-  // (so the position keeps flowing with the screen off) and stops as soon as the
-  // ride is over or the rider leaves. One effect, so start and stop can never drift.
-  const liveRideId = rides.find((r) => r.id === groupId && r.status === 'live')?.id ?? null;
+  // The ride service follows the RIDE: it runs while this phone is on an active
+  // ride (meetup or live) so the position and 1 Hz tick keep flowing with the screen
+  // off, and stops as soon as the ride is over or the rider leaves. Matches tracking.
+  const activeRideId =
+    rides.find((r) => r.id === groupId && (r.status === 'meetup' || r.status === 'live'))?.id ?? null;
   useEffect(() => {
-    if (liveRideId) startRideService();
+    if (activeRideId) startRideService();
     else stopRideService();
-  }, [liveRideId]);
+  }, [activeRideId]);
 
   // The tracking belongs to the RIDE too: the rider's position must keep flowing
   // whether they are on the map, on the Garage or on another screen — when the map

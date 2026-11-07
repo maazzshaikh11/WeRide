@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -30,7 +31,14 @@ class RideService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val title = intent?.getStringExtra(EXTRA_TITLE) ?: DEFAULT_TITLE
     val body = intent?.getStringExtra(EXTRA_BODY) ?: DEFAULT_BODY
-    startForeground(NOTIFICATION_ID, buildNotification(title, body))
+    val notification = buildNotification(title, body)
+    // Android 14+ (target 34) requires the foreground service type at startForeground
+    // when the service declares foregroundServiceType=location in the manifest.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+    } else {
+      startForeground(NOTIFICATION_ID, notification)
+    }
     // START_STICKY: if Android kills the process, the ride comes back (the JS side
     // re-asserts its subscription when it comes back).
     return START_STICKY

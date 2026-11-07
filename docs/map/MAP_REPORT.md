@@ -755,3 +755,13 @@ One ShapeSource, four layers, all from the shared `NavState`: **accuracy halo** 
 One `rider-markers` ShapeSource painted imperatively at ≤30 Hz (33 ms). Each rider has a `MotionTrack` (first sample no slide-in, >150 m gap snaps/reconnect); positions come from the live riders store. Upright avatar (icon/initials) + separate `rider-headings` arrow (`textRotate: heading_deg`). `crew.motion` ON; GL order crew < own; speaking > others via `symbol-sort-key`/draw order; SOS remains native MarkerViews. All marker states, SOS/far/speaking looks, names, profiles, uplink and info card preserved.
 
 **Validation:** `riderMarker` 11/11, `mapScreen`+`liveFlow`+`useGroupRideSocket` 73/73, tsc clean, lint 0 errors. **Device: UNVERIFIED.**
+
+### A5 — foreground service survives screen-off (no new dependency)
+
+**Dependency check:** none needed — the native `RideService` module already existed; the defect was that `startForeground` never passed a service **type**, which Android 14 (targetSdk 34) requires when the manifest declares `foregroundServiceType="location"` (it does, with `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_LOCATION` + `ACCESS_BACKGROUND_LOCATION` already present). `startForeground(id, notification, FOREGROUND_SERVICE_TYPE_LOCATION)` on API 29+, unchanged below. **No new library** (the spec's `notifee`/TTS allowance stays unused).
+
+**Lifecycle:** the service now follows the same active-ride definition as tracking (`meetup || live`, was `live` only), so the notification and the 1 Hz tick start and stop together — one effect, no drift.
+
+**Validation:** `:app:compileReleaseKotlin` **compiles** (Gradle exit 0); `rideLifecycle` 18/18 with the new contract (starts at meetup, no double start at live, stops on leave); tsc + lint clean.
+
+**Device: UNVERIFIED** — "screen off 2 min keeps tracking" needs the ride test.

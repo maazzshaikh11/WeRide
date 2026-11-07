@@ -21,7 +21,7 @@ A `[x]` means implemented **and** its stated gate passed.
 - [x] **A4** Crew layer: one ShapeSource ≤30 Hz via MotionTrack (per rider), upright avatar
       + separate heading arrow, z-order own > speaking > others (GL) + SOS native on top;
       states preserved, first sample no slide-in, snap on reconnect. `crew.motion` ON.
-- [ ] **A5** Foreground service for active rides (dependency check first; record and skip
+- [x] **A5** Foreground service for active rides (dependency check first; record and skip
       if it fails) so GPS and the 1 Hz tick survive screen-off.
 - [ ] **A6** `gpsWeak` chip + dead-reckoning wiring (`nav.gpsWeak`).
 - [ ] **A7** Speed-adaptive zoom (`nav.zoom`) from the existing `ZOOM_TABLE`.

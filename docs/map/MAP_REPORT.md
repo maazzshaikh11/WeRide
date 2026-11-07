@@ -781,3 +781,47 @@ One `rider-markers` ShapeSource painted imperatively at ≤30 Hz (33 ms). Each r
 **Validation:** table interpolation (rest → 18 within the slew cap; 25 m/s → 16 after slew), boost direction, slew cap under a 60 s gap; `liveFlow`/`mapScreen`/`navState` 79/79; tsc + lint clean. The M1 camera-contract tests pin both `nav.pipeline` and `nav.zoom` OFF.
 
 **Device: UNVERIFIED.**
+
+### A8 — QA build, flag table, device checklist
+
+**Flag table (effective):**
+
+| flag | state | drives |
+|---|---|---|
+| `camera.controller` | ON | every camera write through one controller |
+| `camera.compass` | ON | compass + north reset |
+| `nav.pipeline` | **ON** | snap/heading/motion state for camera + own marker (A2) |
+| `tracking.holdFix` | ON | bounded published step + hold measurements |
+| `tracking.realDt` | ON | real elapsed dt (escape hatch) |
+| `tracking.cleanInput` | ON | drop >35 m / stale fixes, 5 s rescue + `gpsWeak` |
+| `tracking.vehicleModel` | ON | speed-scaled Q, Huber, trapezoid predict |
+| `tracking.spoofGate` | ON | spoof on physical implausibility |
+| `tracking.headingQ4` | ON | heading Q (2°)²/s |
+| `tracking.predictPublish` | ON | no-IMU publish-time prediction (C1 windows) |
+| `nav.gpsWeak` | **ON** | weak plate + 1 Hz dead-reckon tick (A6) |
+| `nav.zoom` | **ON** | speed table + maneuver boost, slew-limited (A7) |
+| `own.overlayMarker`, `crew.motion` | OFF (A3 uses layer mode; crew painting is in the overlay) |
+| `nav.voice`, `nav.alternates`, `search.*`, `style.autoDayNight`, `sim.enabled` | OFF (Phase B / deferred) |
+| `MAP_DEBUG_LOG` | false |
+
+Safe Mode still turns every post-M1 flag off; QA per-flag switches are on the Diagnostics screen.
+
+**Device checklist (all UNVERIFIED until the ride):**
+1. Cold start: intro, tap-to-skip, follow engages after it.
+2. Follow glide, puck above the middle third, no swim at rest.
+3. Own marker: halo/ring/chevron readable, chevron points along travel through bends.
+4. Crew pack: five riders incl. self, upright avatars, arrows settle, ≤30 Hz.
+5. GROUP: fits everybody, returns to follow ~8 s after the gesture.
+6. **Screen off 2 min on an active ride: tracking + notification survive** (A5), no duplicate service.
+7. GPS weak: airplane-mode 5 s → "GPS weak" plate, puck dead-reckons ≤6 s then freezes, recovery closes ≤1 s.
+8. SOS + gap states still surface on the plate.
+
+**Build command:**
+
+```bash
+cd app/android && JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ./gradlew assembleRelease
+# artifact: app/android/app/build/outputs/apk/release/app-release.apk
+# install:  adb install -r app/android/app/build/outputs/apk/release/app-release.apk
+```
+
+Sanity before build: tsc + lint clean, 129/129 map/tracking suites, 182/182 tracking.

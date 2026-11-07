@@ -25,7 +25,7 @@ A `[x]` means implemented **and** its stated gate passed.
       if it fails) so GPS and the 1 Hz tick survive screen-off.
 - [x] **A6** `gpsWeak` chip + dead-reckoning wiring (`nav.gpsWeak`).
 - [x] **A7** Speed-adaptive zoom (`nav.zoom`) from the existing `ZOOM_TABLE`.
-- [ ] **A8** QA APK command, flag table, device checklist (and a map sanity pass).
+- [ ] **A8** QA APK command, flag table, device checklist (and a map sanity pass). — written; APK artifact pending the release build.
 
 ## PHASE B — after A8
 

@@ -312,7 +312,12 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
         track.sample(
           { lat: loc.lat, lng: loc.lng, speed, heading },
           now,
-          { intervalMs: 1000, predMaxM: T.CREW_PRED_MAX_M },
+          // Crew avatars interpolate between published (route-snapped) fixes
+          // instead of extrapolating ahead of them: extrapolation is along the
+          // rider's heading, so on a bend it cut the corner and the avatar drifted
+          // off the line (reported from the ride). With no prediction the avatar
+          // only ever travels between two on-line points.
+          { intervalMs: 1000, predMaxM: 0 },
         );
       }
     });

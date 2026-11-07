@@ -1167,3 +1167,13 @@ there).
 
 **Validation:** 2/2 new theme tests (light text equals the light theme's ink and is not
 `#fff`; dark unchanged); strip + map suites green; tsc + lint clean.
+
+### Fix — Road screen controls + crew avatars drifting off the line
+
+**Map style and voice switches did not move.** Both controls read a store getter and only pushed a toast, so the pill/switch stayed where it was. They now hold local state and update on tap (persisted underneath), and the two switches live in **one list** — the second `List` sat flush against the first, which is the overlap that was reported. The map-style text now says plainly that it changes the **map only**, while the buttons follow Road theme.
+
+**Map style applies immediately.** `setMapStyleMode` notifies subscribers; a mounted map reloads the style at once instead of waiting for the 60 s tick.
+
+**Crew avatars drifted off the line.** The crew layer extrapolated each rider's marker ahead of the published fix (`predMaxM: 25`, factor 0.8). Extrapolation is along the rider's heading, so on a bend it cut the corner and the avatar slid off the route — progressively worse the longer the fix gap. Crew markers now **interpolate between published (route-snapped) fixes with no prediction**: the avatar only ever travels between two points that are already on the line.
+
+**Validation:** 3/3 new display-control tests (map style moves + persists, voice switches off and stays off, both rows present), full app suite **2031/2031**, tsc + lint clean.

@@ -92,7 +92,7 @@ import { setPresence } from '../../services/rideService';
 import { triggerSosFlow } from '../../services/sosFlowService';
 import { toggleMuted, startVoice, useVoiceChannel } from '../../hooks/useVoiceChannel';
 import { loadOlaStyle } from '../../services/olaStyle';
-import { getMapStyleMode, resolveMapScheme } from '../../services/mapScheme';
+import { getMapStyleMode, resolveMapScheme, subscribeMapStyleMode } from '../../services/mapScheme';
 import { MAP_DEBUG_LOG, debugSetCamera, exportMapDebugLogs, logCameraEvent, noteMapRender } from '../../services/mapDebugLog';
 import { mark } from '@tracking/debugTrace';
 import { T } from './mapTuning';
@@ -189,6 +189,10 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // chooses Auto (local sunrise/sunset), Light or Dark. Re-evaluated once a minute
   // only in Auto, so the map flips at dusk without a timer when it is not needed.
   const [styleMinute, setStyleMinute] = useState(0);
+  // The mode can change from Settings while this screen stays mounted: subscribe so
+  // the style reloads immediately instead of after the next minute tick.
+  const [styleMode, setStyleModeState] = useState(getMapStyleMode());
+  useEffect(() => subscribeMapStyleMode(() => setStyleModeState(getMapStyleMode())), []);
   useEffect(() => {
     // One tick a minute: auto mode flips at dusk without a per-frame check, and a
     // mode change made in Settings takes effect on the next render anyway.
@@ -196,9 +200,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     return () => clearInterval(id);
   }, []);
   const mapScheme = useMemo(
-    () => resolveMapScheme(getMapStyleMode(), scheme, new Date(), lastValidLocation),
+    () => resolveMapScheme(styleMode, scheme, new Date(), lastValidLocation),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- styleMinute is the minute clock
-    [scheme, lastValidLocation?.lat, lastValidLocation?.lng, styleMinute],
+    [styleMode, scheme, lastValidLocation?.lat, lastValidLocation?.lng, styleMinute],
   );
   useEffect(() => {
     let alive = true;

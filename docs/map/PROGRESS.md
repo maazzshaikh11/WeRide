@@ -44,6 +44,8 @@ backlog and must not be touched.
 - [x] **F8** the published position is route-snapped, so the crew sees the same dot the rider sees.
 - [x] **F9** `routeKey` samples interior points, so a reroute resets the snap (own dot stays on the line).
 - [x] **F10** rider-strip distance/chevron/overflow use the theme ink (readable in light mode).
+- [x] **F11** Display switches actually toggle (stateful, one list); map style applies immediately.
+- [x] **F12** crew avatars interpolate between snapped fixes (no heading extrapolation off the line).
 
 ## Backlog — do not touch
 

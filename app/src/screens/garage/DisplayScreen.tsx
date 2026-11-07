@@ -3,7 +3,7 @@
  * (Demo/Ember) live here too: they are the owner's theme picker. Road theme, glove mode and units are prefs.
  * Not built: "Spoken alerts" (no TTS engine) and "Preview Road screen".
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { CenterLine, List, ListItem, Rail, Segmented, Toggle } from '../../ui';
 import { THEMES, THEME_IDS, THEME_LABELS, ThemeId, ThemePreference } from '../../theme/palettes';
@@ -54,6 +54,10 @@ export default function DisplayScreen({ navigation }: { navigation?: NavLike }) 
   const prefs = usePrefsStore((s) => s.prefs);
   const setPref = usePrefsStore((s) => s.setPref);
   const push = useToastStore((s) => s.push);
+  // Local state so both controls move the moment they are tapped (the stores are
+  // read-once getters; a toast alone left the switch visually stuck).
+  const [styleMode, setStyleMode] = useState<MapStyleMode>(getMapStyleMode());
+  const [voiceOn, setVoiceOn] = useState(!isVoiceMuted());
 
   return (
     <SubScreen title={'Road screen\n& controls'} navigation={navigation} testID="screen-Display">
@@ -70,17 +74,16 @@ export default function DisplayScreen({ navigation }: { navigation?: NavLike }) 
       <FieldLabel>Map style</FieldLabel>
       <Segmented
         options={MAP_STYLE_MODES.map((m) => ({ value: m, label: MAP_STYLE_LABELS[m] }))}
-        value={getMapStyleMode()}
+        value={styleMode}
         onChange={(mode) => {
+          setStyleMode(mode as MapStyleMode);
           setMapStyleMode(mode as MapStyleMode);
-          // Force a re-render so the selected pill moves.
-          useThemeStore.setState({});
         }}
         testID="seg-map-style"
       />
       <Text style={[type.sm, { marginTop: 8 }]}>
-        Auto follows the sun where you are (no network): light after sunrise, dark after sunset. App theme follows
-        the garage theme.
+        Changes the MAP only — the buttons follow Road theme. Auto follows the sun where you are (no network):
+        light after sunrise, dark after sunset.
       </Text>
 
       <FieldLabel>Road theme</FieldLabel>
@@ -107,16 +110,14 @@ export default function DisplayScreen({ navigation }: { navigation?: NavLike }) 
             />
           }
         />
-      </List>
-
-      <List>
         <ListItem
           title="Voice guidance"
-          subtitle="Spoken turn instructions on the Road screen. Off by default; crew push-to-talk always wins."
+          subtitle="Spoken turn instructions on the Road screen. Crew push-to-talk always wins."
           right={
             <Toggle
-              value={!isVoiceMuted()}
+              value={voiceOn}
               onChange={(v) => {
+                setVoiceOn(v);
                 setVoiceMuted(!v);
                 push(v ? 'Voice guidance on' : 'Voice guidance off', 'success');
               }}

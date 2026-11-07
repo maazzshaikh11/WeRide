@@ -28,6 +28,15 @@ function store(): { getString?: (k: string) => string | undefined; set: (k: stri
 }
 
 let cached: MapStyleMode | null = null;
+/** Listeners so a mounted map picks the change up immediately (no 60 s wait). */
+const listeners = new Set<() => void>();
+
+export function subscribeMapStyleMode(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
 
 export function getMapStyleMode(): MapStyleMode {
   if (cached) return cached;
@@ -47,6 +56,7 @@ export function setMapStyleMode(mode: MapStyleMode): void {
   } catch {
     // in-memory only
   }
+  listeners.forEach((fn) => fn());
 }
 
 /**

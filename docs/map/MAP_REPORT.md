@@ -825,3 +825,8 @@ cd app/android && JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Con
 ```
 
 Sanity before build: tsc + lint clean, 129/129 map/tracking suites, 182/182 tracking.
+
+**Artifact (verified on disk, not installed):** `app/android/app/build/outputs/apk/release/app-release.apk`,
+80 307 560 bytes, built 2026-11-07 14:41, contains 2 `classes*.dex` (valid zip). The Kotlin
+change compiled in the same task (`:app:compileReleaseKotlin` exit 0). **Installation and
+every device item remain UNVERIFIED.**

@@ -1,48 +1,47 @@
-# Map progress — the only file to read at the start of a turn
+# Map progress — closeout
 
-Plan: `docs/map/FINISH_PLAN.md` (authoritative ordering and stop rules).
-Spec: `docs/MAP_MASTER_SPEC.md` · History: `docs/map/MAP_REPORT.md`.
+Plan: `docs/map/CLOSEOUT.md` (authoritative for this run). Spec: `docs/MAP_MASTER_SPEC.md`.
+History: `docs/map/MAP_REPORT.md`.
 
-Rules: do the next unchecked item, commit green, tick it here, 3 lines in the report.
-"Good enough" = the gate passes or is within 20 %; otherwise the flag stays OFF and the
-item is recorded as failed. No new scenarios, sweeps or gate redefinitions.
+This is the last feature run. The ONLY open items are the six below. Everything else is
+backlog and must not be touched.
 
-A `[x]` means implemented **and** its stated gate passed.
+## Open
 
-## PHASE A — visible results
+- [ ] **B3.2** Rider strip (M6.2): collapsible; avatars sorted by along-route, leader first;
+      gap to self by along-route (straight-line fallback off route); SOS pinned first and
+      red; overflow chip beyond 8; hidden on solo; tap focuses. Flag `crew.strip`.
+- [ ] **B3.3** `RIDER_FOCUS`: tap chip/avatar/strip -> easeTo, then follow that rider
+      through the controller; any gesture or FOLLOW returns control; 8 s auto-return.
+      Tests: G1 no overlapping writes; GROUP/SOS/intro still work.
+- [ ] **B4** Alternates: grey below the main route with casing, label chips
+      (Fastest/Safest/Alternative + ETA), tap previews LOCALLY. Group route and reroute
+      untouched. Flag `nav.alternates`.
+- [ ] **B6** Accessibility labels: compass, FOLLOW/FIT, GROUP, off-screen chips, rider
+      strip, Diagnostics entry, voice toggle.
+- [ ] **B7** Final QA: full suites (app, tracking, routing-eta; pre-existing failures
+      listed separately), tsc, lint, S1–S15 + G-A…G-G. Final flag table + Google-feature
+      matrix + known limits in `MAP_REPORT.md`.
+- [ ] **B8** `dist/WeRide-qa.apk` (ENABLE_MAP_SIM=true) and `dist/WeRide-clean.apk`
+      (sim removed, MAP_DEBUG_LOG=false); sizes + sha256; simulator absent from clean;
+      tag `release-candidate-1`; `docs/map/RELEASE_NOTES.md`.
 
-- [x] **A1** C4 minimal in navPipeline: radius `clamp(2.5×acc, 10, 35)`, 35° heading above
-      3 m/s, 8 s dead-reckon then release, 3-fix re-snap. Defaults, no sweep.
-      Gates: S6 100 % (noise-free) / 90 % noisy, S11 100 % ≤ 2.5 m, S15 0 captures.
-- [x] **A2** navState adapter; camera + own marker behind `nav.pipeline`; **flipped ON**
-      (S6/S11/S15 pass, G1–G3 pass, liveFlow 35/35).
-- [x] **A3** Own marker, layer mode only: `riderMarkerLook` avatar, heading chevron,
-      accuracy halo, "you" ring; delete the old puck layers; solo shows only this.
-- [x] **A4** Crew layer: one ShapeSource ≤30 Hz via MotionTrack (per rider), upright avatar
-      + separate heading arrow, z-order own > speaking > others (GL) + SOS native on top;
-      states preserved, first sample no slide-in, snap on reconnect. `crew.motion` ON.
-- [x] **A5** Foreground service for active rides (dependency check first; record and skip
-      if it fails) so GPS and the 1 Hz tick survive screen-off.
-- [x] **A6** `gpsWeak` chip + dead-reckoning wiring (`nav.gpsWeak`).
-- [x] **A7** Speed-adaptive zoom (`nav.zoom`) from the existing `ZOOM_TABLE`.
-- [x] **A8** QA APK + flag table + device checklist. APK built (80.3 MB, 2 dex, 14:41); installation/device UNVERIFIED.
+## Done
 
-## PHASE B — after A8
+- [x] **A1–A8** camera/own marker/crew/foreground service/gpsWeak/zoom/QA build.
+- [x] **B1** step ETA, speed-scaled off-route, arrival plate.
+- [x] **B2** Ola freeSnap ON with 10 s/300-per-ride client caps and 400/h server quota.
+- [x] **B3.1** off-screen crew chips (2 Hz bounds, tap to focus).
+- [~] **B5** voice guidance shipped OFF (own Kotlin TTS + scheduler + settings toggle);
+      audible check pending a device run.
 
-- [x] **B1** ETA from remaining step durations; speed-scaled off-route threshold; arrival HUD.
-- [x] **B2** Ola freeSnap ON: live body recorded + parsed, 10 s spacing, 300 calls/ride, 30 s failure backoff, server 400/h per uid, diagnostics line.
-- [x] **B3.1** off-screen crew chips (2 Hz bounds poll, bearing edge chips, tap → RIDER_FOCUS + auto-return).
-- [ ] **B3.2** collapsible rider strip (route-sorted, SOS pinned, overflow > 8, hidden solo).
-- [ ] **B3.3** `RIDER_FOCUS` gesture/FOLLOW return checks.
-- [ ] **B4** Alternates drawn and previewable (local preview only).
-- [~] **B5** voice guidance via our own Kotlin TextToSpeech (no new dependency): module + scheduler + settings entry done; `nav.voice` OFF until an audible device check — UNVERIFIED.
+## Backlog — do not touch
 
-## DEFERRED — do not touch
+Search / saved places, auto day/night, offline packs, traffic, satellite, any further
+sweep, M3 overlay mode, M5 lane/speed-limit data.
 
-Search / saved places · auto day/night · offline/traffic/satellite · accessibility labels ·
-`tracking.predictPublish` · any further tuning sweep.
+## Device checklist — UNVERIFIED
 
-## Device checklist (spec §11) — UNVERIFIED
-
-1 open/intro/skip · 2 glide + lower third · 3 overlay↔layer · 4 pack of 5 · 5 GROUP → 8 s ·
-6 screen off 2 min · 7 off-screen chips/strip.
+1 intro/skip · 2 glide + lower third · 3 own marker (halo/ring/chevron) · 4 pack of 5 +
+chip focus · 5 GROUP -> 8 s · 6 screen off 2 min · 7 gps weak plate · 8 arrival plate ·
+9 voice (optional) · 10 freeSnap diagnostics.

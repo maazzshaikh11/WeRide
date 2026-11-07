@@ -53,3 +53,24 @@ Safe Mode (Diagnostics) turns every post-M1 flag off and keeps the M1 camera beh
 10. Free riding off-route: puck holds the road; Diagnostics shows free-snap calls rising ~6/min.
 
 If anything is wrong: Diagnostics → Copy, send the text plus a screenshot.
+
+## Artifacts
+
+Built from commit `b5f7aee` (the tree with all suites green), `ENABLE_MAP_SIM` set for the
+QA build and removed for the clean one, `MAP_DEBUG_LOG=false` in both.
+
+| file | size (bytes) | sha256 |
+|---|---|---|
+| `dist/WeRide-qa.apk` | 80 333 275 | `c45e2f085ccc0bcc822d33bad27db440965c0e3af96fc3f0be57b4e118a77840` |
+| `dist/WeRide-clean.apk` | 80 333 286 | `e6033bb7b2b592b98ff4c5c415cda7d92d10ed41bb1f31f6447110f350ba25e3` |
+
+`app/.env` was restored to its development state (`ENABLE_MAP_SIM=true`) after the builds;
+re-running the build script regenerates both artifacts.
+
+**Simulator in the clean build:** the module text is **present** in both bundles — Metro
+does not tree-shake a statically imported module. The clean build disables it at build time
+(`MAP_SIM_BUILD` requires `ENABLE_MAP_SIM=true`, which the clean `.env` does not set), so it
+never mounts and no simulator code runs. It is **not byte-absent**; a truly stripped build
+needs a separate Gradle flavor that excludes the module — not done here.
+
+Tag: `release-candidate-1`.

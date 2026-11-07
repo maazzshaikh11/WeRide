@@ -10,7 +10,7 @@ import { Server } from 'socket.io';
 import { handleRoute } from './astar.js';
 import { snapToRoad } from './providers/ola_snap_provider.js';
 import { getGeocoder } from './providers/index.js';
-import { buildStaticMapUrl } from './staticmap.js';
+import { buildStaticMapUrl, buildTileUrl } from './staticmap.js';
 import { handleFlSubmit, handleFlGlobal } from './fl_proxy.js';
 import { voxTurnHandler } from './vox_turn.js';
 import { setupVoxSignaling } from './vox_signaling.js';

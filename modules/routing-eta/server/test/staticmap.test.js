@@ -48,3 +48,13 @@ test('satellite tile URL is bounded to z14 and the tile grid', () => {
   assert.equal(buildTileUrl(14, 16384, 0, 'k'), null);
   assert.equal(buildTileUrl(14, 1.5, 0, 'k'), null);
 });
+
+test('app.js imports every build* helper it uses', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const used = new Set([...src.matchAll(/\b(build[A-Z]\w+)\s*\(/g)].map((m) => m[1]));
+  const line = src.match(/import \{([^}]+)\} from '\.\/staticmap\.js'/);
+  assert.ok(line, 'app.js imports from staticmap.js');
+  const imported = new Set(line[1].split(',').map((n) => n.trim()));
+  for (const name of used) assert.ok(imported.has(name), `${name}() is used but not imported`);
+});

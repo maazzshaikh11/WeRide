@@ -88,3 +88,6 @@ app/ios/Pods/
 *.swo
 *.sww
 .opencode/
+
+# unattended loop log
+docs/map/loop.log

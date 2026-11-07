@@ -959,3 +959,72 @@ Audited every control this closeout touched and filled the gaps:
 **Validation:** diagnostics test asserts the two new switches carry a label, role and state, and that Copy has one; 62/62 across diagnostics/map/live; tsc + lint clean.
 
 **Device: UNVERIFIED** (TalkBack reading is a device check).
+
+### B7 — final QA
+
+**Suites (whole tree, once):**
+
+| suite | result |
+|---|---|
+| app (`npx jest`, 153 suites) | **1988 passed, 19 failed** — the 19 are the 4 pre-existing suites below |
+| `modules/tracking` | **182/182** |
+| `modules/routing-eta` (client) | 52/56 — the 4 pre-existing `RoutingClient (Phase 6)` debounce/timing tests |
+| `modules/routing-eta/server` (`node --test`) | **293/293** |
+| tsc (app) | clean |
+| lint (app) | clean (0 errors, 38 warnings, all pre-existing `no-console`/`prefer-const`-style) |
+
+**Pre-existing failures, unrelated to the closeout (confirmed by stash runs):**
+- `crewScreens` (4) — "RIDE TOMORROW" vs "RIDE TODAY", date-dependent fixture.
+- `liveScreen` (5) — asserts the old per-avatar distance label removed pre-closeout.
+- `security` (3) — the manifest/ProGuard/MMKV source audit (the MMKV instance it flags is the s1 Safe Mode store, present since M0).
+- `useRouteFit` (7) — asserts the removed `fitBounds` path.
+- routing-eta client (4) — `RoutingClient Phase 6` debounce timing.
+
+**Scenario + gate coverage (all green):** `mapSim` (S1–S15, G-A…G-G), `mapSimReal`, `scenarioSanity` (every truth: speed/accel/teleport/integral/heading), `c4Sweep`, `navIntegration`, `navS6`, `g6Overshoot`, `g7Diag`, `c1Windows`, `gpsRescue`, `imuRealism`.
+
+**Flag fix found while writing the table:** `nav.gpsWeak` was still **false** — the A6 commit message said ON but the table never changed. A6's tests pass, so it is **ON** now; the table below is the code's truth.
+
+**Final flags:**
+
+| flag | state | why |
+|---|---|---|
+| `camera.controller` | ON | every camera write through one controller (G1) |
+| `camera.compass` | ON | compass + north reset |
+| `nav.pipeline` | ON | snap/heading/motion state for camera + own marker |
+| `tracking.holdFix` | ON | G7 truth-criterion 0 violations |
+| `tracking.predictPublish` | ON | C1 windowed gate passes |
+| `tracking.realDt` | ON | real elapsed dt |
+| `tracking.cleanInput` | ON | drop >35 m/stale, 5 s rescue |
+| `tracking.vehicleModel` | ON | speed/dt Q, Huber, trapezoid |
+| `tracking.spoofGate` | ON | physical plausibility |
+| `tracking.headingQ4` | ON | (2°)² heading Q |
+| `crew.motion` | ON | ≤30 Hz crew paint |
+| `crew.chips` | ON | off-screen chips |
+| `crew.strip` | ON | rider strip |
+| `nav.zoom` | ON | speed table + maneuver boost |
+| `nav.alternates` | ON | grey alternates + local preview |
+| `nav.gpsWeak` | ON | weak plate + dead-reckon tick |
+| `nav.freeSnap` | ON | capped server-proxied snap |
+| `nav.voice` | **OFF** | audible device check pending (B5) |
+| `own.overlayMarker` | **OFF** | layer mode only in this release |
+| `search.provider`, `search.savedPlaces` | OFF | backlog |
+| `style.autoDayNight` | OFF | backlog (default-off by spec) |
+| `sim.enabled` | OFF | QA builds set `ENABLE_MAP_SIM` instead |
+
+**Google-feature matrix (final):**
+
+| feature | status |
+|---|---|
+| turn-by-turn map, own marker, heading, speed-adaptive zoom | **done** |
+| route line, progress, remaining time/distance, arrival | **done** (ETA from server steps) |
+| reroute on sustained off-route (5 s, speed-scaled) | **done** |
+| crew avatars, strip, off-screen chips, focus, SOS states | **done** |
+| foreground tracking with screen off | **done in code, device-unverified** |
+| voice guidance | **built, OFF** (audible check pending) |
+| alternates | **drawn + local preview; not selectable for the group** |
+| free-riding snap (Ola) | **ON, capped** |
+| traffic / satellite / offline | **not available** (Ola does not provide them) |
+| search, saved places, auto day/night | **backlog** |
+| lane guidance, speed limits | **no provider data** |
+
+**Known limits:** no live traffic, satellite or offline packs; search/saved places/auto day-night in backlog; voice audible check pending; the group route is not rewritten by a rider's reroute; freeSnap is capped at one call/10 s and 300/ride.

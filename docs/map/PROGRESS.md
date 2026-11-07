@@ -16,9 +16,9 @@ backlog and must not be touched.
       locally; route store/group route/reroute untouched (`nav.alternates` ON).
 - [x] **B6** accessibility labels + roles/states on compass, FOLLOW/FIT, GROUP, chips,
       strip, Diagnostics entry, voice toggle, Safe Mode and per-flag switches.
-- [ ] **B7** Final QA: full suites (app, tracking, routing-eta; pre-existing failures
-      listed separately), tsc, lint, S1–S15 + G-A…G-G. Final flag table + Google-feature
-      matrix + known limits in `MAP_REPORT.md`.
+- [x] **B7** final QA: app 1988/19 (4 pre-existing suites), tracking 182/182, routing server
+      293/293, client 52/56 (4 pre-existing); tsc+lint clean; flag table, feature matrix and
+      known limits in MAP_REPORT. Found + fixed `nav.gpsWeak` still OFF despite A6.
 - [ ] **B8** `dist/WeRide-qa.apk` (ENABLE_MAP_SIM=true) and `dist/WeRide-clean.apk`
       (sim removed, MAP_DEBUG_LOG=false); sizes + sha256; simulator absent from clean;
       tag `release-candidate-1`; `docs/map/RELEASE_NOTES.md`.

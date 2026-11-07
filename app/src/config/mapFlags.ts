@@ -51,7 +51,7 @@ export const MAP_FLAGS = {
    *  never touched. */
   'nav.alternates': true,
   /** M7: dead-reckoning and "GPS weak". */
-  'nav.gpsWeak': false,
+  'nav.gpsWeak': true,
   /** M8: Ola autocomplete behind the existing geocode path. */
   'search.provider': false,
   /** M8: saved places and recents. */

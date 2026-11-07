@@ -30,7 +30,7 @@ A `[x]` means implemented **and** its stated gate passed.
 ## PHASE B — after A8
 
 - [x] **B1** ETA from remaining step durations; speed-scaled off-route threshold; arrival HUD.
-- [ ] **B2** Ola freeSnap — server proxy + client built and tested; **BLOCKED: response body unverified against the live key, flag OFF**. Unblock: one live `POST /snap` with 3 points.
+- [~] **B2** (blocked: needs one live Ola /snap response — captured 2026-11-07 15:0x in `docs/map/snap-probe.json`; parser verified against it; `nav.freeSnap` still OFF per instruction)
 - [ ] **B3** Off-screen rider indicators; rider strip; `RIDER_FOCUS`.
 - [ ] **B4** Alternates drawn and previewable (local preview only).
 - [ ] **B5** Voice guidance — **BLOCKED**: no TTS dependency installed; adding a native lib needs a build + audible device check. Unblock: choose and verify a TTS package on RN 0.73/old-arch/Hermes.

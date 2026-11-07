@@ -1,0 +1,76 @@
+{
+  "at": "2026-11-07T09:51:21.209Z",
+  "fixed_at": null,
+  "request": {
+    "method": "GET",
+    "url": "https://api.olamaps.io/routing/v1/snapToRoad?points=19.152588630928754%2C72.8344677822188%7C19.1525029698249%2C72.83451492208084%7C19.151932978143556%2C72.83498444861107&enhancePath=false&api_key=<redacted>",
+    "points": [
+      {
+        "lat": 19.152588630928754,
+        "lng": 72.8344677822188
+      },
+      {
+        "lat": 19.1525029698249,
+        "lng": 72.83451492208084
+      },
+      {
+        "lat": 19.151932978143556,
+        "lng": 72.83498444861107
+      }
+    ],
+    "enhancePath": false
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "content-type, authorization, x-request-id, x-session-id, x-correlation-id, x-requested-with",
+      "access-control-allow-methods": "OPTIONS, GET",
+      "access-control-allow-origin": "*",
+      "access-control-max-age": "5",
+      "akamai-grn": "0.9cf43717.1794045081.ce44a528, 0.9cf43717.1794045081.ce44a528",
+      "cache-control": "max-age=0, no-cache",
+      "connection": "keep-alive",
+      "content-length": "312",
+      "content-type": "application/json",
+      "date": "Sat, 07 Nov 2026 09:51:21 GMT",
+      "expires": "Sat, 07 Nov 2026 09:51:21 GMT",
+      "pragma": "no-cache",
+      "x-ratelimit-limit": "200",
+      "x-ratelimit-remaining": "199",
+      "x-ratelimit-reset": "60",
+      "x-request-id": "weride-probe-1794045081215",
+      "x-via": "mlb21"
+    },
+    "body": {
+      "status": "SUCCESS",
+      "snapped_points": [
+        {
+          "location": {
+            "lat": 19.152622,
+            "lng": 72.834505
+          },
+          "snapped_type": "Nearest",
+          "original_index": 0
+        },
+        {
+          "location": {
+            "lat": 19.152559,
+            "lng": 72.834573
+          },
+          "snapped_type": "Nearest",
+          "original_index": 1
+        },
+        {
+          "location": {
+            "lat": 19.152098,
+            "lng": 72.835103
+          },
+          "snapped_type": "Nearest",
+          "original_index": 2
+        }
+      ]
+    }
+  },
+  "error": null
+}

@@ -860,3 +860,17 @@ every device item remain UNVERIFIED.**
 **Not attempted:** no stub player, no silent no-op flag that would look implemented. `nav.voice` stays **OFF**.
 
 **Unblock:** pick `react-native-tts` (or a maintained equivalent), verify it builds on RN 0.73/old-arch/Hermes, then implement behind `nav.voice`: ~20 s ahead bounded 150–600 m, repeat at 50 m, discard stale, duck under PTT/VOX, persisted mute.
+
+### B2 — live probe captured; parser verified against the real body
+
+**Command (from `modules/routing-eta/server`):**
+
+```bash
+node scripts/ola-snap-probe.js
+```
+
+It loads `server/.env` (real env wins), takes **three consecutive moving fixes from `docs/ride-capture/filtered.csv`**, and sends **one** request through the same `buildSnapUrl()` the `/snap` proxy uses. Writes status, headers and the raw body to `docs/map/snap-probe.json`; the API key is redacted in the URL and never printed or written.
+
+**Result:** `200`, body `{status:"SUCCESS", snapped_points:[{location:{lat,lng}, snapped_type, original_index}]}`. The parser already handled this shape (`snapped_points[].location` + `original_index`); a new test now parses the **recorded live body** so the shape is pinned by evidence, not by guesswork.
+
+**Server suite 292/292.** `nav.freeSnap` stays **OFF** as instructed — the remaining gate is a device run, not the response shape.

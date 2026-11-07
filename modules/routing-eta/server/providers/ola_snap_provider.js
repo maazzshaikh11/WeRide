@@ -29,6 +29,21 @@ export function encodePoints(pts) {
 }
 
 /**
+ * The exact request URL for one batch. Shared by the proxy and the probe script,
+ * so a probe exercises the same encoding/parameters the server uses.
+ * @param {Point[]} batch
+ * @param {{enhancePath?: boolean, apiKey?: string}} [opts]
+ */
+export function buildSnapUrl(batch, opts = {}) {
+  const key = opts.apiKey ?? getOlaApiKey();
+  const enhance = opts.enhancePath === true;
+  return (
+    `${getOlaBaseUrl()}/routing/v1/snapToRoad?points=${encodeURIComponent(encodePoints(batch))}` +
+    `&enhancePath=${enhance}&api_key=${encodeURIComponent(key)}`
+  );
+}
+
+/**
  * Parse the documented response defensively into [{lat,lng}] aligned to the
  * request order (best effort: originalIndex when present, else array order).
  * @param {any} body
@@ -81,16 +96,13 @@ export async function snapToRoad(points, opts = {}) {
   if (!key) return null;
   const clean = (points ?? []).filter((p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng));
   if (clean.length < 1) return null;
-  const base = getOlaBaseUrl();
   const requestId = opts.requestId ?? `weride-snap-${Date.now()}`;
   const enhance = opts.enhancePath === true;
 
   const out = [];
   for (let i = 0; i < clean.length; i += SNAP_MAX_POINTS) {
     const batch = clean.slice(i, i + SNAP_MAX_POINTS);
-    const url =
-      `${base}/routing/v1/snapToRoad?points=${encodeURIComponent(encodePoints(batch))}` +
-      `&enhancePath=${enhance}&api_key=${encodeURIComponent(key)}`;
+    const url = buildSnapUrl(batch, { enhancePath: enhance, apiKey: key });
     let body = null;
     for (let attempt = 0; attempt <= SNAP_MAX_RETRIES; attempt += 1) {
       try {

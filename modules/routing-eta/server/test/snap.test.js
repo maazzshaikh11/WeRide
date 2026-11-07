@@ -105,3 +105,21 @@ test('a recognised body with no usable coordinates is null', async () => {
 test('one batch never exceeds the documented cap', async () => {
   assert.equal(SNAP_MAX_POINTS, 100);
 });
+
+test('parses the RECORDED live Ola body (docs/map/snap-probe.json)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const probe = JSON.parse(readFileSync(join(repo, 'docs/map/snap-probe.json'), 'utf8'));
+  const body = probe.response.body;
+  const expected = probe.request.points.length;
+  const parsed = parseSnapResponse(body, expected);
+  assert.ok(parsed, 'the live shape must be recognised');
+  assert.equal(parsed.length, expected);
+  // original_index restores request order and the points land on real roads.
+  assert.deepEqual(parsed[0], { lat: body.snapped_points[0].location.lat, lng: body.snapped_points[0].location.lng });
+  for (const p of parsed) {
+    assert.ok(Math.abs(p.lat - probe.request.points[0].lat) < 0.01);
+  }
+});

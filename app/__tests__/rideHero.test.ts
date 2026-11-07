@@ -132,3 +132,17 @@ describe('pastDestinations', () => {
     expect(pastDestinations([], [])).toEqual([]);
   });
 });
+
+describe('a stale meetup never becomes the hero', () => {
+  it('ignores a meetup older than the 12 h grace (the "Kamothe Run" that reappeared for weeks)', () => {
+    const now = new Date('2026-11-07T20:00:00+05:30').getTime();
+    const base = {
+      id: 'kamothe', name: 'Kamothe Run', status: 'meetup' as const,
+      start_time_ms: now - 17 * 24 * 60 * 60 * 1000,
+    };
+    expect(pickNextRide([base] as never[], now)).toBeNull();
+    // …and it does come back while it is legitimately upcoming.
+    const soon = { ...base, start_time_ms: now + 60 * 60 * 1000 };
+    expect(pickNextRide([soon] as never[], now)).not.toBeNull();
+  });
+});

@@ -1234,3 +1234,26 @@ the screen. `goToRides`, its styles and the four tests that pinned the old contr
 removed; a test now asserts the map renders no back control.
 
 **Validation:** map suite 16/16, full app suite **2032/2032**, tsc + lint clean.
+
+### Fix — stale rides, log pagination, and navigation ducking the crew
+
+**"Kamothe Run" deleted.** It was a Firestore `groups` doc (`fe0225b6-…`) stuck in `meetup`
+since 21 Oct, so the home screen kept promoting it and every ride end surfaced it again.
+Removed it and its join code (`2H8QY3`) via the Firestore API (200/200, re-read 404). Root
+cause fixed in the app: `pickNextRide` promoted **any** `meetup` ride regardless of age; it
+now needs `isUpcoming` (12 h grace), and the tracking/voice bridge uses the same rule so a
+stale meetup can no longer start a background ride.
+
+**Log pagination.** The Log tab rendered every loaded log at once and the listener read up to
+200 docs. Now `MAX_LOGS = 50` and the list is paged **5 per page** with Previous/Next and a
+"Page X of Y" label; the totals stay season-wide over the loaded set.
+
+**Navigation voice ducks the crew.** The TTS module already asked for
+`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`; on Android that does not touch the voice-call stream,
+so with push-to-talk live the announcement competed with the rider. While an utterance plays
+it now lowers `STREAM_VOICE_CALL` to 30 % and restores it on completion/stop/destroy
+(`MODIFY_AUDIO_SETTINGS`, a normal permission). `nav.voice` remains ON and the Display toggle
+is the mute for navigation, independent of the voice channel's own mute.
+
+**Validation:** rideHero 22/22 (new stale-meetup test), lifecycle 18/18, security 37/37,
+full app suite **2033/2033**, Kotlin compiles, tsc + lint clean.

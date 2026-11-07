@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Group voice (WebRTC). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Navigation voice ducks the crew voice call while an instruction plays. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Join a crew by scanning the invitation QR (react-native-vision-camera). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

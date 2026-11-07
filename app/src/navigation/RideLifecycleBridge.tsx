@@ -11,6 +11,7 @@ import { useCrewsStore } from '../store/crewsStore';
 import { useOverlayStore } from '../store/overlayStore';
 import { useProfileStore } from '../store/profileStore';
 import { useRidesStore } from '../store/ridesStore';
+import { isUpcoming } from '../utils/rideHero';
 import { useRidersStore } from '../store/ridersStore';
 import { useCrewNoticeStore } from '../store/crewNoticeStore';
 import { useToastStore } from '../store/toastStore';
@@ -40,7 +41,7 @@ export default function RideLifecycleBridge() {
   // ride (meetup or live) so the position and 1 Hz tick keep flowing with the screen
   // off, and stops as soon as the ride is over or the rider leaves. Matches tracking.
   const activeRideId =
-    rides.find((r) => r.id === groupId && (r.status === 'meetup' || r.status === 'live'))?.id ?? null;
+    rides.find((r) => r.id === groupId && (r.status === 'live' || (r.status === 'meetup' && isUpcoming(r, Date.now()))))?.id ?? null;
   useEffect(() => {
     if (activeRideId) startRideService();
     else stopRideService();
@@ -50,7 +51,7 @@ export default function RideLifecycleBridge() {
   // whether they are on the map, on the Garage or on another screen — when the map
   // owned it, leaving the map stopped the publishing and the crew saw "no signal".
   const trackedRideId = rides.find(
-    (r) => r.id === groupId && (r.status === 'meetup' || r.status === 'live'),
+    (r) => r.id === groupId && (r.status === 'live' || (r.status === 'meetup' && isUpcoming(r, Date.now()))),
   )?.id ?? null;
   useEffect(() => {
     if (trackedRideId && uid) {

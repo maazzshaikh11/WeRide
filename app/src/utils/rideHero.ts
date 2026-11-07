@@ -37,8 +37,11 @@ export function pickNextRide(rides: Ride[], now: number, logRideIds: ReadonlySet
 
   const byNearest = (a: Ride, b: Ride) => Math.abs((a.start_time_ms ?? now) - now) - Math.abs((b.start_time_ms ?? now) - now);
 
-  // Roll call has opened: it wins even when its scheduled time is far off.
-  const meetup = rides.filter((r) => r.status === 'meetup').sort(byNearest);
+  // Roll call has opened: it wins even when its scheduled time is far off — but
+  // only while it is still "upcoming" (12 h grace). Without the time check a
+  // meetup nobody ever finished stayed the hero for weeks (field report: a
+  // 17-day-old "Kamothe Run" reappeared every time a ride ended).
+  const meetup = rides.filter((r) => r.status === 'meetup' && isUpcoming(r, now)).sort(byNearest);
   if (meetup.length) return meetup[0];
 
   const upcoming = rides.filter((r) => isUpcoming(r, now)).sort(byNearest);

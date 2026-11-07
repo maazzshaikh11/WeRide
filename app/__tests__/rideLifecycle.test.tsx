@@ -42,7 +42,9 @@ import { useCrewNoticeStore } from '../src/store/crewNoticeStore';
 
 const ride = (over: Partial<Ride> = {}): Ride => ({
   id: 'r1', name: 'Sunrise Ghat Run', created_by: 'lead', member_ids: ['me', 'lead'], crew_id: null, join_code: null, ride_type: null, pace: null,
-  start_time_ms: 1000, status: 'meetup', started_ms: null, finished_ms: null, meetup: null, ride_plan: null, invited_ids: [], created_ms: 1, ...over,
+  // A meetup only counts while it is upcoming (12 h grace); a fixed past timestamp
+  // would model the stale ride this filter exists to hide.
+  start_time_ms: Date.now() + 60 * 60 * 1000, status: 'meetup', started_ms: null, finished_ms: null, meetup: null, ride_plan: null, invited_ids: [], created_ms: 1, ...over,
 });
 const base = { uid: 'me', groupId: 'r1', routeName: 'Meetup', routeGroupId: 'r1', memory: {} as Record<string, any> };
 

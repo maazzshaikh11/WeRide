@@ -2,7 +2,7 @@
  * Log tab (demo `log`): the season so far from the rider's own ride logs: big km total, rides and hours, the
  * last-8-weeks bar chart, and a card per ride (sketch of the recorded track, name, date ∙ distance ∙ time, together %).
  */
-import React, { useEffect, useMemo } from 'react';
+import React, { useState,  useEffect, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
@@ -103,6 +103,9 @@ export default function LogScreen({ navigation }: Props) {
   const loaded = useRideLogsStore((s) => s.loaded);
   const error = useRideLogsStore((s) => s.error);
   const watch = useRideLogsStore((s) => s.watch);
+  // 5 per page: a winter of rides must not render (or read) as one wall.
+  const PAGE_SIZE = 5;
+  const [page, setPage] = useState(0);
 
   useEffect(() => (uid ? watch(uid) : undefined), [uid, watch]);
 
@@ -112,6 +115,9 @@ export default function LogScreen({ navigation }: Props) {
     return { values: w.values.map((v) => toUnitDistance(v, units)), labels: w.labels };
   }, [logs, units]);
   const label = useMemo(() => seasonLabel(logs), [logs]);
+  const pageCount = Math.max(1, Math.ceil(logs.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageLogs = useMemo(() => logs.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE), [logs, safePage]);
 
   return (
     <Screen tabs testID="screen-Log">
@@ -153,11 +159,40 @@ export default function LogScreen({ navigation }: Props) {
 
           <SectionLabel right={<Text style={type.sm}>{`${logs.length} logged`}</Text>}>Rides</SectionLabel>
           {logs.length > 0 ? (
+            <>
             <View style={{ gap: 12 }}>
-              {logs.map((l, i) => (
-                <RideCard key={l.ride_id} log={l} units={units} index={i} onPress={() => navigation.navigate('Recap', { rideId: l.ride_id })} />
+              {pageLogs.map((l, i) => (
+                <RideCard
+                  key={l.ride_id}
+                  log={l}
+                  units={units}
+                  index={safePage * PAGE_SIZE + i}
+                  onPress={() => navigation.navigate('Recap', { rideId: l.ride_id })}
+                />
               ))}
             </View>
+            {pageCount > 1 ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 }} testID="log-pager">
+                <Button
+                  label="Previous"
+                  variant="ghost"
+                  size="sm"
+                  disabled={safePage === 0}
+                  onPress={() => setPage((p) => Math.max(0, Math.min(p, pageCount - 1) - 1))}
+                  testID="log-prev"
+                />
+                <Text style={type.sm} accessibilityLiveRegion="polite" testID="log-page-label">{`Page ${safePage + 1} of ${pageCount}`}</Text>
+                <Button
+                  label="Next"
+                  variant="ghost"
+                  size="sm"
+                  disabled={safePage >= pageCount - 1}
+                  onPress={() => setPage((p) => Math.min(pageCount - 1, Math.max(p, 0) + 1))}
+                  testID="log-next"
+                />
+              </View>
+            ) : null}
+            </>
           ) : error ? (
             <Card testID="log-error">
               <Text style={type.h3} accessibilityLiveRegion="polite">Can't load your rides</Text>

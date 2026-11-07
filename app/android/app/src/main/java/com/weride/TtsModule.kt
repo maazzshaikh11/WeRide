@@ -30,6 +30,8 @@ class TtsModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaMod
   private var tts: TextToSpeech? = null
   private var ready = false
   private var focusRequest: AudioFocusRequest? = null
+  /** Crew voice (STREAM_VOICE_CALL) volume before the announcement ducked it. */
+  private var savedVoiceVolume = -1
 
   private val audioManager: AudioManager? =
     reactApplicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -43,9 +45,15 @@ class TtsModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaMod
         engine?.language = Locale.getDefault()
         engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
           override fun onStart(utteranceId: String?) = Unit
-          override fun onDone(utteranceId: String?) = abandonFocus()
+          override fun onDone(utteranceId: String?) {
+            restoreCrewVoice()
+            abandonFocus()
+          }
           @Deprecated("Deprecated in Java")
-          override fun onError(utteranceId: String?) = abandonFocus()
+          override fun onError(utteranceId: String?) {
+            restoreCrewVoice()
+            abandonFocus()
+          }
         })
         ready = true
       } else {
@@ -77,6 +85,7 @@ class TtsModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaMod
     }
     try {
       requestDuck()
+      duckCrewVoice()
       val utteranceId = "weride-" + System.currentTimeMillis()
       val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), utteranceId)
       promise.resolve(result == TextToSpeech.SUCCESS)
@@ -92,7 +101,44 @@ class TtsModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaMod
     try {
       tts?.stop()
     } finally {
+      restoreCrewVoice()
       abandonFocus()
+    }
+  }
+
+  /**
+   * Navigation announcements duck the crew's voice call (STREAM_VOICE_CALL), not just
+   * media: with push-to-talk on, the instruction has to be heard over the rider
+   * talking. Restored as soon as the utterance ends or is stopped. MODIFY_AUDIO_SETTINGS
+   * is a normal permission (no runtime prompt).
+   */
+  private fun duckCrewVoice() {
+    val am = audioManager ?: return
+    try {
+      if (savedVoiceVolume >= 0) return // already ducked
+      val max = am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+      val current = am.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
+      if (current <= 0) return
+      savedVoiceVolume = current
+      am.setStreamVolume(
+        AudioManager.STREAM_VOICE_CALL,
+        maxOf(1, (current * 0.3f).toInt()),
+        0,
+      )
+    } catch (e: Exception) {
+      savedVoiceVolume = -1
+    }
+  }
+
+  private fun restoreCrewVoice() {
+    val am = audioManager ?: return
+    val restore = savedVoiceVolume
+    if (restore < 0) return
+    savedVoiceVolume = -1
+    try {
+      am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, restore, 0)
+    } catch (e: Exception) {
+      // best effort
     }
   }
 
@@ -105,6 +151,7 @@ class TtsModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaMod
     }
     tts = null
     ready = false
+    restoreCrewVoice()
     abandonFocus()
     super.invalidate()
   }

@@ -12,7 +12,7 @@ const db = () => firestore();
 const KINDS: readonly RideEventKind[] = ['rolled', 'hazard', 'stop', 'gap', 'arrived', 'sos'];
 const RATINGS: readonly RouteRating[] = ['smooth', 'mixed', 'rough'];
 /** Most recent logs kept live (the Log tab shows the season; this bounds the listener). */
-export const MAX_LOGS = 200;
+export const MAX_LOGS = 50; // one page holds 5; 50 keeps the live listener cheap
 
 function num(v: unknown, fallback = 0): number {
   const n = Number(v);

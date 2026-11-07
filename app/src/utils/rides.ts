@@ -82,9 +82,18 @@ export function formatKm(km: number): string {
   return km < 10 ? km.toFixed(1) : String(Math.round(km));
 }
 
-export function shortPlace(label: string | null | undefined): string | null {
-  const s = (label ?? '').split(',')[0].trim();
-  return s || null;
+/**
+ * The place NAME to show in the UI: the first comma segment, title-cased when the
+ * provider shouts (Ola's reverse geocode returns "GOREGAON WEST METRO STATION"),
+ * and capped so it fits one line. The full address stays on the record for routing;
+ * this is display only.
+ */
+export function shortPlace(label: string | null | undefined, maxLen = 34): string | null {
+  const first = (label ?? '').split(',')[0].trim();
+  if (!first) return null;
+  const shouty = /[A-Z]/.test(first) && first === first.toUpperCase();
+  const cased = shouty ? first.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : first;
+  return cased.length > maxLen ? `${cased.slice(0, maxLen - 1).trimEnd()}…` : cased;
 }
 
 // ---- date/time labels (manual formatting: no dependence on device Intl/locale) ----

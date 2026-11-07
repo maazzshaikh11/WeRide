@@ -55,14 +55,14 @@ describe('F3 device parity: RN\'s URLSearchParams is partial', () => {
   it('still builds the request when URLSearchParams.set throws (Hermes/RN polyfill)', async () => {
     // React Native ships a URLSearchParams whose set() throws "not implemented".
     // The first implementation used it and silently fell back to OSM on device.
-    const original = global.URLSearchParams;
+    const g = globalThis as unknown as { URLSearchParams: unknown };
+    const original = g.URLSearchParams;
     class PartialParams {
       constructor(_init?: unknown) { /* RN ignores it */ }
       set(): never { throw new Error('URLSearchParams.set is not implemented'); }
       toString(): string { return ''; }
     }
-    // @ts-expect-error deliberately partial
-    global.URLSearchParams = PartialParams;
+    g.URLSearchParams = PartialParams;
     let requestedUrl = '';
     (global.fetch as jest.Mock).mockImplementation((url: string) => {
       requestedUrl = String(url);
@@ -81,7 +81,7 @@ describe('F3 device parity: RN\'s URLSearchParams is partial', () => {
       expect(requestedUrl).toContain('lat=19.15');
       expect(requestedUrl).toContain('lng=72.83');
     } finally {
-      global.URLSearchParams = original;
+      g.URLSearchParams = original;
     }
   });
 });

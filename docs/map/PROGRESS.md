@@ -47,6 +47,7 @@ backlog and must not be touched.
 - [x] **F11** Display switches actually toggle (stateful, one list); map style applies immediately.
 - [x] **F12** crew avatars interpolate between snapped fixes (no heading extrapolation off the line).
 - [x] **F13** search request built without RN's broken `URLSearchParams.set` (it threw, so search fell back to OSM).
+- [x] **F14** place names (not postal addresses) on From/destination/results; duplicated map header (ride name + LIVE) removed.
 
 ## Backlog — do not touch
 

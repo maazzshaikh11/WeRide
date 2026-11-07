@@ -1207,3 +1207,19 @@ Node's `URLSearchParams` in Jest implements `set()`, which is why the unit tests
 **Fix:** the query string is built by hand with `encodeURIComponent`. New test stubs a partial `URLSearchParams` whose `set()` throws and asserts the request still goes out with `q`/`lat`/`lng`.
 
 **Proof the provider has the place:** the server geocoder returns *Farid Seekh Kabab Center, Jogeshwari West, Mumbai* as its first hit.
+
+### Fix — place names instead of postal addresses; the duplicate header is gone
+
+**Labels.** Every place surface showed the provider's full address (Ola reverse returns
+`GOREGAON WEST METRO STATION, GOREGAON LINK ROAD, … 400102, INDIA`, which both overflowed
+and duplicated). `shortPlace()` now returns the first comma segment, title-cased when the
+provider shouts (ALL CAPS → Title Case) and capped at 34 characters with an ellipsis. The
+full address stays on the record for routing. Applied to the **From** pill, the destination
+under the ETA, search results, saved places and recents, and the Plan→Route header.
+
+**Header.** The top bar on the live map carried the ride name and a LIVE pill; the same
+destination is already shown beside the ETA and connection state has its own plate. Both are
+removed — the bar keeps only the back button. One fact, one place on screen.
+
+**Validation:** 4/4 `shortPlace` tests (name vs address, ALL-CAPS title-casing, cap,
+empty), full app suite **2036/2036**, tsc + lint clean.

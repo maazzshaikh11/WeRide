@@ -17,6 +17,7 @@ import { Icon, List, ListItem, Pill, PressableScale, Screen, SectionLabel } from
 import { geocodeSearchStrict, GeoResult, reverseGeocode } from '../../utils/geocode';
 import { getMyPosition, MY_LOCATION_FALLBACK } from '../../utils/myPosition';
 import { popularPlaces } from '../../utils/popularPlaces';
+import { shortPlace } from '../../utils/rides';
 import { SavedPlace, addFavourite, addRecent, getRecents, getSavedPlaces, removeSaved, setHomeOrWork } from '../../services/savedPlaces';
 import { formatDistance } from '../../utils/units';
 import StepHeader from './parts/StepHeader';
@@ -143,7 +144,7 @@ export default function PlanWhereScreen({ navigation }: Props) {
   };
 
   const searching = query.trim().length >= 3;
-  const startLabel = start ? start.label : locating ? 'Finding you…' : 'Choose a start';
+  const startLabel = start ? shortPlace(start.label) ?? start.label : locating ? 'Finding you…' : 'Choose a start';
 
   return (
     <Screen testID="screen-PlanWhere">
@@ -207,14 +208,15 @@ export default function PlanWhereScreen({ navigation }: Props) {
           <SectionLabel>Saved places</SectionLabel>
           <List>
             {[home, work, ...favourites].filter((p): p is SavedPlace => !!p).map((p, i) => {
-              const [head, ...rest] = p.label.split(',');
+              const head = shortPlace(p.label) ?? p.label;
+              const rest = p.label.split(',').slice(1).join(',').trim();
               return (
                 <ListItem
                   key={p.id}
                   first={i === 0}
                   icon={p.kind === 'home' ? 'pin' : p.kind === 'work' ? 'flag' : 'star'}
                   title={head}
-                  subtitle={rest.join(',').trim() || undefined}
+                  subtitle={rest || undefined}
                   right={
                     p.kind === 'favourite' ? (
                       <PressableScale
@@ -244,14 +246,15 @@ export default function PlanWhereScreen({ navigation }: Props) {
           <SectionLabel>Recent destinations</SectionLabel>
           <List>
             {recents.map((p, i) => {
-              const [head, ...rest] = p.label.split(',');
+              const head = shortPlace(p.label) ?? p.label;
+              const rest = p.label.split(',').slice(1).join(',').trim();
               return (
                 <ListItem
                   key={`${p.label}-${p.lat}`}
                   first={i === 0}
                   icon="clock"
                   title={head}
-                  subtitle={rest.join(',').trim() || undefined}
+                  subtitle={rest || undefined}
                   onPress={() => choose({ label: p.label, lat: p.lat, lng: p.lng })}
                   accessibilityLabel={`Select recent destination ${p.label}`}
                   testID={`recent-${i}`}
@@ -285,14 +288,15 @@ export default function PlanWhereScreen({ navigation }: Props) {
           {results.length > 0 ? (
             <List>
               {results.map((r, i) => {
-                const [head, ...rest] = r.label.split(',');
+                const head = shortPlace(r.label) ?? r.label;
+                const rest = r.label.split(',').slice(1).join(',').trim();
                 return (
                   <ListItem
                     key={`${r.lat},${r.lng},${i}`}
                     first={i === 0}
                     icon="pin"
                     title={head}
-                    subtitle={rest.join(',').trim() || undefined}
+                    subtitle={rest || undefined}
                     onPress={() => choose({ label: r.label, lat: r.lat, lng: r.lng })}
                     onLongPress={() => saveMenu({ label: r.label, lat: r.lat, lng: r.lng })}
                     accessibilityLabel={`Select ${r.label}`}

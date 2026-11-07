@@ -35,7 +35,6 @@ import { extractHlcPhysical } from './overlays/riderMarkerState';
 import { HazardOverlayMapLayer, HazardOverlayInfoCard } from './overlays/HazardOverlay';
 import { SosOverlayMapLayer, SosOverlayInfoCards, ActiveSos } from './overlays/SosOverlay';
 import RouteOverlay from './overlays/RouteOverlay';
-import FlStatusOverlay from './overlays/FlStatusOverlay';
 import { useAppStore } from '../../store/appStore';
 import { useRidersStore } from '../../store/ridersStore';
 import { useCrewNoticeStore } from '../../store/crewNoticeStore';
@@ -47,7 +46,6 @@ import { AnnounceState, announcementFor, instructionText, isDeferredStale, speak
 import { riderMarkerLook } from './overlays/riderMarkerState';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { getToggleAvoidHazards } from './overlays/routeControls';
-import LivePill from '../../components/LivePill';
 import ToastContainer from '../../components/ToastContainer';
 import NetworkBanner from '../../components/NetworkBanner';
 import SignalSheet from '../../components/SignalSheet';
@@ -83,6 +81,7 @@ import { ControlKey, SideButton, SpeedCluster, Vignettes, clockAfter, useLiveLay
 import TurnGuide from './live/TurnGuide';
 import { CONTROL_GAP, HEADER_BAR_H, HEADER_PAD } from './live/liveLayout';
 import { hazardName } from './live/liveRide';
+import { shortPlace } from '../../utils/rides';
 import { formatGap, freshRiders, groupSpreadM, liveStatus, nearestRider, staleRider } from './live/liveGeometry';
 import { HazardConfirmButtons, TalkPlate } from './live/LiveOverlays';
 import { useLiveFlow, FlowStop } from './live/useLiveFlow';
@@ -350,7 +349,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // Shown when the ride cannot be tracked with the screen off (background location off).
   const [permsOpen, setPermsOpen] = useState(false);
   // Ride name for the header (demo shows "Lonavala Loop", not the group ID).
-  const [rideName, setRideName] = useState<string | null>(null);
 
   const networkRef = useRef<NetworkTracker>({ everConnected: false, prev: null });
   // QA builds only (ENABLE_MAP_SIM=true): drive the real stores so the screen can
@@ -378,7 +376,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       .getGroup(groupId)
       .then((group) => {
         if (group?.name) {
-          setRideName(group.name);
           useAppStore.getState().setGroupName?.(group.name);
         }
       })
@@ -1075,7 +1072,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // Degraded straight-line fallback (exactly [origin, destination]): the HUD
   // marks the number as an estimate instead of presenting road kilometres.
   const routeEstimated = isStraightLineEstimate(route?.path_points);
-  const toLabel = (ride?.ride_plan?.destination ?? planDestination)?.label?.split(',')[0] ?? null;
+  const toLabel = shortPlace((ride?.ride_plan?.destination ?? planDestination)?.label ?? null);
   const ctlH = layout.controlH;
   const controlsBottom = layout.controlsBottom;
 
@@ -1368,13 +1365,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
               <Icon name="back" size={22} color={road.ink} />
             </PressableScale>
           ) : null}
-          <View style={styles.titleBox}>
-            <Text style={styles.title} numberOfLines={1}>
-              {ride?.name ?? rideName ?? groupId.slice(0, 8)}
-            </Text>
-            <FlStatusOverlay />
-          </View>
-          <LivePill variant={connected ? 'live' : 'grey'} />
+          {/* The ride name + LIVE pill were removed: the destination already
+              appears with the ETA below, and the connection state has its own
+              plate. One place per fact. */}
         </View>
         <View style={{ marginTop: HEADER_PAD }}>
           {voice.talking ? (

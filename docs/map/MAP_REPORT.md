@@ -1134,3 +1134,15 @@ Both are auth'd and share the route rate-limit bucket (30/min per uid), return *
 **Camera auto-return removed (reported from the field).** A pan no longer re-follows after 8 s; `setFollowPref(false)` sticks until the rider taps FOLLOW. GROUP's own 7 s overview and the rider-focus return are unchanged. Tests updated to pin the new rule (20 s after a pan: zero follow writes).
 
 **Validation:** `myPosition` 9/9 (OS-first, fallback, refinement keeping the best sample, permission paths), geocode/plan suites updated to F3's server-first contract, **full app suite 2021/2021**, tsc + lint clean.
+
+### Fix — the crew saw you beside the line while you saw yourself on it
+
+**Symptom (two phones, same ride):** my own dot sat on the route on my phone, but the other phone drew my avatar off the line (and vice versa). Both phones were together, 0 m apart, so positions were accurate.
+
+**Cause:** the map snaps the rider's own dot **locally** (nav pipeline) but publishes the **raw filtered fix** to the crew. So the crew's copy of me was up to ~30 m off the route — exactly the "one of us is on the line, the other isn't" asymmetry. It is not a GPS problem; both devices had the same truth.
+
+**Fix:** `OwnLocationPublisher` now publishes the position **snapped to the active route** using the same association rule as the map — `clamp(2.5 × accuracy, 10, 35) m`. A genuine departure (outside the radius) is still published as the raw position, so nobody is permanently glued to a road they left. The local fix (ride recorder, hazard reports, route origin) keeps the true filtered position, and the late-joiner Firestore doc gets the same snapped value.
+
+**Validation:** 4/4 `routeSnap` tests (radius clamp, onto the line, outside-radius refusal, bad input); **full app suite 2025/2025**; tsc + lint clean.
+
+**Device:** needs the next build on both phones to compare — that is the actual test for this fix.

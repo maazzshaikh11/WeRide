@@ -41,6 +41,7 @@ backlog and must not be touched.
 - [x] **F4** `dist/WeRide-clean-2.apk` built from `e75cb60`, sha256 recorded; the riding APK is untouched.
 - [x] **F6** current location asks the OS with refinement (best of 3, ≤20 m) before the EKF fallback.
 - [x] **F7** a pan no longer auto-re-follows; only the FOLLOW button restores it.
+- [x] **F8** the published position is route-snapped, so the crew sees the same dot the rider sees.
 
 ## Backlog — do not touch
 

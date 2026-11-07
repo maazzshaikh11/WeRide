@@ -15,6 +15,8 @@ import {
   VerifiedLocationPayload,
 } from '@tracking/locationPublisher';
 import { VerifiedLocation } from '../models/verifiedLocation';
+import { useRouteStore } from '@routing/client/routeStore';
+import { snapToRoute } from '../utils/routeSnap';
 
 // The "may I publish this fix?" rule lives in utils/ownFix (no Firebase in
 // that import graph) and is re-exported here for the existing call sites.
@@ -29,8 +31,16 @@ export class OwnLocationPublisher extends LocationPublisher {
   }
 
   publish(p: VerifiedLocationPayload): void {
-    super.publish(p);
     if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return;
+    // Publish the position SNAPPED to the active route when the rider is on it, so
+    // the crew sees the same dot we see. The local fix (ride recorder, hazards,
+    // route origin) keeps the raw filtered position.
+    const route = useRouteStore.getState().route;
+    const snapped = route
+      ? snapToRoute(route.path_points as unknown as Array<[number, number]>, { lat: p.lat, lng: p.lng }, p.accuracyM)
+      : null;
+    const wire = snapped ? { ...p, lat: snapped.lat, lng: snapped.lng } : p;
+    super.publish(wire);
     this._onOwnFix({
       rider_id: this.riderId,
       group_id: this.groupId,

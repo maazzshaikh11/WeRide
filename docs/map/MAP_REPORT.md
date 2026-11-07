@@ -1177,3 +1177,21 @@ there).
 **Crew avatars drifted off the line.** The crew layer extrapolated each rider's marker ahead of the published fix (`predMaxM: 25`, factor 0.8). Extrapolation is along the rider's heading, so on a bend it cut the corner and the avatar slid off the route — progressively worse the longer the fix gap. Crew markers now **interpolate between published (route-snapped) fixes with no prediction**: the avatar only ever travels between two points that are already on the line.
 
 **Validation:** 3/3 new display-control tests (map style moves + persists, voice switches off and stays off, both rows present), full app suite **2031/2031**, tsc + lint clean.
+
+### Fix — search stopped working: the map geocoder calls were unauthenticated
+
+**Cause (server logs, not a guess):**
+```
+GET 401 …/geo/reverse?lat=… [auth] rejected GET /geo/reverse: no bearer token
+```
+When F3 moved search to our server, `olaServerSearch` and `olaServerReverse` used plain
+`fetch` without the rider's Firebase ID token. Every call 401'd, the client fell back to the
+keyless OSM sources, and "Where to" went from good Ola results to poor ones — the "search
+is not working" report.
+
+**Fix:** both calls now go through `authedFetch` (ID token attached, one force-refresh retry
+on 401), the same helper the routing client uses. The endpoints, provider (`ROUTING_PROVIDER=ola`)
+and key are unchanged and verified on Cloud Run.
+
+**Validation:** geocode/plan/ola-search suites 48/48, tsc + lint clean. **Device:** the next
+build is the check — search for a local place that OSM could not find.

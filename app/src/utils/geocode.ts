@@ -23,6 +23,7 @@
  */
 import { GOOGLE_MAPS_API_KEY } from '@env';
 import { ROUTING_BASE_URL } from '../services/endpoints';
+import { authedFetch } from '../services/idToken';
 import { distanceAlongPathKm, distanceToPathM } from './routeGeo';
 
 export interface GeoResult {
@@ -337,7 +338,7 @@ export async function olaServerSearch(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4000);
   try {
-    const res = await fetch(`${ROUTING_BASE_URL}/geo/search?${params.toString()}`, {
+    const res = await authedFetch(`${ROUTING_BASE_URL}/geo/search?${params.toString()}`, {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
@@ -420,7 +421,7 @@ async function olaServerReverse(lat: number, lng: number): Promise<string | null
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4000);
   try {
-    const res = await fetch(`${ROUTING_BASE_URL}/geo/reverse?lat=${lat}&lng=${lng}`, {
+    const res = await authedFetch(`${ROUTING_BASE_URL}/geo/reverse?lat=${lat}&lng=${lng}`, {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });

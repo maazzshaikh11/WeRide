@@ -78,6 +78,9 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 
 ## D — metrics and realism
 
+- [x] **1** scenario sanity guard: every scenario validated (speed/accel/teleport/integral/
+      heading); no fix needed beyond the earlier S3 clamp. 0.00–0.02 % drift.
+
 - [x] **2** G6 stop overshoot: **2.3 m IMU / 0.0 m no-IMU** (gate ≤3). Fixed the S3 truth
       (it moved backwards after the stop), the chase prediction (average speed + decel
       cutoff) and `Ekf.predict` (trapezoid under `tracking.vehicleModel`).

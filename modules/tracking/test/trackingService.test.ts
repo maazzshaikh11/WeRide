@@ -202,12 +202,13 @@ describe('TrackingService', () => {
       (ekf as any).lng = 72.00004;
       jest.advanceTimersByTime(1000);
       const second = publisher.publish.mock.calls[1][0] as any;
-
       expect(second.lat).toBe(first.lat);
       expect(second.lng).toBe(first.lng);
       expect(second.speedMps).toBe(0);
       expect(ekf.speed).toBe(0); // zero-velocity update
-      expect(ekf.predict).toHaveBeenLastCalledWith(1.0, 0, 0); // no IMU noise into the filter
+      // C1: while the stationary hold is engaged there is NO prediction at all —
+      // extrapolating with the pre-stop speed is what froze a 6 m overshoot in.
+      expect(ekf.predict).not.toHaveBeenCalled();
     });
 
     it('follows the rider again as soon as they really move', () => {

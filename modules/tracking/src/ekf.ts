@@ -288,7 +288,12 @@ export class Ekf {
       this._Q = params.q;
     } else {
       this._Q = new Array(16).fill(0);
-      const posDriftDeg = 0.1 / METERS_PER_DEGREE_LAT;
+      // C1: the old 0.1 m/s drift assumed the position could not be wrong by more
+      // than decimetres between fixes. Through a 3.75 m/s² launch it is wrong by
+      // ~10 m, and with R = (5 m)² the gain stayed at 0.04, so the published point
+      // took 10 s to catch up (no-IMU cruise p95 9.5 m). 0.5·a·dt² with a 3 m/s²
+      // design acceleration is the real uncertainty per step.
+      const posDriftDeg = 1.0 / METERS_PER_DEGREE_LAT;
       this._Q[0] = posDriftDeg * posDriftDeg; // lat process noise
       this._Q[5] = posDriftDeg * posDriftDeg; // lng process noise
       this._Q[10] = 0.01; // speed process noise: (0.1 m/s)²

@@ -18,9 +18,10 @@ export const MAP_FLAGS = {
    *  Without it S3 catches up 38-48 m in one tick at the stop. */
   'tracking.holdFix': true,
   /** C1: advance the EKF to publish time when no IMU sample is available.
-   *  OFF: C1-G still fails at stop/launch (S3 p95 48.8 m) after two repairs.
-   *  When ON it is a net improvement for no-IMU cruising (S1 p95 2.4 m). */
-  'tracking.predictPublish': false,
+   *  ON after the windowed gate: ON <= OFF + 0.5 m in warm-up/cruise/stop and
+   *  cruise p95 inside speed*0.3+1 (S1 3.5, S3 3.1, S13 2.9 m no-IMU, vs 57-63
+   *  with it off). Uses the fresh platform speed and never predicts while held. */
+  'tracking.predictPublish': true,
   /** 0: real elapsed dt (M2.6b-1). OFF restores the nominal tick interval. */
   'tracking.realDt': true,
   /** 0: drop >35 m and stale/out-of-order fixes (M2.6b-2). */

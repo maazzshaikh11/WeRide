@@ -102,6 +102,10 @@ const GPS_RESCUE_BUFFER = 6;
 const GPS_RESCUE_MIN_ACCURACY_M = 30;
 const GPS_RESCUE_R_MULT = 2;
 
+/** C1: below this longitudinal acceleration the rider is braking hard — do not
+ *  extrapolate forward (the prediction would overshoot the stop). */
+const PRED_DECEL_CUTOFF_MPS2 = -2;
+
 /** Bounds for the real integration step (M2.6b-1). */
 const MIN_TICK_DT_S = 0.2;
 const MAX_TICK_DT_S = 2.0;
@@ -164,6 +168,8 @@ export class TrackingService {
   /** Item 1: true while the last accepted fix was a rescued hopeless one. */
   private _gpsWeak = false;
   private _onMockLocation: (() => void) | null;
+  /** C1: the filter's position straight after the last fusion (never predicted). */
+  private _fused: { lat: number; lng: number } | null = null;
   private _imuMissingTicks = 0;
   private _hold: { lat: number; lng: number } | null = null;
   private _holdFix: boolean;
@@ -348,6 +354,7 @@ export class TrackingService {
           // divergence (huge first innovation → blown-up speed/heading/NIS).
           if (!this._ekfInitialized) {
             this._ekf.initialize(lat, lng, meta?.headingDeg, meta?.accuracyM);
+            this._fused = { lat: this._ekf.lat, lng: this._ekf.lng };
             this._ekfInitialized = true;
             this._lastUpdateAtMs = Date.now();
             return;
@@ -357,6 +364,7 @@ export class TrackingService {
           // the rider's real position instead of freezing the whole ride.
           if (this._ekf.spoofFlag || this._consensus.isFilterDrifted(this._ekf.lat, this._ekf.lng)) {
             this._ekf.reacquire(lat, lng, meta?.headingDeg, meta?.accuracyM);
+            this._fused = { lat: this._ekf.lat, lng: this._ekf.lng };
             this._lastUpdateAtMs = Date.now();
             return;
           }
@@ -373,10 +381,12 @@ export class TrackingService {
             if (this._holdFix) {
               const acc = meta?.accuracyM ?? 10;
               this._ekf.update(lat, lng, Math.max(acc * 3, 15));
+              this._fused = { lat: this._ekf.lat, lng: this._ekf.lng };
               this._lastUpdateAtMs = Date.now();
             }
           } else {
             this._ekf.update(lat, lng, meta?.accuracyM);
+            this._fused = { lat: this._ekf.lat, lng: this._ekf.lng };
             this._lastUpdateAtMs = Date.now();
           }
         }
@@ -453,14 +463,29 @@ export class TrackingService {
     // Raw-GPS mode: no prediction, no fusion. Skip both so the published fix is
     // exactly what the hardware reported (EKF.update still runs from the fix).
     const still = this._stillNow();
-    if (!this._rawGps) {
+    // C1: never extrapolate while the stationary hold is engaged or while the
+    // rider is braking hard — both would push the published point past the rider.
+    const holdEngaged = this._hold != null || still;
+    const braking = (imuSample?.accelForward ?? 0) < PRED_DECEL_CUTOFF_MPS2;
+    if (!this._rawGps && !holdEngaged && !braking) {
       if (!imuSample) {
         // C1: advance to publish time using the filter's own speed and heading.
         // No acceleration is invented (0, 0), so this is exactly the motion model
         // the filter already believes; a still rider has speed 0 (ZUPT) and
         // cannot creep. Flag-gated because the module tests pin the no-predict
         // contract for the default configuration.
-        if (this._predictPublish) this._ekf.predict(dt, 0, 0);
+        if (this._predictPublish) {
+          // C1: advance with the platform's CURRENT Doppler speed when it is fresh.
+          // The filter's own speed lags a launch by several m/s (K = 0.5 at 1 Hz),
+          // and integrating that lag for a whole second is what left the no-IMU
+          // published point 8-13 m behind through S13. Passing the acceleration
+          // that lands on the measured speed keeps the trapezoid integration
+          // physical: position advances by the average of the two speeds.
+          const fresh =
+            this._platformSpeed != null && Date.now() - this._platformSpeed.atMs <= PLATFORM_SPEED_MAX_AGE_MS;
+          const accel = fresh ? (this._platformSpeed!.v - this._ekf.speed) / Math.max(0.2, dt) : 0;
+          this._ekf.predict(dt, accel, 0);
+        }
       } else {
         // accelForward is null when the GPS bearing is unknown: fall back to a
         // GPS-only constant-velocity prediction rather than inventing data.
@@ -615,7 +640,13 @@ export class TrackingService {
     }
     if (this._hold) return { payload: p, held: false };
     if (still) {
-      this._hold = { lat: p.lat, lng: p.lng };
+      // C1: anchor at the last FUSED position, not at the predicted one — a
+      // prediction made before the rider stopped must not freeze into the hold.
+      const anchor =
+        this._fused && Number.isFinite(this._fused.lat) && Number.isFinite(this._fused.lng)
+          ? this._fused
+          : { lat: p.lat, lng: p.lng };
+      this._hold = { lat: anchor.lat, lng: anchor.lng };
       pushHold({
         tMs: Date.now(),
         kind: 'hold-start',

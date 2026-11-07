@@ -667,3 +667,41 @@ Gate rewritten as specified: along-track error measured **per tick against that 
 3. **no-IMU:** with prediction off by design, the published position is one tick stale; at a launch (3.75 m/s²) that is 3.75 m against a 1.9–2.1 m allowance.
 
 Two repairs were already spent (speed-gain floor in C1-F2, trapezoid in item 2); per rule 8 the flag stays **OFF** and the gate stays open. S1 passing 0/61 in both modes shows the cruising case is fixed; the remaining failures are startup noise and deceleration, both documented above with numbers.
+
+### 1 — scenario sanity guard
+
+`__tests__/scenarioSanity.test.ts` validates EVERY scenario at 100 ms: speed ≥ 0, |accel| ≤ 6 m/s², no teleport (step ≤ max speed·dt·1.5 + 0.5 m), displacement within 1 % of ∫speed dt, and no unscripted heading jump > 90 °/s.
+
+| scenario | path | ∫speed | drift | maxAccel | neg | teleport | jumps |
+|---|---|---|---|---|---|---|---|
+| S1 | 720.0 | 720.0 | 0.00 % | 0.0 | 0 | 0 | 0 |
+| S2 | 240.0 | 240.0 | 0.00 % | 0.0 | 0 | 0 | 1 (scripted 90°) |
+| S3 | 225.0 | 225.0 | 0.00 % | 3.0 | 0 | 0 | 0 |
+| S6/S7/S11/S12/S13/S14 | — | — | 0.00–0.02 % | ≤ 3.8 | 0 | 0 | 0 |
+
+No scenario needed fixing beyond the S3 clamp already committed in item 2 of the previous run. The S3-based gates were re-run after that fix: G7 (holdFix ON 0 violations, OFF 1–3 catch-ups), G6 (0.0 m), C1 (below), mapSimReal (G1 overlaps 0), S14 (no stall).
+
+### 2 — C1 redefined by window; predictPublish ON
+
+Gate: ON p95 ≤ OFF p95 + 0.5 m in **every** window, plus cruise p95 ≤ v·0.3 s + 1 m, S1/S3/S13, both IMU modes, per tick.
+
+| run | warm-up OFF → ON | cruise OFF → ON | stop OFF → ON |
+|---|---|---|---|
+| S1 imu | 7.8 → 7.8 | 3.5 → 3.5 | — |
+| S1 noimu | 41.3 → **7.8** | 57.1 → **3.5** | — |
+| S3 imu | 12.3 → 12.3 | 5.3 → 5.3 | 15.2 → 15.2 |
+| S3 noimu | 29.1 → **12.3** | 57.4 → **3.1** | 48.7 → **9.4** |
+| S13 imu | 11.9 → 11.9 | 5.1 → 5.1 | — |
+| S13 noimu | 35.3 → **11.9** | 63.5 → **2.9** | — |
+
+**Gate PASSES** (IMU cruise 5.3/5.1 vs a 5.5 limit is the tightest). The per-tick absolute bound in `mapAlongDiag` is now a **diagnostic**, not a gate: it can never pass at the first fix (that fix *defines* the position, so its 5 m noise is the error) or through a 3.75 m/s² launch.
+
+**Stop defect repairs (all measured, not assumed):**
+1. **No prediction while the stationary hold is engaged**, and none while `accelForward < -2 m/s²` (hard braking). Previously the tick extrapolated with the pre-stop speed and the hold froze the result.
+2. **The hold anchor uses the fused (unpredicted) position**, guarded against non-finite values.
+3. **The no-IMU prediction uses the fresh platform Doppler speed** (via the acceleration that lands on it) instead of the filter's lagging speed: the filter's 0.5 gain at 1 Hz left the published point 8–13 m behind for 10 s.
+4. **Position process noise 0.1 → 1.0 m/s** (`0.5·a·dt²` at a 3 m/s² design acceleration). With the old value the position gain was 0.04 and an 8 m launch error took 10 s to correct.
+
+**G6 re-measured after these changes: stop overshoot 0.0 m IMU and 0.0 m no-IMU** (gate ≤ 3 m). D1/G7 re-run: holdFix ON still 0 truth-criterion violations.
+
+**`tracking.predictPublish` is now ON.** Tracking 182/182, all touched app suites 98/98, tsc + lint clean.

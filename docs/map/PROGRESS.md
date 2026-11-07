@@ -10,6 +10,9 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 
 ## Implemented and gated
 
+- [x] **0** escape hatches: realDt, cleanInput, vehicleModel, spoofGate, headingQ4 — default ON,
+      OFF restores the old behaviour, all in Safe Mode. 5 tests. Mock-location detection ungated.
+
 - [x] M0.1 flags, tuning, error boundary, breaker — enabled
 - [x] M0.2 pin label fonts (Gentona/Noto, verified against both live styles) — enabled
 - [x] M0.3 camera logger header (centerLng,centerLat + speed) — enabled

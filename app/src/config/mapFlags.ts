@@ -21,6 +21,16 @@ export const MAP_FLAGS = {
    *  OFF: C1-G still fails at stop/launch (S3 p95 48.8 m) after two repairs.
    *  When ON it is a net improvement for no-IMU cruising (S1 p95 2.4 m). */
   'tracking.predictPublish': false,
+  /** 0: real elapsed dt (M2.6b-1). OFF restores the nominal tick interval. */
+  'tracking.realDt': true,
+  /** 0: drop >35 m and stale/out-of-order fixes (M2.6b-2). */
+  'tracking.cleanInput': true,
+  /** 0: speed/dt-scaled Q and Huber weighting (M2.6c). */
+  'tracking.vehicleModel': true,
+  /** 0: spoof only on physical implausibility (M2.6c). */
+  'tracking.spoofGate': true,
+  /** 0: heading process noise (2 deg)^2 (D2). OFF restores (1 deg)^2. */
+  'tracking.headingQ4': true,
   /** M3: screen-fixed own marker while following. */
   'own.overlayMarker': false,
   /** M4: motion-track driven crew layer. */
@@ -52,6 +62,11 @@ export type MapFlag = keyof typeof MAP_FLAGS;
 const POST_M1_FLAGS = new Set<MapFlag>([
   'nav.pipeline',
   'tracking.holdFix',
+  'tracking.realDt',
+  'tracking.cleanInput',
+  'tracking.vehicleModel',
+  'tracking.spoofGate',
+  'tracking.headingQ4',
   'own.overlayMarker',
   'crew.motion',
   'nav.zoom',

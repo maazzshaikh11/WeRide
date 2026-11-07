@@ -66,6 +66,10 @@ export interface TrackingServiceParams {
    * state at publish time, not the state at the last fix.
    */
   predictPublish?: boolean;
+  /** Item 0: use the real elapsed dt (default) or the nominal tick interval. */
+  realDt?: boolean;
+  /** Item 0: drop hopeless/stale fixes (default) or fuse everything the consensus allows. */
+  cleanInput?: boolean;
 }
 
 /** One accepted raw fix, kept for the speed / stillness judgement. */
@@ -146,6 +150,8 @@ export class TrackingService {
   private _imuMissingTicks = 0;
   private _hold: { lat: number; lng: number } | null = null;
   private _holdFix: boolean;
+  private _realDt: boolean;
+  private _cleanInput: boolean;
   private _predictPublish: boolean;
   /** Last position actually published (the step bound is measured from it). */
   private _published: { lat: number; lng: number } | null = null;
@@ -210,6 +216,8 @@ export class TrackingService {
     this._ekfInitialized = params.ekfInitialized ?? false;
     this._holdFix = params.holdFix ?? false;
     this._predictPublish = params.predictPublish ?? false;
+    this._realDt = params.realDt !== false;
+    this._cleanInput = params.cleanInput !== false;
   }
 
   private _startPromise?: Promise<boolean>;
@@ -242,7 +250,7 @@ export class TrackingService {
           // rather than staying frozen for the rest of the ride.
           // M2.6b-2 input cleaning: a hopeless fix is not a measurement.
           const stamp = Date.now();
-          if (this._hasInitialFix) {
+          if (this._hasInitialFix && this._cleanInput) {
             if (meta?.accuracyM != null && meta.accuracyM > MAX_ACCEPT_ACCURACY_M) return;
             if (stamp < this._lastFixStampMs) return; // stale / out of order (equal is fine)
           }
@@ -378,10 +386,10 @@ export class TrackingService {
     // hard-coded 1.0 s made the filter under-predict by that factor. Clamped to
     // [0.2, 2.0] s so one late tick cannot fling the state.
     const nowMs = Date.now();
-    const dt = Math.min(
-      MAX_TICK_DT_S,
-      Math.max(MIN_TICK_DT_S, this._lastTickAt ? (nowMs - this._lastTickAt) / 1000 : this._tickMs / 1000),
-    );
+    // Item 0 escape hatch: `tracking.realDt` OFF restores the nominal interval.
+    const dt = this._realDt
+      ? Math.min(MAX_TICK_DT_S, Math.max(MIN_TICK_DT_S, this._lastTickAt ? (nowMs - this._lastTickAt) / 1000 : this._tickMs / 1000))
+      : this._tickMs / 1000;
     this._lastTickAt = nowMs;
 
     // Pull downsampled IMU data from SensorStream

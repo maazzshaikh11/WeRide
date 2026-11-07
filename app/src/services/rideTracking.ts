@@ -88,10 +88,10 @@ export async function startRideTracking(opts: {
       ekf = Ekf.fromState(restored);
       ekfInitialized = true;
     } else {
-      ekf = new Ekf({ lat: 0, lng: 0 });
+      ekf = new Ekf({ lat: 0, lng: 0, vehicleModel: flag('tracking.vehicleModel'), spoofGate: flag('tracking.spoofGate'), headingQ4: flag('tracking.headingQ4') });
     }
   } catch {
-    ekf = new Ekf({ lat: 0, lng: 0 });
+    ekf = new Ekf({ lat: 0, lng: 0, vehicleModel: flag('tracking.vehicleModel'), spoofGate: flag('tracking.spoofGate'), headingQ4: flag('tracking.headingQ4') });
   }
   // react-native-sensors reports g on iOS and m/s² on Android (see
   // @tracking/accelUnits). Pass the platform scale so the attitude filter
@@ -127,6 +127,9 @@ export async function startRideTracking(opts: {
     holdFix: flag('tracking.holdFix'),
     // C1: publish the state at tick time, not at the last fix.
     predictPublish: flag('tracking.predictPublish'),
+    // Escape hatches (item 0): each restores the pre-APK behaviour when OFF.
+    realDt: flag('tracking.realDt'),
+    cleanInput: flag('tracking.cleanInput'),
   });
   active = { groupId, uid, service };
 

@@ -62,6 +62,12 @@ export interface EkfParams {
   spoofRecoveryTicks?: number;
   q?: number[];
   r?: number[];
+  /** Item 0 escape hatch: speed-scaled Q + Huber when true (default), flat Q when false. */
+  vehicleModel?: boolean;
+  /** Item 0 escape hatch: spoof on physical implausibility when true (default), NIS alone when false. */
+  spoofGate?: boolean;
+  /** Item 0 escape hatch: heading process noise (2 deg)^2 when true (default), (1 deg)^2 when false. */
+  headingQ4?: boolean;
 }
 
 export interface EkfState {
@@ -246,6 +252,8 @@ export class Ekf {
   lastUpdateRejected = false;
 
   private _spoofDetector: SpoofDetector;
+  private _vehicleModel: boolean;
+  private _spoofGate: boolean;
 
   readonly nisThreshold: number;
   readonly spoofTriggerTicks: number;
@@ -288,8 +296,11 @@ export class Ekf {
       // mount; at (1 deg)² the filter trusted the gyro far more than it deserves and
       // drifted 2.6 m more laterally than GPS-only in S12, 2.8 m in S1. At (2 deg)²
       // the position updates win: S12 lateral p95 9.07 -> 6.03 m (GPS-only 6.44).
-      this._Q[15] = 4; // heading process noise: (2 deg)²
+      this._Q[15] = params.headingQ4 === false ? 1 : 4; // (2 deg)² unless the escape hatch is off
     }
+
+    this._vehicleModel = params.vehicleModel !== false;
+    this._spoofGate = params.spoofGate !== false;
 
     // R: Measurement noise covariance (2x2)
     // Assuming 10m GPS 1-sigma accuracy
@@ -546,7 +557,9 @@ export class Ekf {
    */
   private _qFor(dtSeconds: number): number[] {
     const dt = Math.min(2, Math.max(0.05, dtSeconds));
-    const fast = Math.min(3, 1 + Math.abs(this.speed) / 15);
+    // Item 0: with the vehicle model OFF, the flat pre-M2.6c Q is restored
+    // (dt only, no speed widening) so the old behaviour is bit-identical.
+    const fast = this._vehicleModel ? Math.min(3, 1 + Math.abs(this.speed) / 15) : 1;
     const q = [...this._Q];
     q[10] *= dt * fast; // speed variance
     q[15] *= dt * fast; // heading variance
@@ -640,7 +653,7 @@ export class Ekf {
     // only widens the gain's S, so the reported nisScore and the spoof detector
     // keep their statistical meaning.
     this.nisScore = nisRaw;
-    if (nisRaw > this.nisThreshold && !this._spoofDetector.isFlagged) {
+    if (this._vehicleModel && nisRaw > this.nisThreshold && !this._spoofDetector.isFlagged) {
       const k = Math.min(8, nisRaw / this.nisThreshold);
       S = [S[0] * k, S[1] * k, S[2] * k, S[3] * k];
     }
@@ -672,7 +685,8 @@ export class Ekf {
       innovLng * METERS_PER_DEGREE_LAT * Math.cos(this.lat * DEG_TO_RAD),
     );
     const allowedM = Math.max(30, Math.abs(this.speed) * 3 + 30);
-    this._spoofDetector.update(innovM > allowedM ? this.nisScore : 0);
+    // Item 0: escape hatch off -> the old NIS-only detector.
+    this._spoofDetector.update(this._spoofGate ? (innovM > allowedM ? this.nisScore : 0) : this.nisScore);
 
     if (this.spoofFlag) {
       return this.nisScore;

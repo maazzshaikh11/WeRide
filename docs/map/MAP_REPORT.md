@@ -605,3 +605,19 @@ S1 improved too (11.87 → 9.05 m). **Gate PASSES** (both signs within 1 m of GP
 **Decision:** keep the production constants (best accuracy, and D2's Q[15] = 4 = σ_ω 2 °/s). The along p95 (19.8 m) is inflated ~1 tick by comparing published fix *i* with truth at *i* s while the service publishes one tick later; it is consistent across configs, so it does not affect the ranking, but it is why these numbers are not used as an accuracy gate.
 
 **Reproducibility:** `app/__tests__/sigmaSweep.test.ts`, deterministic seeds, fake clock, no wall-time dependence.
+
+### Item 0 — escape hatches for every unflagged tracking change
+
+Five changes since the last installed APK had no kill switch. All are now flags, default ON, with the **old behaviour restored when OFF**, and all are in the Safe Mode set (verified: `POST_M1_FLAGS` now contains them).
+
+| flag | ON (current) | OFF (pre-change behaviour) |
+|---|---|---|
+| `tracking.realDt` | real elapsed dt clamped 0.2–2.0 s | nominal `tickMs/1000` |
+| `tracking.cleanInput` | drop >35 m and stale/out-of-order fixes | fuse whatever the consensus accepts |
+| `tracking.vehicleModel` | speed/dt-scaled Q + Huber S inflation | flat Q, no Huber |
+| `tracking.spoofGate` | spoof only on physical implausibility | NIS alone |
+| `tracking.headingQ4` | heading Q (2°)²/s | (1°)²/s |
+
+**Validation** (`modules/tracking/test/escapeHatches.test.ts`, 5/5): real dt 2 s vs nominal 1 s observed at `predict`; a 50 m fix dropped vs fused; heading variance growth differs by exactly the Q delta; speed-Q growth ratio 2× at 15 m/s vs flat; a steady 20 m offset flags on NIS alone (tick 3) and never flags with the gate. Tracking suite **180/180**.
+
+**Mock-location detection is not gated:** the `mocked` provider path still rejects the fix regardless of `cleanInput`.

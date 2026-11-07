@@ -1094,3 +1094,16 @@ MapScreen draws `OLA_STYLE_NAMES[mapScheme]` and re-evaluates once a minute (a s
 **Also:** `ListItem` gained an optional `onLongPress` (used by the save menu), and the jest MMKV mock is now a real in-memory store per instance id — flag/place persistence round-trips in tests instead of reading `undefined`.
 
 **Validation:** 4/4 saved-places tests, the long-press integration test (destination + pin + navigation), 75/75 across map/live/plan suites; tsc + lint clean. **Device: UNVERIFIED.**
+
+### Feature 3 — search through the server's Ola geocoder
+
+**Endpoints used (server, key stays server-side):**
+- `GET /geo/search?q=&lat=&lng=` → `{ provider, results: [{ label, lat, lng }] }` via `getGeocoder().forward()` — Ola (`/places/v1/geocode?address=…`) when `OLA_MAPS_API_KEY` is configured.
+- `GET /geo/reverse?lat=&lng=` → `{ provider, label }` via `getGeocoder().reverse()` — Ola (`/places/v1/reverse-geocode?latlng=…`).
+Both are auth'd and share the route rate-limit bucket (30/min per uid), return **503** when the provider is unavailable and **502** on provider failure — never an invented place.
+
+**Client:** `olaServerSearch()` (4 s timeout) is the first source in `geocodeSearchStrict`, and `reverseGeocode` asks the server first. So the places shown for a destination and the labels drawn for the start now come from Ola through our server. Then the keyless OSM sources are the fallback (unchanged).
+
+**Google is kept but dormant:** `googleForward` / `googleReverse` / `googleAlongPath` remain in `utils/geocode.ts`, exported together as `googleProviderForReference` and documented as not called by the map path. They are not invoked anywhere in the live search/reverse flow.
+
+**Validation:** 4/4 client tests (URL + payload, "Google never called", reverse, honest null on 503); server 293/293; app suites green; tsc + lint clean. **Device: UNVERIFIED** (real Ola ranking/typos are a ride check).

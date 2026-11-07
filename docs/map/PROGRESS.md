@@ -36,6 +36,7 @@ backlog and must not be touched.
 
 - [x] **F1** auto day/night map style: on-device sunrise/sunset, Settings Auto/Light/Dark/App theme (default app theme).
 - [x] **F2** saved places (Home/Work/favourites) + recents (cap 10) in Plan→Where; long-press the map drops a pin and opens Route.
+- [x] **F3** map search/reverse via the server's Ola geocoder (`/geo/search`, `/geo/reverse`); Google kept, not called.
 
 ## Backlog — do not touch
 

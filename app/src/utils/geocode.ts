@@ -22,6 +22,7 @@
  * "add a stop" only offers places that are actually between the two ends.
  */
 import { GOOGLE_MAPS_API_KEY } from '@env';
+import { ROUTING_BASE_URL } from '../services/endpoints';
 import { distanceAlongPathKm, distanceToPathM } from './routeGeo';
 
 export interface GeoResult {
@@ -314,6 +315,47 @@ function alongRoute(results: GeoResult[], path: { lat: number; lng: number }[]):
  * Like geocodeSearch but throws on network / HTTP errors, so callers can tell
  * "no places found" (resolves []) from "search unavailable" (rejects).
  */
+/**
+ * F3: forward search through OUR server, which calls the Ola geocoder with the
+ * server-side key. This is the source the map's results come from now; the Google
+ * and keyless OSM paths below stay in the repo but are not called for map results.
+ * Returns null when the server is unreachable or the geocoder is unavailable, so
+ * the caller can fall back.
+ */
+export async function olaServerSearch(
+  query: string,
+  limit = 5,
+  near?: { lat: number; lng: number } | null,
+): Promise<GeoResult[] | null> {
+  const q = query.trim();
+  if (q.length < 3) return null;
+  const params = new URLSearchParams({ q });
+  if (near) {
+    params.set('lat', String(near.lat));
+    params.set('lng', String(near.lng));
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(`${ROUTING_BASE_URL}/geo/search?${params.toString()}`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { results?: Array<{ label?: string; lat?: number; lng?: number }> };
+    const rows = Array.isArray(body?.results) ? body.results : [];
+    const out = rows
+      .map((r) => ({ label: String(r?.label ?? ''), lat: Number(r?.lat), lng: Number(r?.lng) }))
+      .filter((r) => r.label && Number.isFinite(r.lat) && Number.isFinite(r.lng))
+      .slice(0, limit);
+    return out.length ? out : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function geocodeSearchStrict(query: string, limit = 5, opts?: GeocodeOptions): Promise<GeoResult[]> {
   const q = query.trim();
   if (q.length < 3) return [];
@@ -323,16 +365,15 @@ export async function geocodeSearchStrict(query: string, limit = 5, opts?: Geoco
   const path = opts?.path && opts.path.length >= 2 ? opts.path : null;
   const onRoute = (results: GeoResult[]) => (path ? alongRoute(results, path) : results);
 
-  // Google first when configured: the names riders see in the Google Maps app.
-  // A failing key logs and degrades to Overpass/OSM instead of breaking search.
-  if (googleKey) {
-    try {
-      const hits = await (path ? googleAlongPath(q, limit, path) : googleForward(q, limit, opts?.proximity));
+  // F3: Ola through the server first — the provider whose results the map shows.
+  try {
+    const hits = await olaServerSearch(q, limit, opts?.proximity);
+    if (hits) {
       const useful = onRoute(dedupe(hits));
       if (useful.length) return useful.slice(0, limit);
-    } catch (e: any) {
-      console.warn(`[geocode] google search failed: ${e?.message ?? e}`);
     }
+  } catch {
+    // fall through to the keyless sources
   }
 
   // Category along a route (no Google key, or Google had nothing on it): the real
@@ -374,15 +415,34 @@ export async function geocodeSearch(query: string, limit = 5, opts?: GeocodeOpti
  * Google first (it knows the short neighbourhood name riders recognise), then
  * Nominatim (keyless) — the same two sources the forward search uses.
  */
+/** F3: reverse label through our server (Ola), null when it cannot answer. */
+async function olaServerReverse(lat: number, lng: number): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(`${ROUTING_BASE_URL}/geo/reverse?lat=${lat}&lng=${lng}`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { label?: unknown };
+    return typeof body?.label === 'string' && body.label.trim() ? body.label.trim() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  if (googleKey) {
-    try {
-      const g = await googleReverse(lat, lng);
-      if (g) return g;
-    } catch (e: any) {
-      console.warn(`[geocode] google reverse failed: ${e?.message ?? e}`);
-    }
+  // F3: the map's labels come from the server's Ola geocoder, then OSM. Google is
+  // kept in this file for reference but is not called here.
+  try {
+    const s = await olaServerReverse(lat, lng);
+    if (s) return s;
+  } catch {
+    // fall through
   }
   try {
     const json = await getJson(
@@ -397,3 +457,16 @@ export async function reverseGeocode(lat: number, lng: number): Promise<string |
     return null;
   }
 }
+
+
+/**
+ * The Google paths above are kept for reference and for any future opt-in switch.
+ * They are deliberately NOT called by the map's search/reverse path (F3). Exporting
+ * them here keeps them in the build and documents that they are dormant.
+ */
+export const googleProviderForReference = {
+  forward: googleForward,
+  reverse: googleReverse,
+  alongPath: googleAlongPath,
+  configured: () => Boolean(googleKey),
+};

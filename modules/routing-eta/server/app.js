@@ -9,6 +9,7 @@ import { Server } from 'socket.io';
 
 import { handleRoute } from './astar.js';
 import { snapToRoad } from './providers/ola_snap_provider.js';
+import { getGeocoder } from './providers/index.js';
 import { handleFlSubmit, handleFlGlobal } from './fl_proxy.js';
 import { voxTurnHandler } from './vox_turn.js';
 import { setupVoxSignaling } from './vox_signaling.js';
@@ -67,6 +68,53 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
 
   // Routing/ETA API (Person C)
   app.post('/route', auth, routeLimit, json, requireGroupMembership(), handleRoute);
+
+  // F3: forward place search through the server geocoder (Ola when configured).
+  // The provider key never leaves the server, and the app gets a stable shape:
+  // { results: [{ label, lat, lng }] }. The Google/OSM clients stay in the repo but
+  // are no longer the map's search source.
+  app.get('/geo/search', auth, routeLimit, async (req, res) => {
+    const q = String(req.query?.q ?? '').trim();
+    if (q.length < 3) {
+      res.status(400).json({ error: 'q must be at least 3 characters' });
+      return;
+    }
+    const proximity = req.query?.lat && req.query?.lng
+      ? { lat: Number(req.query.lat), lng: Number(req.query.lng) }
+      : undefined;
+    try {
+      const geocoder = getGeocoder();
+      if (!geocoder.available()) {
+        res.status(503).json({ error: 'geocoder unavailable' });
+        return;
+      }
+      const results = await geocoder.forward(q, { proximity, limit: 5 });
+      res.json({ provider: geocoder.name, results });
+    } catch (e) {
+      res.status(502).json({ error: 'geocoder failed' });
+    }
+  });
+
+  // F3: reverse geocode through the same server-side provider (labels on the map).
+  app.get('/geo/reverse', auth, routeLimit, async (req, res) => {
+    const lat = Number(req.query?.lat);
+    const lng = Number(req.query?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      res.status(400).json({ error: 'lat and lng are required' });
+      return;
+    }
+    try {
+      const geocoder = getGeocoder();
+      if (!geocoder.available()) {
+        res.status(503).json({ error: 'geocoder unavailable' });
+        return;
+      }
+      const label = await geocoder.reverse(lat, lng);
+      res.json({ provider: geocoder.name, label });
+    } catch (e) {
+      res.status(502).json({ error: 'geocoder failed' });
+    }
+  });
 
   // B2: Ola SnapToRoad proxy. The provider key stays server-side; the client only
   // ever sends points. Null (unconfigured/rejected) is an honest 503, never a

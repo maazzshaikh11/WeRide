@@ -1307,3 +1307,22 @@ cases; server suite 296/296.
 (green) and destination (red) pins, sampled to ≤ 50 route points. It falls back to the
 `MapSketch` while loading, when signed out, or if the image fails — the card is never blank.
 3 new tests (path encoding, URL shape, no-route guard).
+
+### Fix — the route must be *ours*, not a road
+
+Ola's own `path` line is drawn in the same orange as its roads, so the card read as "two markers
+on a map" and the line could not be told apart from Link Road. Three changes:
+
+1. **We draw the route.** The proxy now takes an exact `bbox` (`static/{minLng},{minLat},{maxLng},{maxLat}`,
+   verified live) and returns the image with **no** path or markers; the app projects the track
+   into the card (Web Mercator) and draws a dark casing, a 4 dp brand line, a green start dot and
+   a red end dot with `react-native-svg`. Crisp at any density, unmistakably our ride.
+2. **Bounds are aspect-true.** The requested box is expanded so its Mercator aspect matches the
+   card, otherwise Ola letterboxes (expands) the box and the overlay drifts off the streets.
+3. **No label noise.** Switched to `default-{light,dark}-lite`: roads, water and parks, no POI
+   names (the earlier card was DMart / Fire Bowl / Health Plus soup).
+
+Images are now requested at device pixels (cap 800) instead of dp: the old 317x158 bitmap was
+upscaled on a 2.75x screen. Thumbnails got their own 120/min bucket (a 50-ride log is 50 images on
+first pass, all cached by URL after that). Tests: app 5 (aspect, projection, URL, sampling), server
+297/297.

@@ -1,14 +1,16 @@
 /**
  * Ola Static Maps — URL builder + validation (the key never leaves the server).
  *
- * Endpoint (verified live with our key):
- *   GET https://api.olamaps.io/tiles/v1/styles/{style}/static/auto/{w}x{h}.png
- *       ?path=lng,lat|lng,lat…&marker=lng,lat|{colour}&api_key=…
+ * Endpoint shape (recovered from the official Ola Flutter client and verified live):
+ *   GET /tiles/v1/styles/{style}/static/auto/{w}x{h}.png?path=lng,lat|…&marker=lng,lat|colour&api_key=…
+ *   GET /tiles/v1/styles/{style}/static/{minLng},{minLat},{maxLng},{maxLat}/{w}x{h}.png?api_key=…
  *
- * `path` is pipe-separated lng,lat pairs; markers take a named colour only
- * (hex is rejected by Ola). Both light and dark standard styles work.
+ * `path` is pipe-separated lng,lat; markers take a named colour only (hex is rejected).
+ * Bounds mode draws no route of its own: the app overlays the route itself so it is
+ * unmistakably ours and stays crisp at any screen density.
  */
-export const STATIC_STYLE = { light: 'default-light-standard', dark: 'default-dark-standard' };
+// "lite" styles carry road geometry without the POI/label noise: the route overlay owns the card.
+export const STATIC_STYLE = { light: 'default-light-lite', dark: 'default-dark-lite' };
 export const MAX_POINTS = 200;
 export const MAX_SIZE = 800;
 export const MARKER_COLOURS = new Set(['red', 'green', 'blue', 'black', 'white', 'orange', 'purple', 'yellow']);
@@ -26,13 +28,6 @@ const isLngLat = (s) => {
  * @returns {{url: string} | {error: string}}
  */
 export function buildStaticMapUrl(params, apiKey, baseUrl = 'https://api.olamaps.io') {
-  const path = String(params.path ?? '').trim();
-  const points = path.split('|').filter(Boolean);
-  if (points.length < 2 || points.length > MAX_POINTS) {
-    return { error: `path must contain 2..${MAX_POINTS} lng,lat points` };
-  }
-  if (!points.every(isLngLat)) return { error: 'path has a malformed point' };
-
   const width = Math.round(Number(params.w ?? 400));
   const height = Math.round(Number(params.h ?? 200));
   if (!(width >= 50 && width <= MAX_SIZE && height >= 50 && height <= MAX_SIZE)) {
@@ -41,7 +36,28 @@ export function buildStaticMapUrl(params, apiKey, baseUrl = 'https://api.olamaps
 
   const styleKey = params.style === 'dark' ? 'dark' : 'light';
   const qs = new URLSearchParams();
-  qs.set('path', points.join('|'));
+  let shape;
+
+  if (params.bbox != null) {
+    const box = String(params.bbox).split(',');
+    if (box.length !== 4) return { error: 'bbox must be minLng,minLat,maxLng,maxLat' };
+    if (!box.every((n) => Number.isFinite(Number(n)))) return { error: 'bbox has a malformed number' };
+    const [minLng, minLat, maxLng, maxLat] = box.map(Number);
+    if (!(minLng < maxLng && minLat < maxLat)) return { error: 'bbox is not a valid box' };
+    if (Math.abs(minLat) > 85 || Math.abs(maxLat) > 85 || Math.abs(minLng) > 180 || Math.abs(maxLng) > 180) {
+      return { error: 'bbox is out of range' };
+    }
+    shape = `static/${box.join(',')}`;
+  } else {
+    const path = String(params.path ?? '').trim();
+    const points = path.split('|').filter(Boolean);
+    if (points.length < 2 || points.length > MAX_POINTS) {
+      return { error: `path must contain 2..${MAX_POINTS} lng,lat points` };
+    }
+    if (!points.every(isLngLat)) return { error: 'path has a malformed point' };
+    qs.set('path', points.join('|'));
+    shape = 'static/auto';
+  }
 
   // marker may repeat: marker=lng,lat|red
   const markers = [].concat(params.marker ?? []);
@@ -54,5 +70,5 @@ export function buildStaticMapUrl(params, apiKey, baseUrl = 'https://api.olamaps
 
   qs.set('api_key', apiKey);
   const base = String(baseUrl).replace(/\/+$/, '');
-  return { url: `${base}/tiles/v1/styles/${STATIC_STYLE[styleKey]}/static/auto/${width}x${height}.png?${qs.toString()}` };
+  return { url: `${base}/tiles/v1/styles/${STATIC_STYLE[styleKey]}/${shape}/${width}x${height}.png?${qs.toString()}` };
 }

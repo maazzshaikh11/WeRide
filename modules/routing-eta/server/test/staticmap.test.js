@@ -8,10 +8,10 @@ const P = { path: '72.83,19.15|72.84,19.16', w: '400', h: '200' };
 test('builds the verified Ola static-map URL (path + style + size)', () => {
   const r = buildStaticMapUrl(P, KEY, 'https://api.olamaps.io');
   assert.ok(r.url);
-  assert.match(r.url, /\/tiles\/v1\/styles\/default-light-standard\/static\/auto\/400x200\.png\?/);
+  assert.match(r.url, /\/tiles\/v1\/styles\/default-light-lite\/static\/auto\/400x200\.png\?/);
   assert.match(r.url, /path=72\.83%2C19\.15%7C72\.84%2C19\.16/);
   assert.match(r.url, /api_key=k/);
-  assert.equal(buildStaticMapUrl({ ...P, style: 'dark' }, KEY).url.includes('default-dark-standard'), true);
+  assert.equal(buildStaticMapUrl({ ...P, style: 'dark' }, KEY).url.includes('default-dark-lite'), true);
 });
 
 test('markers repeat with a named colour only', () => {
@@ -28,4 +28,13 @@ test('rejects malformed paths, sizes, and absurd point counts', () => {
   assert.match(buildStaticMapUrl({ ...P, w: '5000' }, KEY).error, /size/);
   const many = Array.from({ length: 201 }, (_, i) => `72.${i},19.1`).join('|');
   assert.match(buildStaticMapUrl({ ...P, path: many }, KEY).error, /2\.\.200/);
+});
+
+test('bounds mode is exact and carries no path', () => {
+  const r = buildStaticMapUrl({ bbox: '72.832,19.140,72.842,19.156', w: '620', h: '310' }, KEY);
+  assert.ok(r.url);
+  assert.match(r.url, /\/static\/72\.832,19\.140,72\.842,19\.156\/620x310\.png\?/);
+  assert.doesNotMatch(r.url, /path=/);
+  assert.equal(buildStaticMapUrl({ bbox: '1,2,3', w: 200, h: 100 }, KEY).error, 'bbox must be minLng,minLat,maxLng,maxLat');
+  assert.equal(buildStaticMapUrl({ bbox: '3,2,1,2', w: 200, h: 100 }, KEY).error, 'bbox is not a valid box');
 });

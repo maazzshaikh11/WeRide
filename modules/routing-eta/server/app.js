@@ -59,6 +59,7 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
   const routeLimit = rateLimitByUid(new KeyedLimiter(config.limits.route));
   // B2: snap has its own bucket (400/hour per rider) so a free-riding rider never
   // eats the route quota and a hot client is stopped with a 429 + Retry-After.
+  const staticMapLimit = rateLimitByUid(new KeyedLimiter(config.limits.staticMap));
   const snapLimit = rateLimitByUid(new KeyedLimiter(config.limits.snap));
   const flSubmitLimit = rateLimitByUid(new KeyedLimiter(config.limits.flSubmit));
   const flGlobalLimit = rateLimitByUid(new KeyedLimiter(config.limits.flGlobal));
@@ -125,7 +126,7 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
 
   // Ride thumbnails: Ola Static Maps through our proxy. The API key stays on the
   // server; the app sends the route polyline and gets a PNG back.
-  app.get('/staticmap', auth, routeLimit, async (req, res) => {
+  app.get('/staticmap', auth, staticMapLimit, async (req, res) => {
     const built = buildStaticMapUrl(req.query ?? {}, process.env.OLA_MAPS_API_KEY, process.env.OLA_MAPS_BASE_URL);
     if ('error' in built) {
       res.status(400).json({ error: built.error });

@@ -53,6 +53,7 @@ backlog and must not be touched.
 - [x] **F17** map sketch: route on a map-style ground with a destination pin (grid removed) in the hero and log cards.
 - [x] **F18** U-turn maneuver shows a U-turn arrow (provider spells `uturn`; instruction text is checked).
 - [x] **F19** real Ola Static Maps thumbnails via the server proxy (key server-side, sketch fallback).
+- [x] **F20** route drawn by us over a label-free Ola bounds image (brand line, start/end dots, aspect-true fit).
 
 ## Backlog — do not touch
 

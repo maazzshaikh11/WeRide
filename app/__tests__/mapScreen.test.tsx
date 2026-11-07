@@ -13,8 +13,7 @@
  *  6.1  groupId and userId threaded correctly to LocationPublisher.
  *  6.1  getLocationSocket() called for the socket.
  *  6.1  No stop called when service was never started.
- *  UI   "‹ Rides" back control: only with a navigation prop; goes to the parent
- *       navigator's goBack(), falling back to navigation.goBack().
+ *  UI   no back control on the map: the system back gesture leaves the screen.
  *
  * Approach: mock the entire @tracking/* surface + new UI components so no
  * native module leaks in. appStore is mocked statefully (babel-jest forbids
@@ -408,63 +407,17 @@ describe('MapScreen — Phase 6 TrackingService lifecycle', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // Back to the Groups list
+  // No back button: the phone's own back gesture leaves the map
   // ---------------------------------------------------------------------------
 
-  const BACK = { accessibilityLabel: 'Back to rides' };
-
-  test('back control is not rendered without a navigation prop', () => {
-    const renderer = renderWithUser('user-abc');
-    expect(renderer.root.findAllByProps(BACK)).toHaveLength(0);
-  });
-
-  test('back control goes to the parent navigator\'s goBack()', () => {
-    const parentGoBack = jest.fn();
-    const goBack = jest.fn();
-    const navigation = { goBack, getParent: jest.fn(() => ({ goBack: parentGoBack })) };
-    const renderer = renderWithUser('user-abc', 'group-1', { navigation });
-
-    const back = renderer.root.findByProps(BACK);
-    act(() => back.props.onPress());
-
-    expect(parentGoBack).toHaveBeenCalledTimes(1);
-    expect(goBack).not.toHaveBeenCalled();
-  });
-
-  test('back control falls back to navigation.goBack() when there is no parent', () => {
-    const goBack = jest.fn();
-    const navigation = { goBack, getParent: jest.fn(() => undefined) };
-    const renderer = renderWithUser('user-abc', 'group-1', { navigation });
-
-    act(() => renderer.root.findByProps(BACK).props.onPress());
-
-    expect(goBack).toHaveBeenCalledTimes(1);
-  });
-
-  test('back control works when the navigation object has no getParent', () => {
-    const goBack = jest.fn();
-    const renderer = renderWithUser('user-abc', 'group-1', { navigation: { goBack } });
-
-    act(() => renderer.root.findByProps(BACK).props.onPress());
-
-    expect(goBack).toHaveBeenCalledTimes(1);
+  test('the map renders no back control (the system back gesture is the way out)', () => {
+    const renderer = renderWithUser('user-abc', 'group-1', { navigation: { goBack: jest.fn() } });
+    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Back to rides' })).toHaveLength(0);
   });
 
   // ---------------------------------------------------------------------------
   // Press feedback on the floating controls
   // ---------------------------------------------------------------------------
-
-  test('back chip is a PressableScale-backed pressable and still goes back', () => {
-    const parentGoBack = jest.fn();
-    const navigation = { goBack: jest.fn(), getParent: jest.fn(() => ({ goBack: parentGoBack })) };
-    const renderer = renderWithUser('user-abc', 'group-1', { navigation });
-    const real = renderer.root.findAll(
-      (n: any) => n.props.accessibilityLabel === 'Back to rides' && typeof n.props.onPressIn === 'function',
-    )[0];
-    expect(real).toBeDefined();
-    act(() => real.props.onPress({}));
-    expect(parentGoBack).toHaveBeenCalledTimes(1);
-  });
 
   const press = (renderer: any, label: string) =>
     renderer.root.findAll((n: any) => n.props.accessibilityLabel === label && typeof n.props.onPressIn === 'function')[0];

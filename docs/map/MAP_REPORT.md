@@ -1223,3 +1223,14 @@ removed — the bar keeps only the back button. One fact, one place on screen.
 
 **Validation:** 4/4 `shortPlace` tests (name vs address, ALL-CAPS title-casing, cap,
 empty), full app suite **2036/2036**, tsc + lint clean.
+
+### Fix — back button removed, the top of the map starts with the navigation
+
+The live map's top bar held only a back button after the title/LIVE removal. It is gone:
+the phone's own back gesture leaves the map (nobody presses an on-screen back on a
+navigation screen). The status plate now starts at the top safe area and the turn guide
+sits directly below it, ~56 px higher than before — the navigation is the first thing on
+the screen. `goToRides`, its styles and the four tests that pinned the old control are
+removed; a test now asserts the map renders no back control.
+
+**Validation:** map suite 16/16, full app suite **2032/2032**, tsc + lint clean.

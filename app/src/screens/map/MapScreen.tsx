@@ -256,8 +256,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   riderChipArrow: { color: '#fff', fontSize: 14, lineHeight: 16 },
   riderChipText: { color: '#fff', fontSize: 10, fontWeight: '700' },
     top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
-    headerRow: { height: HEADER_BAR_H, flexDirection: 'row', alignItems: 'center', gap: 10 },
-    iconBtn: { width: 44, height: 44, borderRadius: 14, backgroundColor: r.card, borderWidth: 1.5, borderColor: r.line, alignItems: 'center', justifyContent: 'center' },
     titleBox: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: 12, height: 44, borderRadius: 14, backgroundColor: r.card, borderWidth: 1.5, borderColor: r.line },
     title: { ...t.h3, fontSize: 16, lineHeight: 20 },
     bannerWrap: { position: 'absolute', left: 0, right: 0, zIndex: 20 },
@@ -742,19 +740,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const onSosEventsChange = useCallback((events: ActiveSos[]) => {
     setSosEvents(events);
   }, []);
-
-  // "‹ Rides": return to the Groups list (the tab navigator's parent stack).
-  const goToRides = useCallback(() => {
-    const parent = navigation?.getParent?.();
-    if (parent) {
-      parent.goBack();
-    } else if (navigation?.canGoBack && !navigation.canGoBack() && navigation.reset) {
-      // Live is usually the only screen in the stack (reset to by the roll-out): go home instead of nowhere.
-      navigation.reset({ index: 0, routes: [{ name: 'GarageTabs' }] });
-    } else {
-      navigation?.goBack();
-    }
-  }, [navigation]);
 
   // GROUP: fit every rider for 7 s, then the camera goes back to following / framing the route.
   const showGroup = useCallback(() => {
@@ -1353,23 +1338,10 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         pointerEvents="box-none"
         onLayout={(e) => setTopH(Math.round(e.nativeEvent.layout.height))}
       >
-        <View style={styles.headerRow}>
-          {navigation ? (
-            <PressableScale
-              style={styles.iconBtn}
-              onPress={goToRides}
-              haptic="tap"
-              accessibilityLabel="Back to rides"
-              accessibilityRole="button"
-            >
-              <Icon name="back" size={22} color={road.ink} />
-            </PressableScale>
-          ) : null}
-          {/* The ride name + LIVE pill were removed: the destination already
-              appears with the ETA below, and the connection state has its own
-              plate. One place per fact. */}
-        </View>
-        <View style={{ marginTop: HEADER_PAD }}>
+        {/* No back button: the phone's own back gesture leaves the map (reported
+            from the ride — the button was clutter). The status plate starts at the
+            top safe area, so the turn guide sits right below it. */}
+        <View>
           {voice.talking ? (
             <TalkPlate />
           ) : flow.confirm ? (

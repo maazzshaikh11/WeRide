@@ -247,3 +247,21 @@ export const useRidersStore = create<RidersState>((set, get) => ({
     set({ subscribed: false, connected: false, groupId: null });
   },
 }));
+
+/**
+ * Drop our OWN rider from a seed/echo batch.
+ *
+ * The map draws exactly one "me" (A3, fed by the tracking state). Firestore's
+ * last-known docs and the socket echo can still carry our own position — often
+ * from the previous session, i.e. a stale dot that never moves — so it must never
+ * reach the crew layer. Matched on the payload's rider_id, tolerating case and a
+ * missing uid.
+ */
+export function withoutOwnRider<T>(payloads: T[], uid: string | null | undefined): T[] {
+  if (!uid) return payloads;
+  const self = String(uid).toLowerCase();
+  return payloads.filter((p) => {
+    const id = (p as { rider_id?: unknown })?.rider_id;
+    return typeof id !== 'string' || id.toLowerCase() !== self;
+  });
+}

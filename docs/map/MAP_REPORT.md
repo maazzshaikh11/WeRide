@@ -1107,3 +1107,18 @@ Both are auth'd and share the route rate-limit bucket (30/min per uid), return *
 **Google is kept but dormant:** `googleForward` / `googleReverse` / `googleAlongPath` remain in `utils/geocode.ts`, exported together as `googleProviderForReference` and documented as not called by the map path. They are not invoked anywhere in the live search/reverse flow.
 
 **Validation:** 4/4 client tests (URL + payload, "Google never called", reverse, honest null on 503); server 293/293; app suites green; tsc + lint clean. **Device: UNVERIFIED** (real Ola ranking/typos are a ride check).
+
+### Fix — a second, stale "me" on the map
+
+**Symptom (device):** two own positions — one live on the route line, one stale.
+
+**Cause:** the map draws the own marker from tracking (A3). The crew layer painted everything in the riders store except the entry **keyed by** `userId`. Two paths could still put *us* in that store under another key:
+- `fetchGroupLastKnown()` seeds the last-known crew positions on join — including our own doc from a previous session, which then never updates (a stale dot);
+- the socket echo of our own publish, if the payload's `rider_id` differs from the store key.
+
+**Fix (three layers, all cheap):**
+1. `withoutOwnRider()` drops our own payload from the seed batch (case-insensitive, uid-safe); `rideTracking` also calls `removeRider(uid)` right after subscribing, so an echo from the previous session cannot linger.
+2. The crew layer now filters on **both** the store key and the payload's `rider_id`, so any echo path is covered.
+3. Our own dot keeps coming only from the tracking state — one owner, one position.
+
+**Validation:** 3/3 `withoutOwnRider` tests; liveFlow 37/37, mapScreen 18/18, rideLifecycle 18/18; tsc + lint clean. **Device: UNVERIFIED** — the next build is the check.

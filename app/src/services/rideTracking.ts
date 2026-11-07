@@ -24,7 +24,7 @@ import { rideRecorder } from './rideRecorder';
 import { noteAnyFix } from './sosFlowService';
 import { bump, noteFix, noteMockLocation, noteTick } from './mapDiagnostics';
 import { requestSmsPermission } from './sosSms';
-import { useRidersStore } from '../store/ridersStore';
+import { useRidersStore, withoutOwnRider } from '../store/ridersStore';
 import { useToastStore } from '../store/toastStore';
 import { hasAlwaysLocation } from './permissionsService';
 import { warn } from '../utils/log';
@@ -146,9 +146,12 @@ export async function startRideTracking(opts: {
   // successfully started ride never subscribed, and the live pill sat on OFFLINE
   // with no crew positions on the map.
   useRidersStore.getState().subscribe(groupId);
+  // Our own dot is drawn from tracking, never from a crew seed. Drop any stale
+  // copy of ourselves (previous session / echo) so the map cannot show two of us.
+  useRidersStore.getState().removeRider(uid);
   publisher
     .fetchGroupLastKnown(groupId)
-    .then((docs) => useRidersStore.getState().seedRiders(docs))
+    .then((docs) => useRidersStore.getState().seedRiders(withoutOwnRider(docs, uid)))
     .catch((e: unknown) => {
       warn('[rideTracking] Rider seed failed:', e);
     });

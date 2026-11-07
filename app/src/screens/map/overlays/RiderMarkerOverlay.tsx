@@ -339,7 +339,9 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       const features = Array.from(riders.entries())
         // A3: the rider's OWN marker is drawn by MapScreen (one avatar, one look).
         // The store echoes our own fix back, which painted a second "MA" dot on top.
-        .filter(([riderId]) => riderId !== userId)
+        // Two filters: the store key AND the payload's own rider_id. A seed or echo
+        // of ourselves under a different key used to paint a second, stale "me".
+        .filter(([riderId, entry]) => riderId !== userId && entry.location.rider_id !== userId)
         .map(([riderId, entry]) => {
           const loc = entry.location;
           if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return null;

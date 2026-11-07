@@ -86,7 +86,7 @@ export function groupSpreadM(points: readonly LatLng[]): number {
 
 export interface LiveStatus {
   /** Stable key so the plate only re-animates when the state really changes. */
-  key: 'sos' | 'no-signal' | 'no-fix' | 'hazard' | 'signal' | 'crew-event' | 'stop-ahead' | 'rider-no-signal' | 'solo' | 'gap' | 'together';
+  key: 'sos' | 'no-signal' | 'no-fix' | 'gps-weak' | 'hazard' | 'signal' | 'crew-event' | 'stop-ahead' | 'rider-no-signal' | 'solo' | 'gap' | 'together';
   tone: PlateTone;
   icon: IconName;
   title: string;
@@ -131,6 +131,8 @@ export interface LiveStatusInput {
   event?: { name: string; label: string } | null;
   stop?: PlateStop | null;
   staleRider?: PlateStale | null;
+  /** A6: this rider's own GPS went weak — the puck is dead-reckoned. */
+  gpsWeak?: boolean;
   /** Rider id -> display name (defaults to "Rider 1234"). */
   nameOf?: (riderId: string) => string;
   units?: Units;
@@ -142,7 +144,7 @@ const shortId = (id: string) => `Rider ${id.slice(-4)}`;
  * The one-glance answer to "is the group OK?" — a single plate.
  * Priority: SOS, no signal, no fix, hazard ahead, signal from the crew, stop ahead, rider no signal, solo, gap, together.
  */
-export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, event, stop, staleRider, nameOf, units = 'km' }: LiveStatusInput): LiveStatus {
+export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, event, stop, staleRider, gpsWeak, nameOf, units = 'km' }: LiveStatusInput): LiveStatus {
   const who = nameOf ?? shortId;
   if (sosFrom) {
     return { key: 'sos', tone: 'red', icon: 'warn', title: 'SOS', subtitle: `${who(sosFrom)} needs help` };
@@ -152,6 +154,12 @@ export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, e
   }
   if (!own) {
     return { key: 'no-fix', tone: 'white', icon: 'gps', title: 'Finding you', subtitle: 'Waiting for a GPS fix' };
+  }
+  if (gpsWeak) {
+    return {
+      key: 'gps-weak', tone: 'yellow', icon: 'gps',
+      title: 'GPS weak', subtitle: 'Position is a dead-reckoned guess',
+    };
   }
   if (hazard) {
     return {

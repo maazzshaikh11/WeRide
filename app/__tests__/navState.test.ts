@@ -126,3 +126,29 @@ describe('followTarget (C3 wiring decision)', () => {
     expect(followTarget(null, null)).toBeNull();
   });
 });
+
+describe('A6 gpsWeak wiring', () => {
+  it('the adapter reports weak past 3 s and the hook keeps ticking while weak', () => {
+    const a = new NavStateAdapter();
+    a.update(fix(0), ROUTE, 0);
+    expect(a.isWeak(2000)).toBe(false);
+    expect(a.isWeak(3500)).toBe(true);
+    // Between fixes the dead-reckoned point advances, then freezes at the cap.
+    const at4 = a.update(null, ROUTE, 4000)!;
+    const at6 = a.update(null, ROUTE, 6000)!;
+    const at9 = a.update(null, ROUTE, 9000)!;
+    expect(at6.gpsWeak).toBe(true);
+    expect(at9.lat).toBeCloseTo(at6.lat, 6); // frozen after DEADRECKON_MAX_MS
+    expect(at4.gpsWeak).toBe(true);
+  });
+
+  it('liveStatus shows the gps-weak plate only when wired', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- CJS in jest
+    const { liveStatus } = require('../src/screens/map/live/liveGeometry');
+    const base = { own: { lat: 18.52, lng: 73.85 }, others: [] as never[] };
+    expect(liveStatus({ ...base, gpsWeak: true } as any).key).toBe('gps-weak');
+    expect(liveStatus({ ...base } as any).key).not.toBe('gps-weak');
+    // Priority: a lost socket outranks a weak fix.
+    expect(liveStatus({ ...base, gpsWeak: true, signalLost: true } as any).key).toBe('no-signal');
+  });
+});

@@ -787,6 +787,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const status = liveStatus({
     own,
     others,
+    gpsWeak: flag('nav.gpsWeak') && !!navState?.gpsWeak,
     signalLost: networkBanner === 'lost',
     sosFrom,
     hazard: flow.hazard,

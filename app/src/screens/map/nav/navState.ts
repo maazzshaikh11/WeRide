@@ -93,6 +93,11 @@ export class NavStateAdapter {
     return this.state;
   }
 
+  /** A6: is the fix stale beyond the weak threshold (drives the plate + the tick)? */
+  isWeak(nowMs: number): boolean {
+    return this.state != null && nowMs - this.lastFixAt > T.GPS_WEAK_AFTER_MS;
+  }
+
   /** Route change, ride reset, Safe Mode, unmount. */
   reset(): void {
     this.pipeline = new NavPipeline();

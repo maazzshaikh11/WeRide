@@ -765,3 +765,11 @@ One `rider-markers` ShapeSource painted imperatively at ≤30 Hz (33 ms). Each r
 **Validation:** `:app:compileReleaseKotlin` **compiles** (Gradle exit 0); `rideLifecycle` 18/18 with the new contract (starts at meetup, no double start at live, stops on leave); tsc + lint clean.
 
 **Device: UNVERIFIED** — "screen off 2 min keeps tracking" needs the ride test.
+
+### A6 — gpsWeak plate + dead-reckoning wiring (`nav.gpsWeak` ON)
+
+**Wiring:** the adapter exposes `isWeak(now)`; while weak, `useNavState` ticks once a second so the dead-reckoned point keeps moving between fixes and **freezes at the 6 s cap** (the store only re-rendered on fixes — exactly when there were none). `liveStatus` gains a `gps-weak` plate — *"GPS weak ∙ Position is a dead-reckoned guess"* — slotted after "Finding you" and below "No signal" (a lost socket still outranks it). Gated by `flag('nav.gpsWeak')`, now **ON**.
+
+**Validation:** adapter weak at 3.5 s, advancing at 4 s, frozen at 9 s == 6 s state; plate appears only when wired and yields to `no-signal`; hook/plate/map suites 70/70; tsc + lint clean.
+
+**Device: UNVERIFIED.**

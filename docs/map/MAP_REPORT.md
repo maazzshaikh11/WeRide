@@ -1376,3 +1376,22 @@ short-circuit, malformed-pair guard).
 Follow-up: the server log showed the hero fired the same road-path request 3x on one launch
 (effect re-ran while the first was in flight). Requests are now deduped per ride (`inflight` map);
 regression test: two cards of the same ride share one in-flight request. 5/5.
+
+### F25 — after close + rejoin: VOX dead-locks on stale socket ids, and /snap was sent unauthenticated
+
+Symptom from a real double-phone ride: one phone rejoined with working mic + route, the other
+ended up in a silent VOX loop and a degraded route. Three causes found in the logs:
+
+1. **`/snap` was never authenticated.** Every snap call since the rejoin was rejected server-side
+   (`[auth] rejected POST /snap: no bearer token`) because `requestSnap` used plain `fetch`. The
+   on-device fallback hid it, but the road-correction heart had stopped beating. Fixed: the call now
+   goes through `authedFetch` (rider token attached, 401 → force-refresh retry). 9/9 snap tests.
+2. **VOX offered to a dead socket id forever.** After a rider's app cold-restarts, its /vox socket
+   id changes. The peer that stayed up kept pushing offers (and ICE restarts every 10 s) to the old
+   id; the server silently dropped them (`not_in_room`), so no answer ever came and `onPeers`'
+   recovery watchdog looped. Fixed both ends: the server now *tells* the sender (`peer-gone` +
+   a fresh `peers` roster) when a target id is not in the room, and the client drops a peer that
+   `peer-gone` names, and prunes peers absent from a fresh roster. Server test added (dead target
+   → roster + peer-gone); client tests: peer-gone drop, roster prune. Server 299+; fl-voice 40/40.
+3. Tokens after rejoin: the socket handshake re-authed fine (vox events carried the verified uid),
+   so only the REST path was affected — covered by fix 1.

@@ -56,6 +56,7 @@ backlog and must not be touched.
 - [x] **F20** route drawn by us over a label-free Ola bounds image (brand line, start/end dots, aspect-true fit).
 - [x] **F22** satellite thumbnails from Ola raster mosaic tiles (z14 native) with our route overlay.
 - [x] **F24** rides without saved geometry draw the real Ola road route (fetched once, session-cached), not a straight line.
+- [x] **F25** post-rejoin recovery: /snap authed, VOX rebuilds on stale socket ids (peer-gone + roster prune).
 
 ## Backlog — do not touch
 

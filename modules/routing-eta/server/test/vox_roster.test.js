@@ -86,4 +86,13 @@ describe('vox roster', () => {
     const msg = await got;
     assert.equal(msg.active, true);
   });
+  it('rebuilds the mesh when the offer targets a dead socket id', { timeout: 5000 }, async () => {
+    // a socket id that is not in the room (its rider reconnected under a new id)
+    const roster = new Promise((resolve) => rider1.once('peers', resolve));
+    const gone = new Promise((resolve) => rider1.once('peer-gone', resolve));
+    rider1.emit('sdp', { targetId: 'dead-socket-id', sdp: { type: 'offer', sdp: 'v=0' } });
+    assert.deepEqual(await gone, { socketId: 'dead-socket-id' });
+    const peers = await roster;
+    assert.deepEqual(peers.map((p) => p.riderId), ['rider-2']);
+  });
 });

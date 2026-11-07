@@ -243,6 +243,7 @@ export class VoxClient {
     this.socket.on('peers', this._onPeers);
     this.socket.on('peer-joined', this._onPeerJoined);
     this.socket.on('peer-left', this._onPeerLeft);
+    this.socket.on('peer-gone', this._onPeerGone);
     this.socket.on('sdp', this._onRemoteSdp);
     this.socket.on('ice', this._onRemoteIce);
     this.socket.on('voice_active', this._onVoiceActive);
@@ -357,6 +358,7 @@ export class VoxClient {
     this.socket.off('peers', this._onPeers);
     this.socket.off('peer-joined', this._onPeerJoined);
     this.socket.off('peer-left', this._onPeerLeft);
+    this.socket.off('peer-gone', this._onPeerGone);
     this.socket.off('sdp', this._onRemoteSdp);
     this.socket.off('ice', this._onRemoteIce);
     this.socket.off('voice_active', this._onVoiceActive);
@@ -530,6 +532,11 @@ export class VoxClient {
   private _onPeers = (peers: Array<{ riderId: string; socketId: string }>): void => {
     if (!Array.isArray(peers)) return;
     this._dbg(`peers roster: ${peers.length}`);
+    // Ids the room does not list are dead (kept across a reconnect): drop them.
+    const present = new Set(peers.map((p) => p?.socketId).filter(Boolean));
+    for (const socketId of [...this._peers.keys()]) {
+      if (socketId !== this.socket.id && !present.has(socketId)) this._closePeer(socketId);
+    }
     for (const p of peers) {
       if (!p || p.socketId === this.socket.id) continue;
       try {
@@ -556,6 +563,15 @@ export class VoxClient {
 
   private _onPeerLeft = (payload: { riderId: string; socketId: string }): void => {
     if (!payload) return;
+    this._closePeer(payload.socketId);
+  };
+
+  /** The server could not deliver to a socket id that left the room (our peer's
+   *  app closed and it reconnected under a new id): drop the stale peer now,
+   *  otherwise the recovery watchdog offers to a dead id forever. */
+  private _onPeerGone = (payload: { socketId?: string }): void => {
+    if (!payload?.socketId) return;
+    this._dbg(`peer ${payload.socketId.slice(0, 6)} gone (stale socket id)`);
     this._closePeer(payload.socketId);
   };
 

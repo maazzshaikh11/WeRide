@@ -573,3 +573,31 @@ describe('VoxClient credential hygiene (V4)', () => {
     expect(src.toLowerCase()).not.toContain('password');
   });
 });
+
+describe('stale socket ids (rider reconnects get id swapped)', () => {
+  test('peer-gone drops the dead peer instead of offering to it forever', async () => {
+    const { client, socket } = makeClient();
+    await client.start();
+    socket.trigger('peers', [{ riderId: 'rider-b', socketId: 'sock-b' }]);
+    await flush();
+    expect(client.getPeers().map((p) => p.riderId)).toEqual(['rider-b']);
+
+    socket.trigger('peer-gone', { socketId: 'sock-b' });
+    await flush();
+
+    expect(client.getPeers()).toEqual([]);
+  });
+
+  test("a fresh 'peers' roster prunes peers it does not list", async () => {
+    const { client, socket } = makeClient();
+    await client.start();
+    socket.trigger('peers', [{ riderId: 'rider-b', socketId: 'sock-b' }]);
+    await flush();
+    // rider-b reconnected: the roster only knows rider-c now
+    socket.trigger('peers', [{ riderId: 'rider-c', socketId: 'sock-c' }]);
+    await flush();
+    const ids = client.getPeers().map((p) => p.riderId);
+    expect(ids).toContain('rider-c');
+    expect(ids).not.toContain('rider-b');
+  });
+});

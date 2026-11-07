@@ -42,6 +42,14 @@ export function setupVoxSignaling(namespace, ctx) {
   // riderId without trusting any client-supplied id. Entries are added on connect
   // and dropped on disconnect.
   const roster = new Map();
+  // Verified presence of one room, minus a socket (own id or a leaver).
+  const rosterOf = (groupId, excludeSocketId) => {
+    const out = [];
+    for (const sid of namespace.adapter.rooms.get(VOX_ROOM(groupId)) ?? []) {
+      if (sid !== excludeSocketId) out.push({ riderId: roster.get(sid), socketId: sid });
+    }
+    return out;
+  };
   namespace.on('connection', (socket) => {
     if (!roster.has(socket.id)) roster.set(socket.id, socket.data.uid);
 
@@ -80,10 +88,7 @@ export function setupVoxSignaling(namespace, ctx) {
         const room = VOX_ROOM(groupId);
         // Roster payload for the joiner: who is already in the room (uid + socketId).
         // Values come from the verified handshake uid only.
-        const peers = [];
-        for (const sid of namespace.adapter.rooms.get(room) ?? []) {
-          if (sid !== socket.id) peers.push({ riderId: roster.get(sid), socketId: sid });
-        }
+        const peers = rosterOf(groupId, socket.id);
         socket.join(room);
         socket.data.groupId = groupId;
         // Tell the joiner who is already in the room, and the room that a member
@@ -117,6 +122,12 @@ export function setupVoxSignaling(namespace, ctx) {
         const room = VOX_ROOM(groupId);
         if (!socket.rooms.has(room) || !namespace.adapter.rooms.get(room)?.has(targetId)) {
           ctx.stats.not_in_room += 1;
+          // The target id is not in the room (the rider reconnected and got a new
+          // id, or already left). An offer/ICE-restart loop to a dead id can never
+          // recover, so hand the sender a fresh roster and a peer-gone so it drops
+          // the stale peer and rebuilds the mesh.
+          socket.emit('peer-gone', { socketId: targetId });
+          socket.emit('peers', rosterOf(groupId, socket.id));
           return;
         }
         socket.to(targetId).emit(event, { fromId: socket.id, uid: socket.data.uid, [field]: payload[field] });

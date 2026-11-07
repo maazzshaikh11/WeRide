@@ -11,6 +11,8 @@
  *  - a response older than SNAP_STALE_MS, a 429 after its retries, or any other
  *    failure returns null and the caller keeps the free position.
  */
+import { authedFetch, type TokenSource } from '../services/idToken';
+
 export const SNAP_BATCH_MAX = 100;
 export const SNAP_MAX_OFFSET_M = 25;
 /**
@@ -91,9 +93,11 @@ export function isStale(snapAtMs: number, nowMs: number, maxAgeMs = SNAP_STALE_M
  * POST the batch to the server proxy. Returns the snapped points aligned with
  * the input, or null. Backs off once on 429; never throws.
  */
-export async function requestSnap(points: Pt[], opts: { fetchImpl?: typeof fetch; now?: () => number; baseUrl?: string } = {}): Promise<Pt[] | null> {
+export async function requestSnap(points: Pt[], opts: { fetchImpl?: typeof fetch; tokenSource?: TokenSource; now?: () => number; baseUrl?: string } = {}): Promise<Pt[] | null> {
   if (!points.length || points.length > SNAP_BATCH_MAX) return null;
-  const f = opts.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
+  const f = opts.fetchImpl
+    // server-side the endpoint is authenticated; without the header every call was rejected
+    ?? (typeof fetch === 'function' ? ((url: string, init: RequestInit) => authedFetch(url, init, opts.tokenSource)) : null);
   if (!f) return null;
   const url = `${(opts.baseUrl ?? '').replace(/\/+$/, '')}/snap`;
   for (let attempt = 0; attempt <= SNAP_MAX_RETRIES; attempt += 1) {

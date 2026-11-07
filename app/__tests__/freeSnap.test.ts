@@ -59,8 +59,8 @@ describe('freeSnap client', () => {
 });
 
 describe('freeSnap usage caps (B2)', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- CJS in jest
   const { SNAP_INTERVAL_MS, SNAP_MAX_CALLS_PER_RIDE, SNAP_STALE_MS, heldOffset, recordSnap, resetSnapSession, snapDue, snapOffsetAt, snapStats } =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- CJS in jest
     require('../src/utils/freeSnap') as typeof import('../src/utils/freeSnap');
 
   it('spaces calls by 10 s', () => {
@@ -97,5 +97,21 @@ describe('freeSnap usage caps (B2)', () => {
     expect(s.lastOffsetM).toBeGreaterThan(10); // ~11 m
     resetSnapSession();
     expect(snapStats().calls).toBe(0);
+  });
+});
+
+/** The server's /snap is authenticated: without the header every call is rejected. */
+describe('requestSnap auth', () => {
+  it('routes the call through authedFetch with the rider token', async () => {
+    const tokenSource = jest.fn(async () => 't-123');
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ points: [P(1, 2)] }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    const out = await requestSnap([P(1, 2)], { tokenSource });
+    expect(out).toEqual([{ lat: 1, lng: 2 }]);
+    const headers = (fetchSpy.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer t-123');
+    expect(tokenSource).toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 });

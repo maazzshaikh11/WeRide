@@ -89,7 +89,7 @@ import { loadOlaStyle } from '../../services/olaStyle';
 import { MAP_DEBUG_LOG, debugSetCamera, exportMapDebugLogs, logCameraEvent, noteMapRender } from '../../services/mapDebugLog';
 import { mark } from '@tracking/debugTrace';
 import { T } from './mapTuning';
-import { CameraController, CameraMode } from './camera/cameraController';
+import { CameraController, CameraMode, speedZoom } from './camera/cameraController';
 import { flag } from '../../config/mapFlags';
 import { followTarget } from './nav/navState';
 import { useNavState } from './nav/useNavState';
@@ -247,12 +247,18 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   /** The single camera writer. It owns the dead-band, the single-flight window
    *  and the mode state; everything below only asks it to move. */
   const controllerRef = useRef<CameraController | null>(null);
+  /** A7: the slew-limited follow zoom (ZOOM_TABLE + maneuver boost). */
+  const zoomRef = useRef<{ z: number; at: number }>({ z: T.FOLLOW_ZOOM_FALLBACK, at: 0 });
   if (!controllerRef.current) {
     controllerRef.current = new CameraController({
       write: (stop, trigger) => debugSetCamera(cameraRef.current, trigger, stop as CameraStop),
       // Lower third: the rider sits at 36% from the top of the viewport (M1.3).
       height: () => Dimensions.get('window').height,
       onDeferred: (trigger) => mark(`camera-defer:${trigger}`),
+      // A7: speed-adaptive zoom, recomputed per follow write (slew-limited there).
+      get followZoom() {
+        return zoomRef.current.z;
+      },
     });
   }
   /** The intro owns the camera; the follow writer must stay out while it does. */
@@ -548,6 +554,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     // C3: the target comes from the shared NavState when the pipeline is on; with
     // it off followTarget returns the raw fix, i.e. the M1 behaviour.
     if (!ownTarget) return;
+    // A7: speed-adaptive zoom from ZOOM_TABLE, slew-limited, with the maneuver
+    // boost when a planned stop is close. The controller stays the only writer —
+    // it reads followZoom at write time.
+    if (flag('nav.zoom')) {
+      const nowMs = Date.now();
+      zoomRef.current = {
+        z: speedZoom(navState?.speed ?? loc.speed_mps ?? 0, flow.stop?.distanceM ?? null, zoomRef.current.z, (nowMs - zoomRef.current.at) / 1000),
+        at: nowMs,
+      };
+    }
     // The controller decides: single-flight, dead-band, re-entry vs steady.
     controllerRef.current?.follow(ownTarget);
   }, [mapReady, following, groupView, lastValidLocation, ownTarget?.lat, ownTarget?.lng, ownTarget?.heading]);

@@ -38,8 +38,8 @@ export const MAP_FLAGS = {
   'own.overlayMarker': false,
   /** M4/A4: motion-track driven crew layer (≤30 Hz, separate heading arrow). */
   'crew.motion': true,
-  /** M5: speed-adaptive zoom and maneuver boost. */
-  'nav.zoom': false,
+  /** M5/A7: speed-adaptive zoom and maneuver boost (controller-owned writes). */
+  'nav.zoom': true,
   /** M5: voice guidance. */
   'nav.voice': false,
   /** M5: alternate route lines and preview. */

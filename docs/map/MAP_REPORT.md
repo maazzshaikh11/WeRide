@@ -773,3 +773,11 @@ One `rider-markers` ShapeSource painted imperatively at ≤30 Hz (33 ms). Each r
 **Validation:** adapter weak at 3.5 s, advancing at 4 s, frozen at 9 s == 6 s state; plate appears only when wired and yields to `no-signal`; hook/plate/map suites 70/70; tsc + lint clean.
 
 **Device: UNVERIFIED.**
+
+### A7 — speed-adaptive zoom (`nav.zoom` ON)
+
+`speedZoom()` in `cameraController.ts` (the controller module owns the logic; the controller stays the only writer): interpolate `ZOOM_TABLE` at the rider's speed, add `MANEUVER_ZOOM_BOOST` when a planned stop is within `MANEUVER_ZOOM_DIST_M`, and slew at most `ZOOM_SLEW_PER_S × min(dt, 5 s)` per write — a long gap can never jump the zoom. MapScreen feeds it via the controller's `followZoom` getter; nothing else changed.
+
+**Validation:** table interpolation (rest → 18 within the slew cap; 25 m/s → 16 after slew), boost direction, slew cap under a 60 s gap; `liveFlow`/`mapScreen`/`navState` 79/79; tsc + lint clean. The M1 camera-contract tests pin both `nav.pipeline` and `nav.zoom` OFF.
+
+**Device: UNVERIFIED.**

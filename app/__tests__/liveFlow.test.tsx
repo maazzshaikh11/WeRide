@@ -452,8 +452,14 @@ describe('camera writers', () => {
   // These pin the M1 camera contract (instant follow writes); the nav pipeline
   // eases a 20 m correction over one interval by design, so it is off here and
   // its own behaviour is covered by navState/navS6/navIntegration.
-  beforeEach(() => setFlagOverride('nav.pipeline', false));
-  afterEach(() => setFlagOverride('nav.pipeline', true));
+  beforeEach(() => {
+    setFlagOverride('nav.pipeline', false);
+    setFlagOverride('nav.zoom', false); // M1 zoom, not the A7 table
+  });
+  afterEach(() => {
+    setFlagOverride('nav.pipeline', true);
+    setFlagOverride('nav.zoom', true);
+  });
   const ready = (t: ReactTestRenderer) => act(() => {
     (t.root.findAll((n) => (n.type as unknown as string) === 'MapView')[0].props as { onDidFinishLoadingMap: () => void }).onDidFinishLoadingMap();
   });

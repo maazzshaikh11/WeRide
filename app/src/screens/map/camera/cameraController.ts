@@ -33,6 +33,27 @@ export interface FollowFix {
   heading: number;
 }
 
+/**
+ * A7: speed-adaptive follow zoom. Interpolates ZOOM_TABLE at the rider's speed,
+ * adds the maneuver boost when a stop is close, and slews at most
+ * ZOOM_SLEW_PER_S x dt from the previous zoom so the camera never jumps.
+ */
+export function speedZoom(speedMps: number, stopDistanceM: number | null, prevZoom: number, dtS: number): number {
+  const table = T.ZOOM_TABLE;
+  let z = table[table.length - 1][1];
+  for (let i = 1; i < table.length; i += 1) {
+    if (speedMps <= table[i][0]) {
+      const [s0, z0] = table[i - 1];
+      const [s1, z1] = table[i];
+      z = z0 + ((speedMps - s0) / (s1 - s0)) * (z1 - z0);
+      break;
+    }
+  }
+  if (stopDistanceM != null && stopDistanceM <= T.MANEUVER_ZOOM_DIST_M) z += T.MANEUVER_ZOOM_BOOST;
+  const slew = T.ZOOM_SLEW_PER_S * Math.min(5, Math.max(0.001, dtS));
+  return Math.max(prevZoom - slew, Math.min(prevZoom + slew, z));
+}
+
 export interface ControllerDeps {
   /** The actual MapLibre write (MapScreen passes debugSetCamera so logging works). */
   write: (stop: CameraStopLike, trigger: string) => void;

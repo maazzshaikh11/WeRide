@@ -152,3 +152,22 @@ describe('A6 gpsWeak wiring', () => {
     expect(liveStatus({ ...base, gpsWeak: true, signalLost: true } as any).key).toBe('no-signal');
   });
 });
+
+describe('A7 speed-adaptive zoom', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- CJS in jest
+  const { speedZoom } = require('../src/screens/map/camera/cameraController') as typeof import('../src/screens/map/camera/cameraController');
+
+  it('interpolates the table, boosts near a stop, and never slews past the limit', () => {
+    const z0 = T.FOLLOW_ZOOM_FALLBACK;
+    // At rest the table says 18; from the fallback the slew caps the first step.
+    const atRest = speedZoom(0, null, z0, 1);
+    expect(atRest).toBeLessThanOrEqual(z0 + T.ZOOM_SLEW_PER_S + 1e-9);
+    // Fast: zooms out, but one call can only slew 5 s worth (0.75) no matter
+    // how long the gap was — the zoom can never jump.
+    const fast = speedZoom(25, null, 18, 60);
+    expect(fast).toBeCloseTo(18 - T.ZOOM_SLEW_PER_S * 5, 5);
+    // A stop within 120 m boosts (tighter zoom) but the slew still applies.
+    const boosted = speedZoom(8, 100, 17, 1);
+    expect(boosted).toBeGreaterThan(speedZoom(8, null, 17, 1));
+  });
+});

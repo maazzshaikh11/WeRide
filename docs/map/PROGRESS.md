@@ -24,7 +24,7 @@ A `[x]` means implemented **and** its stated gate passed.
 - [x] **A5** Foreground service for active rides (dependency check first; record and skip
       if it fails) so GPS and the 1 Hz tick survive screen-off.
 - [x] **A6** `gpsWeak` chip + dead-reckoning wiring (`nav.gpsWeak`).
-- [ ] **A7** Speed-adaptive zoom (`nav.zoom`) from the existing `ZOOM_TABLE`.
+- [x] **A7** Speed-adaptive zoom (`nav.zoom`) from the existing `ZOOM_TABLE`.
 - [ ] **A8** QA APK command, flag table, device checklist (and a map sanity pass).
 
 ## PHASE B — after A8

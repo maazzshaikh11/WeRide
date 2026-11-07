@@ -35,7 +35,14 @@ export default function DiagnosticsScreen(): React.ReactElement {
 
       <View style={styles.row}>
         <Text style={styles.label}>Safe Mode (all post-M1 features off)</Text>
-        <Switch value={isSafeMode()} onValueChange={onToggleSafeMode} testID="safe-mode-switch" />
+        <Switch
+          value={isSafeMode()}
+          onValueChange={onToggleSafeMode}
+          accessibilityRole="switch"
+          accessibilityLabel="Safe Mode: turn every post-M1 map feature off"
+          accessibilityState={{ checked: isSafeMode() }}
+          testID="safe-mode-switch"
+        />
       </View>
 
       {mock > 0 ? (
@@ -56,6 +63,9 @@ export default function DiagnosticsScreen(): React.ReactElement {
                 setFlagOverride(k as MapFlag, next);
                 refresh();
               }}
+              accessibilityRole="switch"
+              accessibilityLabel={`${k} flag`}
+              accessibilityState={{ checked: v, disabled: isSafeMode() }}
               testID={`flag-${k}`}
             />
           </View>

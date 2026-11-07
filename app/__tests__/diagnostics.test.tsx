@@ -65,6 +65,19 @@ describe('diagnostics (E)', () => {
     expect(text).toContain('heldTicks=50%');
   });
 
+  it('B6: every new control carries an accessibility label and state', () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(React.createElement(DiagnosticsScreen)); });
+    const byTestID = (id: string) => tree.root.findAll((n) => n.props?.testID === id)[0];
+    const safe = byTestID('safe-mode-switch');
+    expect(safe.props.accessibilityLabel).toContain('Safe Mode');
+    expect(safe.props.accessibilityRole).toBe('switch');
+    const flag = byTestID('flag-nav.pipeline');
+    expect(flag.props.accessibilityLabel).toBe('nav.pipeline flag');
+    expect(flag.props.accessibilityState).toMatchObject({ checked: expect.any(Boolean) });
+    expect(byTestID('copy-diagnostics').props.accessibilityLabel).toBeTruthy();
+  });
+
   it('renders the screen, the counter and the mock-location notice', () => {
     bump('fixes.accepted');
     noteMockLocation();

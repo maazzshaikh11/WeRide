@@ -14,8 +14,8 @@ backlog and must not be touched.
       FOLLOW, GROUP, SOS and the 8 s auto-return return control; G1 overlap test added.
 - [x] **B4** alternates grey + casing below the main line, label chips, tap previews
       locally; route store/group route/reroute untouched (`nav.alternates` ON).
-- [ ] **B6** Accessibility labels: compass, FOLLOW/FIT, GROUP, off-screen chips, rider
-      strip, Diagnostics entry, voice toggle.
+- [x] **B6** accessibility labels + roles/states on compass, FOLLOW/FIT, GROUP, chips,
+      strip, Diagnostics entry, voice toggle, Safe Mode and per-flag switches.
 - [ ] **B7** Final QA: full suites (app, tracking, routing-eta; pre-existing failures
       listed separately), tsc, lint, S1–S15 + G-A…G-G. Final flag table + Google-feature
       matrix + known limits in `MAP_REPORT.md`.

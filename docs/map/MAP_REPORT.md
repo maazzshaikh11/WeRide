@@ -937,3 +937,25 @@ The server's `alternatives` are drawn **grey with their own casing, below the ma
 **Validation:** 2 new tests (dedupe/cap, label); map/live suites 66/66; tsc + lint clean.
 
 **Device: UNVERIFIED.**
+
+### B6 — accessibility labels on the new controls
+
+Audited every control this closeout touched and filled the gaps:
+
+| control | label / state |
+|---|---|
+| compass | `Compass: reset the map to north` (existing) |
+| FOLLOW / FIT | `Follow my location` / `Show the whole route` |
+| GROUP | `Show the whole group` |
+| off-screen chip | `Focus <name>[, SOS], <gap> away` |
+| rider strip toggle | `Expand/Collapse the rider strip` + `accessibilityState.expanded` |
+| rider strip entry | `Focus <name>[, SOS], <gap> away` |
+| strip overflow | `<N> more riders` |
+| Diagnostics (Me) | title + subtitle via the shared `ListItem` label |
+| voice toggle | `Voice guidance` + `accessibilityRole="switch"` + checked |
+| Safe Mode switch | **added** label + role=switch + checked |
+| per-flag QA switch | **added** `<flag> flag` + role=switch + checked/disabled |
+
+**Validation:** diagnostics test asserts the two new switches carry a label, role and state, and that Copy has one; 62/62 across diagnostics/map/live; tsc + lint clean.
+
+**Device: UNVERIFIED** (TalkBack reading is a device check).

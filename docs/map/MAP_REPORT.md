@@ -1146,3 +1146,13 @@ Both are auth'd and share the route rate-limit bucket (30/min per uid), return *
 **Validation:** 4/4 `routeSnap` tests (radius clamp, onto the line, outside-radius refusal, bad input); **full app suite 2025/2025**; tsc + lint clean.
 
 **Device:** needs the next build on both phones to compare — that is the actual test for this fix.
+
+### Fix — the own dot stopped snapping after a reroute
+
+**Symptom (two phones, same ride):** the crew avatars sat on the route line, but the rider's own dot was beside it — most visibly on the phone whose line had a different shape (a local reroute).
+
+**Cause:** `useNavState` recreates the nav adapter when `routeKey` changes, and `routeKey` was `length + first + last`. A reroute usually keeps both endpoints and a similar vertex count, so the key did not change, the adapter kept its **old along-position**, could not project onto the new polyline, and the own marker fell back to the raw position — beside the line. The published position (clean-4) was already snapped, which is why the crew looked right while the owner did not.
+
+**Fix:** `routeKey` now samples interior points as well (5 evenly spaced vertices + the last), so any real geometry change resets the adapter. Test: a rerouted path with identical endpoints and count produces a different key.
+
+**Validation:** navState 17/17 (new reroute-key test), publish-snap 4/4, **full app suite 2026/2026**, tsc + lint clean.

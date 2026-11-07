@@ -129,7 +129,18 @@ export function followTarget(
 /** Stable identity for a route polyline (first/last/count is enough here). */
 export function routeKey(route: RoutePath | null): string {
   if (!route || route.length < 2) return '';
-  const a = route[0];
-  const b = route[route.length - 1];
-  return `${route.length}:${a[0]},${a[1]}:${b[0]},${b[1]}`;
+  // The key must change whenever the GEOMETRY changes. Length + endpoints is not
+  // enough: a reroute very often keeps both endpoints and a similar vertex count,
+  // and the adapter then kept its old along-position, could not project onto the
+  // new line, and stopped snapping the own marker (field: own dot beside the line
+  // after a reroute). Sample a few interior points as well.
+  const samples: string[] = [];
+  const step = Math.max(1, Math.floor((route.length - 1) / 4));
+  for (let i = 0; i < route.length; i += step) {
+    const p = route[i];
+    samples.push(`${p[0].toFixed(5)},${p[1].toFixed(5)}`);
+  }
+  const last = route[route.length - 1];
+  samples.push(`${last[0].toFixed(5)},${last[1].toFixed(5)}`);
+  return `${route.length}|${samples.join('|')}`;
 }

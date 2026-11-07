@@ -90,6 +90,15 @@ describe('NavStateAdapter', () => {
     expect(routeKey(ROUTE)).not.toBe(routeKey(ROUTE.slice(0, 3)));
     expect(routeKey(null)).toBe('');
   });
+
+  it('routeKey changes on a reroute that keeps the endpoints and the count', () => {
+    // Same first/last, same length, different line in the middle (a real reroute).
+    const rerouted = ROUTE.map(([lat, lng], i) => (i >= 1 && i <= 4 ? [lat, lng + 0.004] as [number, number] : [lat, lng] as [number, number]));
+    expect(rerouted.length).toBe(ROUTE.length);
+    expect(rerouted[0]).toEqual(ROUTE[0]);
+    expect(rerouted[rerouted.length - 1]).toEqual(ROUTE[ROUTE.length - 1]);
+    expect(routeKey(rerouted)).not.toBe(routeKey(ROUTE));
+  });
 });
 
 describe('useNavState', () => {

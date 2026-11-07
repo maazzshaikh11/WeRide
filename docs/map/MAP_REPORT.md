@@ -1353,3 +1353,12 @@ upscaled). Verified against Mumbai tiles.
   signed out, failed tiles never leave a blank card.
 - The vector `/staticmap` route stays in the server (tested) but the app no longer calls it.
 App tests: 6 (aspect, projection, tile coverage/budget, zoom step-down, empty guards, sampling).
+
+### F23 — zoomed in + location pins
+
+User feedback on the first satellite card: zoom in a little, and use place pins, not dots.
+
+- `PAD` 1.7 → **1.35**: the route fills the card with just enough context around it.
+- Start and destination are now **location pins** (Material place shape, tip anchored on the exact
+  point, dark outline, white inner dot) in green / red — they read as places on imagery, not as
+  abstract dots. 6/6 ticket tests still green.

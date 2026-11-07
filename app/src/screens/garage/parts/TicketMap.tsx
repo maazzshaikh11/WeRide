@@ -18,7 +18,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { Image, LayoutChangeEvent, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Polyline } from 'react-native-svg';
+import Svg, { Circle, G, Path, Polyline } from 'react-native-svg';
 import { MapSketch } from '../../../ui';
 import { ROUTING_BASE_URL } from '../../../services/endpoints';
 import { getIdToken } from '../../../services/idToken';
@@ -31,7 +31,7 @@ const TILE = 256;
 const TILE_PAD = 1;
 const MAX_Z = 14; // deepest native satellite zoom Ola serves
 const MIN_SPAN = 5e-5; // ≈ 320 m: a short ride still reads as a map, not a street close-up
-const PAD = 1.7; // context around the route: start and destination sit inside the card
+const PAD = 1.35; // a little context around the route, but zoomed in enough to read it
 
 export interface Bbox {
   minLng: number;
@@ -129,6 +129,19 @@ function tilesAt(box: Bbox, width: number, height: number, z: number): Tile[] {
   return out;
 }
 
+/** Location pin (Material's place icon), tip anchored at (x, y): reads as "a place", not a dot. */
+const PIN = 'M12 2C8.13 2 5 5.13 5 8.5c0 5.25 7 13.5 7 13.5s7-8.25 7-13.5C19 5.13 15.87 2 12 2z';
+
+function Pin({ x, y, fill, outline }: { x: number; y: number; fill: string; outline: string }) {
+  const s = 0.82; // 24-unit pin drawn ≈ 20 dp tall
+  return (
+    <G transform={`translate(${x - 12 * s} ${y - 22 * s}) scale(${s})`}>
+      <Path d={PIN} fill={fill} stroke={outline} strokeWidth={1.8 / s} strokeLinejoin="round" />
+      <Circle cx={12} cy={8.5} r={3.3} fill="#FFFFFF" />
+    </G>
+  );
+}
+
 /** The sharpest tiles covering `box` within the per-card budget, laid out in card coordinates. */
 export function satelliteTiles(box: Bbox, width: number, height: number): Tile[] {
   if (!(width > 0) || !(height > 0)) return [];
@@ -218,8 +231,8 @@ export default function TicketMap({ points, height = 158 }: { points: LatLng[]; 
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          <Circle cx={start.x} cy={start.y} r={5} fill={colors.ok} stroke={colors.bg} strokeWidth={2} />
-          <Circle cx={end.x} cy={end.y} r={5.5} fill={colors.bad} stroke={colors.bg} strokeWidth={2} />
+          <Pin x={start.x} y={start.y} fill={colors.ok} outline={colors.bg} />
+          <Pin x={end.x} y={end.y} fill={colors.bad} outline={colors.bg} />
         </Svg>
       ) : null}
     </View>

@@ -874,3 +874,17 @@ It loads `server/.env` (real env wins), takes **three consecutive moving fixes f
 **Result:** `200`, body `{status:"SUCCESS", snapped_points:[{location:{lat,lng}, snapped_type, original_index}]}`. The parser already handled this shape (`snapped_points[].location` + `original_index`); a new test now parses the **recorded live body** so the shape is pinned by evidence, not by guesswork.
 
 **Server suite 292/292.** `nav.freeSnap` stays **OFF** as instructed — the remaining gate is a device run, not the response shape.
+
+### B5 — voice guidance with our own Kotlin TextToSpeech (no new dependency)
+
+Replaces the earlier BLOCKED record. Nothing third-party was added.
+
+**Native (`TtsModule.kt` + `TtsPackage.kt`, registered in `MainApplication`):** `speak(text)`, `stop()`, `isReady()` (engine initialised **and** the default locale available), audio focus with `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` (API 26+ `AudioFocusRequest` with `willPauseWhenDucked=false`, legacy path below), focus abandoned on utterance end/stop, engine stopped+shut down in `invalidate()`. A half-initialised engine can never crash a ride. **`:app:compileReleaseKotlin` passes.**
+
+**JS (`services/voiceGuidance.ts`):** trigger = `clamp(speed × 20 s, 150, 600) m`; one announcement per maneuver plus a repeat at 50 m; a new instruction replaces an older one; while crew PTT/voice is active the instruction is **deferred (one, not a queue)** and spoken on release only if still fresh (< 4 s); persisted device-local mute; `instructionText()` rounds to 50 m (10 m under 100 m).
+
+**Settings:** Display → "Voice guidance" toggle (on = speaking enabled), default OFF, with the existing prefs UI.
+
+**Flag:** `nav.voice` stays **OFF** until the audible device check. The scheduler is fully wired, so the flag flip is the only remaining step.
+
+**Validation:** 5/5 scheduler tests; map/live/voice suites 93/93; tsc + lint clean; Kotlin compiles. **Audible behaviour UNVERIFIED** (no device).

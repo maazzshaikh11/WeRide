@@ -10,6 +10,7 @@ import { THEMES, THEME_IDS, THEME_LABELS, ThemeId, ThemePreference } from '../..
 import { useTheme } from '../../theme/ThemeProvider';
 import { useThemeStore } from '../../theme/themeStore';
 import { usePrefsStore } from '../../store/prefsStore';
+import { isVoiceMuted, setVoiceMuted } from '../../services/voiceGuidance';
 import { useToastStore } from '../../store/toastStore';
 import type { RoadTheme, Units } from '../../models/domain';
 import SubScreen, { FieldLabel, NavLike } from './parts/SubScreen';
@@ -86,6 +87,24 @@ export default function DisplayScreen({ navigation }: { navigation?: NavLike }) 
               }}
               accessibilityLabel="Glove mode"
               testID="toggle-glove"
+            />
+          }
+        />
+      </List>
+
+      <List>
+        <ListItem
+          title="Voice guidance"
+          subtitle="Spoken turn instructions on the Road screen. Off by default; crew push-to-talk always wins."
+          right={
+            <Toggle
+              value={!isVoiceMuted()}
+              onChange={(v) => {
+                setVoiceMuted(!v);
+                push(v ? 'Voice guidance on' : 'Voice guidance off', 'success');
+              }}
+              accessibilityLabel="Voice guidance"
+              testID="toggle-voice-guidance"
             />
           }
         />

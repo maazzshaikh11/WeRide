@@ -33,7 +33,7 @@ A `[x]` means implemented **and** its stated gate passed.
 - [~] **B2** (blocked: needs one live Ola /snap response — captured 2026-11-07 15:0x in `docs/map/snap-probe.json`; parser verified against it; `nav.freeSnap` still OFF per instruction)
 - [ ] **B3** Off-screen rider indicators; rider strip; `RIDER_FOCUS`.
 - [ ] **B4** Alternates drawn and previewable (local preview only).
-- [ ] **B5** Voice guidance — **BLOCKED**: no TTS dependency installed; adding a native lib needs a build + audible device check. Unblock: choose and verify a TTS package on RN 0.73/old-arch/Hermes.
+- [~] **B5** voice guidance via our own Kotlin TextToSpeech (no new dependency): module + scheduler + settings entry done; `nav.voice` OFF until an audible device check — UNVERIFIED.
 
 ## DEFERRED — do not touch
 

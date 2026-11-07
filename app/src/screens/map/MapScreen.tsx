@@ -42,6 +42,7 @@ import { useCrewNoticeStore } from '../../store/crewNoticeStore';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useToastStore } from '../../store/toastStore';
 import { onMockLocation } from '../../services/mapDiagnostics';
+import { AnnounceState, announcementFor, instructionText, isDeferredStale, speakInstruction } from '../../services/voiceGuidance';
 import { riderMarkerLook } from './overlays/riderMarkerState';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { getToggleAvoidHazards } from './overlays/routeControls';
@@ -68,7 +69,7 @@ import { usePrefsStore } from '../../store/prefsStore';
 import { useStopsStore } from '../../store/stopsStore';
 import { Button, Icon, PressableScale, Sheet } from '../../ui';
 import { fitPadding, planFitCenter } from '../../utils/mapFit';
-import { isStraightLineEstimate, routeProgress } from '../../utils/routeProgress';
+import { isStraightLineEstimate, nextTurn, routeProgress } from '../../utils/routeProgress';
 import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
 import PermsSheet from '../../sheets/PermsSheet';
 import { fitPointsFor, fitSignature } from './rideGeometry';
@@ -814,6 +815,48 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         : null,
     [route, lastValidLocation],
   );
+
+  // B5: spoken turn guidance. The flag stays OFF until the audible device check;
+  // the scheduler below is the whole implementation, so flipping the flag is the
+  // only thing left. PTT wins: an instruction that arrives while the crew channel
+  // is active is held (one, not a queue) and spoken when it ends if still fresh.
+  const voiceAnnounced = useRef<AnnounceState | null>(null);
+  const voiceDeferred = useRef<{ text: string; stepKey: string; atMs: number } | null>(null);
+  const nextManeuver = useMemo(() => {
+    if (!route || !lastValidLocation) return null;
+    return nextTurn(
+      route.path_points,
+      { lat: lastValidLocation.lat, lng: lastValidLocation.lng, heading_deg: lastValidLocation.heading_deg } as never,
+      route.turn_steps,
+      lastValidLocation.heading_deg,
+    );
+  }, [route, lastValidLocation]);
+  useEffect(() => {
+    if (!flag('nav.voice') || !nextManeuver) return;
+    const stepKey = `${nextManeuver.step.lat},${nextManeuver.step.lng}`;
+    const decision = announcementFor({
+      stepKey,
+      distanceM: nextManeuver.distanceM,
+      speedMps: lastValidLocation?.speed_mps ?? 0,
+      last: voiceAnnounced.current,
+    });
+    if (!decision) return;
+    voiceAnnounced.current = decision;
+    const text = instructionText(nextManeuver.distanceM, nextManeuver.step.instruction ?? 'turn ahead');
+    if (voice.talking) {
+      voiceDeferred.current = { text, stepKey, atMs: Date.now() };
+      return;
+    }
+    void speakInstruction(text, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nextManeuver is derived from these
+  }, [route, lastValidLocation, voice.talking, nextManeuver]);
+  useEffect(() => {
+    if (voice.talking || !voiceDeferred.current) return;
+    const d = voiceDeferred.current;
+    voiceDeferred.current = null;
+    if (isDeferredStale(d, d.stepKey, Date.now())) return;
+    void speakInstruction(d.text, flag('nav.voice'));
+  }, [voice.talking]);
 
   const status = liveStatus({
     own,

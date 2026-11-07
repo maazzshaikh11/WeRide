@@ -23,6 +23,7 @@ class MainApplication : Application(), ReactApplication {
               add(SmsPackage())
               add(AudioPackage())
               add(RideServicePackage())
+              add(TtsPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

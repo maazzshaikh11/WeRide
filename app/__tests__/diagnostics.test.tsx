@@ -40,15 +40,15 @@ describe('diagnostics (E)', () => {
   });
 
   it('per-flag overrides apply, persist in the effective table, and Safe Mode still wins', () => {
-    expect(effectiveFlags()['nav.voice']).toBe(false);
-    setFlagOverride('nav.voice', true);
-    expect(effectiveFlags()['nav.voice']).toBe(true);
-    expect(flag('nav.voice')).toBe(true);
+    expect(effectiveFlags()['search.savedPlaces']).toBe(false);
+    setFlagOverride('search.savedPlaces', true);
+    expect(effectiveFlags()['search.savedPlaces']).toBe(true);
+    expect(flag('search.savedPlaces')).toBe(true);
     setSafeMode(true);
-    expect(flag('nav.voice')).toBe(false); // Safe Mode overrides the switch
+    expect(flag('search.savedPlaces')).toBe(false); // Safe Mode overrides the switch
     setSafeMode(false);
-    expect(flag('nav.voice')).toBe(true);
-    setFlagOverride('nav.voice', false);
+    expect(flag('search.savedPlaces')).toBe(true);
+    setFlagOverride('search.savedPlaces', false);
   });
 
   it('includes a last-ride summary (accuracy, intervals, spoof, gpsWeak, held share) in the copy', () => {

@@ -1049,3 +1049,26 @@ Audited every control this closeout touched and filled the gaps:
 **Result:** app suite **2007/2007**, tracking 182/182, routing-eta client **56/56**, server 293/293, tsc + lint clean.
 
 **Mic / VOX:** nothing was disabled. `RECORD_AUDIO` is still declared in the manifest (line 14) and the voice channel code is untouched by this closeout (its last commits are `0b17c52`/`d7766c5`, both before this run). `nav.voice` is the *spoken turn guidance* flag and is unrelated to push-to-talk.
+
+### Production posture — voice ON, and what "flag" actually means here
+
+`nav.voice` is **ON**. The Kotlin engine degrades to **silence** when the platform TTS is
+missing or not ready (`speak()` resolves false, every call is wrapped), so a bad TTS can
+never block a ride. The only thing outstanding is listening to it — a device verification,
+not a feature gap.
+
+The flags are **build-time constants**, not settings. In the release build the only
+user-reachable surface is Diagnostics (long-press the compass): flags are shown as text,
+and the per-flag switches only render when `__DEV__` or the simulator build flag is on —
+i.e. never in the clean APK. What remains OFF is either **not built** or **QA-only**:
+
+| OFF | truth |
+|---|---|
+| `own.overlayMarker` | not built (A3 shipped the layer marker only) |
+| `search.provider` (Ola autocomplete) | not built |
+| `search.savedPlaces` (saved places / recents) | not built |
+| `style.autoDayNight` | not built |
+| `sim.enabled` | intentionally QA-only |
+
+Everything else — snap, camera, own marker, crew layer, strip, chips, focus, zoom,
+alternates, weak GPS, free-snap, voice, tracking reliability — is **ON and wired**.

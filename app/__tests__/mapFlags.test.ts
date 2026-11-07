@@ -18,7 +18,8 @@ describe('map flags safety nets', () => {
     setSafeMode(false);
     // Turning it off restores the declared defaults.
     expect(flag('nav.pipeline')).toBe(true); // wired in C4/A2
-    expect(flag('nav.voice')).toBe(false); // still unwired
+    expect(flag('nav.voice')).toBe(true); // built; audible check is a device item
+    expect(flag('search.savedPlaces')).toBe(false); // genuinely not built
   });
 
   it('s3: three exceptions inside 60 s disable the flag and log one line', () => {

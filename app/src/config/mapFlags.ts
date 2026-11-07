@@ -44,8 +44,10 @@ export const MAP_FLAGS = {
   'crew.motion': true,
   /** M5/A7: speed-adaptive zoom and maneuver boost (controller-owned writes). */
   'nav.zoom': true,
-  /** M5: voice guidance. */
-  'nav.voice': false,
+  /** Voice guidance is BUILT and ON. The Kotlin engine degrades to silence when the
+   *  platform TTS is missing or unready — it never blocks a ride. The audible check
+   *  (ducking, wording, mute) is a device verification, not a feature gap. */
+  'nav.voice': true,
   /** B4: alternate route lines (grey, below the main line) + local preview.
    *  Tap highlights an alternative; the route store, group route and reroute are
    *  never touched. */

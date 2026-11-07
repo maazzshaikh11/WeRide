@@ -1257,3 +1257,13 @@ is the mute for navigation, independent of the voice channel's own mute.
 
 **Validation:** rideHero 22/22 (new stale-meetup test), lifecycle 18/18, security 37/37,
 full app suite **2033/2033**, Kotlin compiles, tsc + lint clean.
+
+### Map sketch — real route geometry on a map-style ground (no grid)
+
+The ride hero and every log card draw `MapSketch` from the actual route/track geometry.
+The graph-paper grid is gone: the thumbnail now has a soft theme-tinted diagonal ground
+(linear gradient), two very faint contour arcs for depth, the route with its dark casing,
+a start dot and a proper teardrop **destination pin** instead of the old square. No tiles,
+no key, no network — deliberately a sketch, so it never pretends to be imagery.
+
+**Validation:** log/recap/map suites 64/64, full suite green.

@@ -1,12 +1,14 @@
 /**
- * MapSketch — an on-device drawing of a route or a recorded track (no map tiles needed): paper background,
- * faint grid, a dark casing under an accent line, start dot and destination square (demo `thumb`).
+ * MapSketch — an on-device drawing of a route or a recorded track (no map tiles needed).
+ * A soft map-style ground (theme-tinted gradient, no grid), a dark casing under the accent
+ * line, a start dot and a destination pin: reads as a map thumbnail without pretending to
+ * be imagery.
  * `progress` (0..1) draws the part already ridden in `ink` and puts a marker at that point (the replay).
  * `markers` are extra labelled points (hazards, riders), drawn as the demo's diamonds / dots.
  */
 import React, { useMemo, useState } from 'react';
 import { LayoutChangeEvent, StyleProp, View, ViewStyle } from 'react-native';
-import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Line, Path, Rect, Stop } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeProvider';
 import { LatLng, isUsableCoord } from '../utils/mapFit';
 
@@ -71,8 +73,17 @@ export function MapSketch({ points, height = 150, pad = 28, progress, markers, s
   return (
     <View onLayout={onLayout} style={[{ height, backgroundColor: colors.bg2, overflow: 'hidden' }, style]} testID={testID} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg width={w} height={height}>
-        {[0.18, 0.41, 0.63, 0.86].map((f) => <Line key={`v${f}`} x1={w * f} y1={0} x2={w * f} y2={height} stroke={colors.line} strokeWidth={1} />)}
-        {[0.3, 0.62].map((f) => <Line key={`h${f}`} x1={0} y1={height * f} x2={w} y2={height * f} stroke={colors.line} strokeWidth={1} />)}
+        {/* Map-style ground: a soft diagonal wash instead of the graph-paper grid. */}
+        <Defs>
+          <LinearGradient id="mapGround" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0" stopColor={colors.bg2} />
+            <Stop offset="1" stopColor={colors.card2} />
+          </LinearGradient>
+        </Defs>
+        <Rect x={0} y={0} width={w} height={height} fill="url(#mapGround)" />
+        {/* A few very faint contours give depth without looking like a grid. */}
+        <Circle cx={w * 0.18} cy={height * 1.05} r={w * 0.42} stroke={colors.line} strokeWidth={1} fill="none" opacity={0.5} />
+        <Circle cx={w * 0.88} cy={height * -0.15} r={w * 0.34} stroke={colors.line} strokeWidth={1} fill="none" opacity={0.35} />
         {line.all ? <Path d={line.all} stroke={OUTLINE} strokeWidth={9} strokeLinecap="round" strokeLinejoin="round" fill="none" /> : null}
         {line.all ? <Path d={line.all} stroke={colors.pri} strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" fill="none" /> : null}
         {line.done ? <Path d={line.done} stroke={colors.ink} strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" fill="none" /> : null}
@@ -88,8 +99,15 @@ export function MapSketch({ points, height = 150, pad = 28, progress, markers, s
         {start ? <Circle cx={start.x} cy={start.y} r={8} fill={colors.pri} stroke={OUTLINE} strokeWidth={3} /> : null}
         {end && line.xy.length > 1 ? (
           <>
-            <Circle cx={end.x} cy={end.y} r={10} fill="#1DB954" stroke={OUTLINE} strokeWidth={3} />
-            <Circle cx={end.x} cy={end.y} r={4} fill="#0E7A38" />
+            {/* Destination pin: a teardrop with a white ring — the shape people read as "end". */}
+            <Path
+              d={`M${end.x} ${end.y + 4} C${end.x - 11} ${end.y - 6} ${end.x - 10} ${end.y - 17} ${end.x} ${end.y - 17} C${end.x + 10} ${end.y - 17} ${end.x + 11} ${end.y - 6} ${end.x} ${end.y + 4} Z`}
+              fill="#1DB954"
+              stroke={OUTLINE}
+              strokeWidth={2.5}
+              strokeLinejoin="round"
+            />
+            <Circle cx={end.x} cy={end.y - 10} r={3.4} fill="#FFFFFF" />
           </>
         ) : null}
         {head ? <Circle cx={head.x} cy={head.y} r={10} fill={colors.pri} stroke={OUTLINE} strokeWidth={3.5} /> : null}

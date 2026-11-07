@@ -50,6 +50,7 @@ backlog and must not be touched.
 - [x] **F14** place names (not postal addresses) on From/destination/results; duplicated map header (ride name + LIVE) removed.
 - [x] **F15** back button removed from the map; navigation starts at the top safe area (system back exits).
 - [x] **F16** stale meetups never become the hero (Kamothe Run deleted server-side); log paged 5/page; nav voice ducks the crew call.
+- [x] **F17** map sketch: route on a map-style ground with a destination pin (grid removed) in the hero and log cards.
 
 ## Backlog — do not touch
 

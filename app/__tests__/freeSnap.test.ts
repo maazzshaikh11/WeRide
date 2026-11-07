@@ -57,3 +57,45 @@ describe('freeSnap client', () => {
     expect(await requestSnap([P(1, 2)], { fetchImpl: short })).toBeNull();
   });
 });
+
+describe('freeSnap usage caps (B2)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- CJS in jest
+  const { SNAP_INTERVAL_MS, SNAP_MAX_CALLS_PER_RIDE, SNAP_STALE_MS, heldOffset, recordSnap, resetSnapSession, snapDue, snapOffsetAt, snapStats } =
+    require('../src/utils/freeSnap') as typeof import('../src/utils/freeSnap');
+
+  it('spaces calls by 10 s', () => {
+    resetSnapSession();
+    expect(snapDue(0)).toBe(true);
+    recordSnap({ dLatDeg: 0, dLngDeg: 0 }, 0);
+    expect(snapDue(SNAP_INTERVAL_MS - 1)).toBe(false);
+    expect(snapDue(SNAP_INTERVAL_MS)).toBe(true);
+  });
+
+  it('stops at 300 calls per ride', () => {
+    resetSnapSession();
+    for (let i = 0; i < SNAP_MAX_CALLS_PER_RIDE; i += 1) recordSnap(null, i * SNAP_INTERVAL_MS);
+    expect(snapStats().calls).toBe(SNAP_MAX_CALLS_PER_RIDE);
+    expect(snapStats().capped).toBe(true);
+    expect(snapDue(SNAP_MAX_CALLS_PER_RIDE * SNAP_INTERVAL_MS)).toBe(false);
+  });
+
+  it('holds a fresh correction flat and drops it after 15 s', () => {
+    resetSnapSession();
+    const off = { dLatDeg: 0.0001, dLngDeg: 0 };
+    recordSnap(off, 1000);
+    expect(snapOffsetAt(1000)).toEqual(off);
+    expect(snapOffsetAt(1000 + SNAP_STALE_MS)).toEqual(off); // still within the hold
+    expect(snapOffsetAt(1000 + SNAP_STALE_MS + 1)).toEqual({ dLatDeg: 0, dLngDeg: 0 });
+    expect(heldOffset(off, 0)).toEqual(off);
+  });
+
+  it('reports the applied offset for the diagnostics line', () => {
+    resetSnapSession();
+    recordSnap({ dLatDeg: 0.0001, dLngDeg: 0 }, 0);
+    const s = snapStats();
+    expect(s.calls).toBe(1);
+    expect(s.lastOffsetM).toBeGreaterThan(10); // ~11 m
+    resetSnapSession();
+    expect(snapStats().calls).toBe(0);
+  });
+});

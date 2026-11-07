@@ -123,3 +123,14 @@ test('parses the RECORDED live Ola body (docs/map/snap-probe.json)', async () =>
     assert.ok(Math.abs(p.lat - probe.request.points[0].lat) < 0.01);
   }
 });
+
+test('the server-side snap quota is 400/hour per uid and 429s beyond it', async () => {
+  const { loadSecurityConfig } = await import('../security/config.js');
+  const { KeyedLimiter } = await import('../security/token_bucket.js');
+  const cfg = loadSecurityConfig({ NODE_ENV: 'test' });
+  assert.equal(cfg.limits.snap.capacity, 400);
+  const limiter = new KeyedLimiter({ ...cfg.limits.snap, now: () => 0 });
+  for (let i = 0; i < 400; i += 1) assert.equal(limiter.take('u1'), true);
+  assert.equal(limiter.take('u1'), false); // the 401st in the window is a 429
+  assert.equal(limiter.take('u2'), true); // one rider cannot spend another's quota
+});

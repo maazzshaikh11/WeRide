@@ -898,3 +898,16 @@ Tapping a chip issues one `RIDER_FOCUS:<id>` camera write through the controller
 **Validation:** 4/4 chip tests (inside/outside, bearing/edge, sort+cap, no own fix); map/live suites 75/75; tsc + lint clean.
 
 **Device: UNVERIFIED.** B3.2 (rider strip) and B3.3 (`RIDER_FOCUS` persistence/gesture return) remain.
+
+### B2 — freeSnap ON with usage caps
+
+**Caps added before flipping:**
+- **client:** one call per **10 s** (was 5), **300 calls per ride** per rider then it stops and the puck keeps the raw position; a failed call **backs off 30 s** so a down provider is not retried every tick; the correction is **held flat for 15 s** (not decayed) and dropped when no fresh answer arrived, so the puck does not wobble between snaps.
+- **server:** the `/snap` bucket is now its own **400/hour per uid** (`RL_SNAP_PER_HOUR`), so a free-riding rider cannot spend the route quota and a hot client gets `429` + `Retry-After`.
+- **Diagnostics:** one line — `freeSnap: calls=12/300 lastOffset=8.4m capped=false`.
+
+**Wiring:** while the pipeline says the rider is **off route** (`navState.onRoute === false`), MapScreen batches the raw fixes, requests a snap when due, stores the clamped offset and applies it to the **own marker and camera target** for as long as it is fresh. On route, the route snap owns the position and freeSnap stays out of the way. The session (calls/offset) resets per ride.
+
+**Flag:** `nav.freeSnap` **ON**. Tests: 8/8 freeSnap, server 293/293 (quota math), diagnostics line covered.
+
+**Device: UNVERIFIED.** What to watch on the ride: the puck should hold the road while free-riding, and Diagnostics should show calls climbing ~6/min, not ~12.

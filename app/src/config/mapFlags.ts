@@ -52,10 +52,10 @@ export const MAP_FLAGS = {
   'search.provider': false,
   /** M8: saved places and recents. */
   'search.savedPlaces': false,
-  /** B2: server-proxied Ola SnapToRoad for off-route riding. OFF until the
-   *  provider's response shape is verified against the live key (proxy and client
-   *  are built and tested; nothing may move the puck on an unverified body). */
-  'nav.freeSnap': false,
+  /** B2: server-proxied Ola SnapToRoad for off-route riding. ON: the live body is
+   *  recorded and parsed (docs/map/snap-probe.json), client caps at 1 call/10 s and
+   *  300 per ride, server quota 400/hour per uid. */
+  'nav.freeSnap': true,
   /** M7.5: auto day/night style switch (default off per spec). */
   'style.autoDayNight': false,
   /** Section 7: in-app dev ride simulator (QA builds only). */

@@ -4,6 +4,7 @@
  * copy is capped at 8 KB by ENCODED byte length, not by character count.
  */
 import { MAP_FLAGS, MapFlag, breakerLog, disabledFlags, flag, isSafeMode } from '../config/mapFlags';
+import { snapStats } from '../utils/freeSnap';
 
 export interface DiagError {
   at: string;
@@ -163,6 +164,8 @@ export function diagnosticsText(now: Date = new Date()): string {
     '',
     'last ride:',
     `  ${rideSummary()}`,
+    'freeSnap:',
+    `  calls=${snapStats().calls}/${300} lastOffset=${snapStats().lastOffsetM}m capped=${snapStats().capped}`,
     '',
     'counters:',
     ...Object.entries(counters).map(([k, v]) => `  ${k}=${v}`),

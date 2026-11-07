@@ -55,8 +55,9 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
 
   const auth = requireAuth({ authFail, trustProxy: config.trustProxy });
   const routeLimit = rateLimitByUid(new KeyedLimiter(config.limits.route));
-  // B2: snap has its own bucket so a rider off-route cannot eat the route quota.
-  const snapLimit = rateLimitByUid(new KeyedLimiter(config.limits.route));
+  // B2: snap has its own bucket (400/hour per rider) so a free-riding rider never
+  // eats the route quota and a hot client is stopped with a 429 + Retry-After.
+  const snapLimit = rateLimitByUid(new KeyedLimiter(config.limits.snap));
   const flSubmitLimit = rateLimitByUid(new KeyedLimiter(config.limits.flSubmit));
   const flGlobalLimit = rateLimitByUid(new KeyedLimiter(config.limits.flGlobal));
   const turnLimit = rateLimitByUid(new KeyedLimiter(config.limits.turn));

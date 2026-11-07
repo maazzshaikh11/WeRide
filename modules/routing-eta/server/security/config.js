@@ -46,6 +46,10 @@ export function loadSecurityConfig(env = process.env) {
       flSubmit: { capacity: num(env.RL_FL_SUBMIT_PER_MIN, 10), refillPerSec: num(env.RL_FL_SUBMIT_PER_MIN, 10) / 60 },
       flGlobal: { capacity: num(env.RL_FL_GLOBAL_PER_MIN, 30), refillPerSec: num(env.RL_FL_GLOBAL_PER_MIN, 30) / 60 },
       turn: { capacity: num(env.RL_TURN_PER_MIN, 20), refillPerSec: num(env.RL_TURN_PER_MIN, 20) / 60 },
+      // B2: one rider's free-snap calls per hour. The client caps at 300 per ride
+      // (one per 10 s); this is the server-side backstop against a client bug or a
+      // modified APK. 400/hour lets a long ride through and stops a hammer.
+      snap: { capacity: num(env.RL_SNAP_PER_HOUR, 400), refillPerSec: num(env.RL_SNAP_PER_HOUR, 400) / 3600 },
       // failed authentications per client IP (garbage-token flood)
       authFail: { capacity: num(env.RL_AUTH_FAIL_PER_MIN, 20), refillPerSec: num(env.RL_AUTH_FAIL_PER_MIN, 20) / 60 },
     },

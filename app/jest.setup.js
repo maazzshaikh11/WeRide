@@ -129,3 +129,8 @@ jest.mock('./src/services/secureStorage', () => ({
   getEncryptedMMKV: jest.fn((id) => new (require('react-native-mmkv').MMKV)({ id })),
   getSecureStorageStatus: jest.fn(() => 'ready'),
 }));
+
+// No app test should reach the network. Tests that exercise a client install their
+// own `global.fetch` mock; everything else (free-snap, telemetry) gets an instant
+// failure so a suite never waits on a socket or leaves an open handle.
+global.fetch = jest.fn(() => Promise.resolve({ ok: false, status: 503, json: async () => ({}) }));

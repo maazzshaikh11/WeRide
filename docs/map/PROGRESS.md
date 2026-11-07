@@ -30,7 +30,7 @@ A `[x]` means implemented **and** its stated gate passed.
 ## PHASE B — after A8
 
 - [x] **B1** ETA from remaining step durations; speed-scaled off-route threshold; arrival HUD.
-- [~] **B2** (blocked: needs one live Ola /snap response — captured 2026-11-07 15:0x in `docs/map/snap-probe.json`; parser verified against it; `nav.freeSnap` still OFF per instruction)
+- [x] **B2** Ola freeSnap ON: live body recorded + parsed, 10 s spacing, 300 calls/ride, 30 s failure backoff, server 400/h per uid, diagnostics line.
 - [x] **B3.1** off-screen crew chips (2 Hz bounds poll, bearing edge chips, tap → RIDER_FOCUS + auto-return).
 - [ ] **B3.2** collapsible rider strip (route-sorted, SOS pinned, overflow > 8, hidden solo).
 - [ ] **B3.3** `RIDER_FOCUS` gesture/FOLLOW return checks.

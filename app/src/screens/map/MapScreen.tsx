@@ -71,6 +71,8 @@ import { Button, Icon, PressableScale, Sheet } from '../../ui';
 import { fitPadding, planFitCenter } from '../../utils/mapFit';
 import { isStraightLineEstimate, nextTurn, routeProgress } from '../../utils/routeProgress';
 import { offScreenChips } from './live/liveGeometry';
+import { pushBatch, recordSnap, recordSnapFailure, requestSnap, resetSnapSession, snapDue, snapOffset, snapOffsetAt } from '../../utils/freeSnap';
+import { ROUTING_BASE_URL } from '../../services/endpoints';
 import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
 import PermsSheet from '../../sheets/PermsSheet';
 import { fitPointsFor, fitSignature } from './rideGeometry';
@@ -519,7 +521,13 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   );
   // C3/C4: the ONE position the camera and the own marker use. With the pipeline
   // off this is the raw fix (M1 behaviour); on, it is the shared NavState.
-  const ownTarget = followTarget(navState, lastValidLocation);
+  const ownTarget = (() => {
+    const base = followTarget(navState, lastValidLocation);
+    if (!base || !flag('nav.freeSnap')) return base;
+    const off = snapOffsetAt(Date.now());
+    if (off.dLatDeg === 0 && off.dLngDeg === 0) return base;
+    return { ...base, lat: base.lat + off.dLatDeg, lng: base.lng + off.dLngDeg };
+  })();
 
   // A3: the own marker uses the SAME look table as the crew (one avatar language).
   const ownLook = riderMarkerLook(
@@ -839,6 +847,34 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // is active is held (one, not a queue) and spoken when it ends if still fresh.
   const voiceAnnounced = useRef<AnnounceState | null>(null);
   const voiceDeferred = useRef<{ text: string; stepKey: string; atMs: number } | null>(null);
+  // B2: free-snap. Only while the pipeline says we are OFF the route, at most one
+  // request per 10 s and 300 per ride; the correction is held flat and dropped
+  // when no fresh answer arrived. The server enforces its own per-user quota.
+  const snapBatch = useRef<Array<{ lat: number; lng: number }>>([]);
+  const [, bumpSnap] = useState(0);
+  useEffect(() => {
+    resetSnapSession();
+    snapBatch.current = [];
+  }, [groupId]);
+  useEffect(() => {
+    if (!flag('nav.freeSnap') || !lastValidLocation || !navState) return;
+    if (navState.onRoute) return; // the route snap already owns the position
+    snapBatch.current = pushBatch(snapBatch.current, { lat: lastValidLocation.lat, lng: lastValidLocation.lng });
+    const now = Date.now();
+    if (!snapDue(now)) return;
+    const batch = snapBatch.current.slice(-100);
+    void requestSnap(batch, { baseUrl: ROUTING_BASE_URL }).then((snapped) => {
+      if (!snapped || snapped.length === 0) {
+        recordSnapFailure(Date.now()); // back off 30 s, then retry
+        return;
+      }
+      const last = snapped[snapped.length - 1];
+      recordSnap(snapOffset({ lat: lastValidLocation.lat, lng: lastValidLocation.lng }, last), Date.now());
+      bumpSnap((n) => n + 1);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one request per fix, gated by snapDue
+  }, [lastValidLocation, navState?.onRoute]);
+
   const nextManeuver = useMemo(() => {
     if (!route || !lastValidLocation) return null;
     return nextTurn(

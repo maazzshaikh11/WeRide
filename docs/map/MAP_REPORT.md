@@ -888,3 +888,13 @@ Replaces the earlier BLOCKED record. Nothing third-party was added.
 **Flag:** `nav.voice` stays **OFF** until the audible device check. The scheduler is fully wired, so the flag flip is the only remaining step.
 
 **Validation:** 5/5 scheduler tests; map/live/voice suites 93/93; tsc + lint clean; Kotlin compiles. **Audible behaviour UNVERIFIED** (no device).
+
+### B3.1 — off-screen crew chips (`crew.chips`, tap to focus)
+
+Pure `offScreenChips()` in `liveGeometry.ts`: riders outside the visible bounds (with a 12 % edge margin so a half-visible marker is not duplicated) get a chip placed where the bearing from the viewer crosses the viewport edge, nearest first, capped at 6. The bounds are polled from the **MapView** ref at **2 Hz** (500 ms) — the map ref, not the camera ref; never per frame.
+
+Tapping a chip issues one `RIDER_FOCUS:<id>` camera write through the controller (single-flight, `easeTo`, `REENTRY_MS`) and arms the existing 8 s auto-return, so gestures/FOLLOW regain control exactly as they do after the compass.
+
+**Validation:** 4/4 chip tests (inside/outside, bearing/edge, sort+cap, no own fix); map/live suites 75/75; tsc + lint clean.
+
+**Device: UNVERIFIED.** B3.2 (rider strip) and B3.3 (`RIDER_FOCUS` persistence/gesture return) remain.

@@ -31,7 +31,9 @@ A `[x]` means implemented **and** its stated gate passed.
 
 - [x] **B1** ETA from remaining step durations; speed-scaled off-route threshold; arrival HUD.
 - [~] **B2** (blocked: needs one live Ola /snap response — captured 2026-11-07 15:0x in `docs/map/snap-probe.json`; parser verified against it; `nav.freeSnap` still OFF per instruction)
-- [ ] **B3** Off-screen rider indicators; rider strip; `RIDER_FOCUS`.
+- [x] **B3.1** off-screen crew chips (2 Hz bounds poll, bearing edge chips, tap → RIDER_FOCUS + auto-return).
+- [ ] **B3.2** collapsible rider strip (route-sorted, SOS pinned, overflow > 8, hidden solo).
+- [ ] **B3.3** `RIDER_FOCUS` gesture/FOLLOW return checks.
 - [ ] **B4** Alternates drawn and previewable (local preview only).
 - [~] **B5** voice guidance via our own Kotlin TextToSpeech (no new dependency): module + scheduler + settings entry done; `nav.voice` OFF until an audible device check — UNVERIFIED.
 

@@ -70,6 +70,7 @@ import { useStopsStore } from '../../store/stopsStore';
 import { Button, Icon, PressableScale, Sheet } from '../../ui';
 import { fitPadding, planFitCenter } from '../../utils/mapFit';
 import { isStraightLineEstimate, nextTurn, routeProgress } from '../../utils/routeProgress';
+import { offScreenChips } from './live/liveGeometry';
 import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../utils/networkBanner';
 import PermsSheet from '../../sheets/PermsSheet';
 import { fitPointsFor, fitSignature } from './rideGeometry';
@@ -218,6 +219,19 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const styles = useStyles(({ road: r, roadType: t }) => ({
     container: { flex: 1, backgroundColor: r.bg },
     map: { flex: 1 },
+  riderChip: {
+    position: 'absolute',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(16,17,14,0.72)',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
+  riderChipArrow: { color: '#fff', fontSize: 14, lineHeight: 16 },
+  riderChipText: { color: '#fff', fontSize: 10, fontWeight: '700' },
     top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
     headerRow: { height: HEADER_BAR_H, flexDirection: 'row', alignItems: 'center', gap: 10 },
     iconBtn: { width: 44, height: 44, borderRadius: 14, backgroundColor: r.card, borderWidth: 1.5, borderColor: r.line, alignItems: 'center', justifyContent: 'center' },
@@ -243,6 +257,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
 
   // Camera: frame the route (Google Maps style); follow the rider only on request.
   const cameraRef = useRef<CameraRef | null>(null);
+  /** B3: the MapView ref — `getVisibleBounds` lives here, not on the camera. */
+  const mapViewRef = useRef<{ getVisibleBounds?: () => Promise<{ west: number; south: number; east: number; north: number }> } | null>(null);
+  const [chipBounds, setChipBounds] = useState<{ west: number; south: number; east: number; north: number } | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
   /** The single camera writer. It owns the dead-band, the single-flight window
@@ -858,6 +875,35 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     void speakInstruction(d.text, flag('nav.voice'));
   }, [voice.talking]);
 
+  // B3: viewport bounds for the off-screen chips, polled at 2 Hz — never per frame.
+  useEffect(() => {
+    if (!mapReady || groupView === undefined) return undefined;
+    let alive = true;
+    const poll = async () => {
+      try {
+        const b = await mapViewRef.current?.getVisibleBounds?.();
+        if (alive && b) setChipBounds({ west: b.west, south: b.south, east: b.east, north: b.north });
+      } catch {
+        // bounds are best-effort; chips simply do not render
+      }
+    };
+    void poll();
+    const id = setInterval(() => void poll(), 500);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [mapReady, groupView]);
+  const chips = useMemo(() => {
+    if (!chipBounds || !lastValidLocation) return [];
+    const others = Array.from(riders.entries())
+      .filter(([id]) => id !== userId)
+      .map(([riderId, entry]) => ({ riderId, location: entry.location }))
+      .filter((r) => r.location && Number.isFinite(r.location.lat) && Number.isFinite(r.location.lng));
+    const { width, height } = Dimensions.get('window');
+    return offScreenChips(lastValidLocation, others, { ...chipBounds, width, height });
+  }, [chipBounds, lastValidLocation, riders, userId]);
+
   const status = liveStatus({
     own,
     others,
@@ -987,6 +1033,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         </View>
       ) : null}
       <MapLibreGL.MapView
+        ref={mapViewRef as never}
         style={styles.map}
         mapStyle={olaStyle ?? undefined}
         zoomEnabled
@@ -1109,6 +1156,44 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       <MapMetricsOverlay visible={MAP_SIM_ENABLED} />
 
       <Vignettes />
+
+      {/* B3: off-screen crew chips. Screen-space, 2 Hz bounds poll, tap to focus. */}
+      {flag('crew.chips') && !groupView
+        ? chips.map((c) => {
+            const entry = riders.get(c.riderId);
+            if (!entry) return null;
+            const { width, height } = Dimensions.get('window');
+            const label = c.distanceM >= 1000 ? `${(c.distanceM / 1000).toFixed(1)} km` : `${Math.round(c.distanceM)} m`;
+            return (
+              <Pressable
+                key={c.riderId}
+                style={[styles.riderChip, { left: c.edgeX * width - 28, top: c.edgeY * height - 28 }]}
+                onPress={() => {
+                  controllerRef.current?.move(
+                    {
+                      centerCoordinate: [entry.location.lng, entry.location.lat],
+                      zoomLevel: FOLLOW_ZOOM,
+                      pitch: FOLLOW_PITCH,
+                      heading: entry.location.heading_deg ?? 0,
+                      animationDuration: T.REENTRY_MS,
+                      animationMode: 'easeTo',
+                    },
+                    { mode: `RIDER_FOCUS:${c.riderId}`, trigger: 'rider-chip' },
+                  );
+                  armAutoReturn();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Focus ${nameOf(c.riderId)}, ${label} away`}
+                testID={`rider-chip-${c.riderId}`}
+              >
+                <Text style={[styles.riderChipArrow, { transform: [{ rotate: `${c.bearingDeg - mapHeading}deg` }] }]} maxFontSizeMultiplier={2}>
+                  ▲
+                </Text>
+                <Text style={styles.riderChipText} maxFontSizeMultiplier={2}>{label}</Text>
+              </Pressable>
+            );
+          })
+        : null}
 
       {/* Layer 2 — floating UI */}
 

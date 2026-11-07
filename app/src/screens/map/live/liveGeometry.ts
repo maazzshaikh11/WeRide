@@ -142,6 +142,75 @@ export interface LiveStatusInput {
 
 const shortId = (id: string) => `Rider ${id.slice(-4)}`;
 
+/** B3: a crew member who is outside the viewport gets an edge chip. */
+export interface OffScreenChip {
+  riderId: string;
+  /** Screen-space direction from the centre, degrees clockwise from north. */
+  bearingDeg: number;
+  distanceM: number;
+  /** 0..1 position along the viewport edge, for placing the chip. */
+  edgeX: number;
+  edgeY: number;
+}
+
+export interface Viewport {
+  width: number;
+  height: number;
+  /** Degrees. */
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+/**
+ * B3: chips for riders outside the visible bounds. The chip sits where the
+ * bearing from the viewer crosses the padded viewport rectangle, so it points at
+ * the rider in screen space as the map rotates. Riders inside the bounds (with a
+ * margin, so a marker half off the edge is not duplicated) get no chip.
+ */
+export function offScreenChips(
+  own: LatLng | null,
+  riders: ReadonlyArray<{ riderId: string; location: LatLng & { lat: number; lng: number } }>,
+  view: Viewport,
+  margin = 0.12,
+  maxChips = 6,
+): OffScreenChip[] {
+  if (!own) return [];
+  const w = view.east - view.west;
+  const h = view.north - view.south;
+  if (!(w > 0) || !(h > 0)) return [];
+  const mw = w * margin;
+  const mh = h * margin;
+  const chips: OffScreenChip[] = [];
+  for (const r of riders) {
+    const { lat, lng } = r.location;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const inside =
+      lng >= view.west + mw && lng <= view.east - mw && lat >= view.south + mh && lat <= view.north - mh;
+    if (inside) continue;
+    const dN = (lat - own.lat) * 111_320;
+    const dE = (lng - own.lng) * 111_320 * Math.cos((own.lat * Math.PI) / 180);
+    const distanceM = Math.hypot(dN, dE);
+    const bearingDeg = (Math.atan2(dE, dN) * 180) / Math.PI;
+    // Normalised position of the rider in the viewport (0..1).
+    const nx = w > 0 ? (lng - view.west) / w : 0.5;
+    const ny = h > 0 ? (view.north - lat) / h : 0.5;
+    const cx = nx - 0.5;
+    const cy = ny - 0.5;
+    // Push the chip to the nearest edge along the ray from the centre.
+    const scale = Math.max(Math.abs(cx) / 0.5, Math.abs(cy) / 0.5) || 1;
+    chips.push({
+      riderId: r.riderId,
+      bearingDeg,
+      distanceM,
+      edgeX: Math.max(0.04, Math.min(0.96, 0.5 + cx / scale)),
+      edgeY: Math.max(0.04, Math.min(0.96, 0.5 + cy / scale)),
+    });
+  }
+  return chips.sort((a, b) => a.distanceM - b.distanceM).slice(0, maxChips);
+}
+
 /** B1: show the arrival plate from this distance (the Arrive screen takes over on arrival). */
 export const ARRIVING_PLATE_M = 200;
 

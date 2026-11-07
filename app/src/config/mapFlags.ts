@@ -36,6 +36,8 @@ export const MAP_FLAGS = {
   'tracking.headingQ4': true,
   /** M3: screen-fixed own marker while following. */
   'own.overlayMarker': false,
+  /** B3: off-screen crew chips on the map edge (tap to focus a rider). */
+  'crew.chips': true,
   /** M4/A4: motion-track driven crew layer (≤30 Hz, separate heading arrow). */
   'crew.motion': true,
   /** M5/A7: speed-adaptive zoom and maneuver boost (controller-owned writes). */
@@ -75,6 +77,7 @@ const POST_M1_FLAGS = new Set<MapFlag>([
   'tracking.spoofGate',
   'tracking.headingQ4',
   'own.overlayMarker',
+  'crew.chips',
   'crew.motion',
   'nav.zoom',
   'nav.voice',

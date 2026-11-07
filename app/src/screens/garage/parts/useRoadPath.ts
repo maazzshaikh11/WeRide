@@ -14,6 +14,32 @@ import { planPointsOf } from '../../../utils/ridePoints';
 
 /** Road paths already fetched this session, by ride id (this client may not write the ride doc). */
 const cache = new Map<string, LatLng[]>();
+/** Fetches in flight, so a card re-rendering or remounting never double-bills the route quota. */
+const inflight = new Map<string, Promise<LatLng[] | null>>();
+
+function roadPathFor(rideId: string, fallback: LatLng[]): Promise<LatLng[] | null> {
+  const hit = cache.get(rideId);
+  if (hit) return Promise.resolve(hit);
+  let pending = inflight.get(rideId);
+  if (!pending) {
+    pending = new RoutingClient({ baseUrl: ROUTING_BASE_URL })
+      .requestRoute({
+        group_id: `hero-${rideId}`,
+        origin: { lat: fallback[0].lat, lng: fallback[0].lng },
+        destination: { lat: fallback[1].lat, lng: fallback[1].lng },
+      })
+      .then((r) => {
+        const path = pathFromRoute(r.path_points);
+        if (path.length < 2) return null;
+        cache.set(rideId, path);
+        return path;
+      })
+      .catch(() => null)
+      .finally(() => inflight.delete(rideId));
+    inflight.set(rideId, pending);
+  }
+  return pending;
+}
 
 /** `RouteResponse.path_points` ([lat, lng] pairs) → usable coordinates. */
 export function pathFromRoute(points: number[][]): LatLng[] {
@@ -33,29 +59,14 @@ export function useRoadPath(ride: Ride): LatLng[] {
 
   useEffect(() => {
     if (!straight) return;
-    const hit = cache.get(ride.id);
-    if (hit) {
-      setFetched((prev) => (prev === hit ? prev : hit));
-      return;
-    }
     let alive = true;
-    new RoutingClient({ baseUrl: ROUTING_BASE_URL })
-      .requestRoute({
-        group_id: `hero-${ride.id}`,
-        origin: { lat: fallback[0].lat, lng: fallback[0].lng },
-        destination: { lat: fallback[1].lat, lng: fallback[1].lng },
-      })
-      .then((r) => {
-        const path = pathFromRoute(r.path_points);
-        if (path.length < 2) return;
-        cache.set(ride.id, path);
-        if (alive) setFetched(path);
-      })
-      .catch(() => undefined);
+    roadPathFor(ride.id, fallback).then((path) => {
+      if (alive && path) setFetched(path);
+    });
     return () => {
       alive = false;
     };
-  }, [ride.id, straight, fallback, fetched]);
+  }, [ride.id, straight, fallback]);
 
   if (hasRoad) return saved!;
   if (straight && fetched) return fetched;

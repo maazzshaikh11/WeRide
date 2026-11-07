@@ -11,7 +11,7 @@ jest.mock('@routing/client/routingClient', () => ({
 }));
 
 const ride = (over: Partial<Ride> = {}): Ride => ({
-  name: 'Thane run', created_by: 'me', member_ids: ['me'], crew_id: null, join_code: null, ride_type: null, pace: null,
+  id: 'r0', name: 'Thane run', created_by: 'me', member_ids: ['me'], crew_id: null, join_code: null, ride_type: null, pace: null,
   start_time_ms: Date.now() + 3600_000, status: 'live', started_ms: null, finished_ms: null, meetup: null, ride_plan: null, invited_ids: [], created_ms: 1, ...over,
 });
 
@@ -75,6 +75,26 @@ describe('useRoadPath', () => {
     });
     expect(mockRequestRoute.mock.calls.length).toBe(calls);
     expect(rendered[rendered.length - 1].length).toBe(2);
+    t.unmount();
+  });
+
+  it('two cards of the same ride share one in-flight request', async () => {
+    const id = 'r4';
+    mockRequestRoute.mockResolvedValue({ path_points: [[19.2, 72.97], [19.29, 72.99]] });
+    let t!: ReturnType<typeof create>;
+    await act(async () => {
+      t = create(
+        <>
+          <Probe ride={straightRide(id)} />
+          <Probe ride={straightRide(id)} />
+        </>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockRequestRoute.mock.calls.length).toBe(1);
     t.unmount();
   });
 

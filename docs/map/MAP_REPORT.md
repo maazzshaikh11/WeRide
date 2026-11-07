@@ -1373,3 +1373,6 @@ client), and the card draws the road-following line. Until it answers, or if it 
 straight line shows — the card never waits on the network or blanks. Rides with a saved
 `route_stats.path` never trigger a request. Tests: 4 (fetch-then-swap, session cache, saved-path
 short-circuit, malformed-pair guard).
+Follow-up: the server log showed the hero fired the same road-path request 3x on one launch
+(effect re-ran while the first was in flight). Requests are now deduped per ride (`inflight` map);
+regression test: two cards of the same ride share one in-flight request. 5/5.

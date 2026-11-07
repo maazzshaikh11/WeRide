@@ -1082,3 +1082,15 @@ MapScreen draws `OLA_STYLE_NAMES[mapScheme]` and re-evaluates once a minute (a s
 **Validation:** 5/5 (Pune equinox sunrise ~06:40 / sunset ~18:45 ±15 min; noon daylight, midnight not; null position and polar day → day; mode persistence and all four resolutions). Map/live suites 64/64; tsc + lint clean.
 
 **Device: UNVERIFIED** (visual check at dusk is a device item).
+
+### Feature 2 — saved places, recents, dropped pin
+
+**Store** (`services/savedPlaces.ts`, device-local MMKV, no sync): Home and Work are singletons that replace each other; favourites de-duplicate by label+coords and are removable; recents are newest-first, de-duplicated by label, capped at **10**; unreadable JSON and places without a usable label/coords are dropped on read.
+
+**Where it shows:** the Plan → Where screen, above "Popular with crews near you" — a **Saved places** list (Home pin / Work flag / favourites star with a trash action) and **Recent destinations**. Choosing any of them sets the destination and records it as a recent. Long-press a search result for **Set as Home / Set as Work / Add to favourites**.
+
+**Map:** a long-press drops a red-ringed pin labelled "Dropped pin", writes it to the plan draft as the destination and opens the Route step. The group route is untouched until the rider confirms there.
+
+**Also:** `ListItem` gained an optional `onLongPress` (used by the save menu), and the jest MMKV mock is now a real in-memory store per instance id — flag/place persistence round-trips in tests instead of reading `undefined`.
+
+**Validation:** 4/4 saved-places tests, the long-press integration test (destination + pin + navigation), 75/75 across map/live/plan suites; tsc + lint clean. **Device: UNVERIFIED.**

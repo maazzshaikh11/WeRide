@@ -40,6 +40,7 @@ import { useAppStore } from '../../store/appStore';
 import { useRidersStore } from '../../store/ridersStore';
 import { useCrewNoticeStore } from '../../store/crewNoticeStore';
 import { useRouteStore } from '@routing/client/routeStore';
+import { usePlanDraftStore } from '../../store/planDraftStore';
 import { useToastStore } from '../../store/toastStore';
 import { onMockLocation } from '../../services/mapDiagnostics';
 import { AnnounceState, announcementFor, instructionText, isDeferredStale, speakInstruction } from '../../services/voiceGuidance';
@@ -279,6 +280,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   /** B3: the MapView ref — `getVisibleBounds` lives here, not on the camera. */
   const mapViewRef = useRef<{ getVisibleBounds?: () => Promise<{ west: number; south: number; east: number; north: number }> } | null>(null);
   const [chipBounds, setChipBounds] = useState<{ west: number; south: number; east: number; north: number } | null>(null);
+  /** F2: the pin dropped by a long-press, kept until the screen closes. */
+  const [droppedPin, setDroppedPin] = useState<{ lat: number; lng: number } | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
   /** The single camera writer. It owns the dead-band, the single-flight window
@@ -1156,6 +1159,22 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       <MapLibreGL.MapView
         ref={mapViewRef as never}
         style={styles.map}
+        onLongPress={(e) => {
+          // Long-press drops a pin and plans a route to it. Local draft only: the
+          // group route is unchanged until the rider confirms on the Route step.
+          const ev = e as unknown as {
+            geometry?: { coordinates?: number[] };
+            nativeEvent?: { coordinates?: number[] };
+          };
+          const c = ev?.geometry?.coordinates ?? ev?.nativeEvent?.coordinates;
+          if (!Array.isArray(c) || c.length < 2) return;
+          const lat = Number(c[1]);
+          const lng = Number(c[0]);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+          setDroppedPin({ lat, lng });
+          usePlanDraftStore.getState().setDestination({ label: 'Dropped pin', lat, lng });
+          navigation?.navigate?.('PlanRoute');
+        }}
         mapStyle={olaStyle ?? undefined}
         zoomEnabled
         scrollEnabled
@@ -1199,6 +1218,25 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             is handled inside the crew layer. SOS markers are native MarkerViews. */}
         <MapErrorBoundary>
           <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
+          {droppedPin ? (
+            <MapLibreGL.ShapeSource
+              id="dropped-pin-source"
+              shape={{
+                type: 'Feature',
+                properties: {},
+                geometry: { type: 'Point', coordinates: [droppedPin.lng, droppedPin.lat] },
+              } as never}
+            >
+              <MapLibreGL.CircleLayer
+                id="dropped-pin-ring"
+                style={{ circleRadius: 9, circleColor: '#FFFFFF', circleStrokeWidth: 3, circleStrokeColor: '#D7263D', circlePitchAlignment: 'map' }}
+              />
+              <MapLibreGL.SymbolLayer
+                id="dropped-pin-label"
+                style={{ textField: 'Dropped pin', textSize: 11, textColor: '#10110E', textHaloColor: '#FFFFFF', textHaloWidth: 2, textOffset: [0, -1.8], textAnchor: 'top' } as never}
+              />
+            </MapLibreGL.ShapeSource>
+          ) : null}
           {lastValidLocation ? (
             <MapLibreGL.ShapeSource id="own-avatar-source" shape={ownAvatarPoint as any}>
               {/* A3: accuracy halo in real metres (refreshed per zoom, latitude-aware). */}

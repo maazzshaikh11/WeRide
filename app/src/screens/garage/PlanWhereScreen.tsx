@@ -4,7 +4,7 @@
  * from "Popular with crews near you" = destinations of the rides in the rider's crews.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Text, TextInput, View } from 'react-native';
 import type { StackScreenProps } from '@react-navigation/stack';
 import type { RootStackParamList } from '../../navigation/types';
 import type { Place } from '../../models/domain';
@@ -17,6 +17,7 @@ import { Icon, List, ListItem, Pill, PressableScale, Screen, SectionLabel } from
 import { geocodeSearchStrict, GeoResult, reverseGeocode } from '../../utils/geocode';
 import { getMyPosition, MY_LOCATION_FALLBACK } from '../../utils/myPosition';
 import { popularPlaces } from '../../utils/popularPlaces';
+import { SavedPlace, addFavourite, addRecent, getRecents, getSavedPlaces, removeSaved, setHomeOrWork } from '../../services/savedPlaces';
 import { formatDistance } from '../../utils/units';
 import StepHeader from './parts/StepHeader';
 
@@ -54,6 +55,13 @@ export default function PlanWhereScreen({ navigation }: Props) {
   const [retry, setRetry] = useState(0);
   const [locating, setLocating] = useState(false);
   const [locFailed, setLocFailed] = useState(false);
+  // Saved places / recents are local; a version counter re-reads them after an edit.
+  const [savedVersion, setSavedVersion] = useState(0);
+  const saved = useMemo(() => getSavedPlaces(), [savedVersion]);
+  const recents = useMemo(() => getRecents(), [savedVersion]);
+  const home = saved.find((p) => p.kind === 'home');
+  const work = saved.find((p) => p.kind === 'work');
+  const favourites = saved.filter((p) => p.kind === 'favourite');
   const inputRef = useRef<TextInput>(null);
 
   /** Start = where the rider is now, labelled with a real place name. */
@@ -119,7 +127,19 @@ export default function PlanWhereScreen({ navigation }: Props) {
       return;
     }
     setDestination(p);
+    addRecent({ label: p.label, lat: p.lat, lng: p.lng });
     navigation.navigate('PlanRoute');
+  };
+
+  /** Long-press a search result: save it as Home/Work or a favourite. */
+  const saveMenu = (p: { label: string; lat: number; lng: number }) => {
+    const place = { label: p.label, lat: p.lat, lng: p.lng };
+    Alert.alert('Save this place', place.label, [
+      { text: 'Set as Home', onPress: () => { setHomeOrWork('home', place); setSavedVersion((n) => n + 1); } },
+      { text: 'Set as Work', onPress: () => { setHomeOrWork('work', place); setSavedVersion((n) => n + 1); } },
+      { text: 'Add to favourites', onPress: () => { addFavourite(place); setSavedVersion((n) => n + 1); } },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const searching = query.trim().length >= 3;
@@ -182,6 +202,66 @@ export default function PlanWhereScreen({ navigation }: Props) {
         />
       </View>
 
+      {!searching && (home || work || favourites.length > 0) ? (
+        <>
+          <SectionLabel>Saved places</SectionLabel>
+          <List>
+            {[home, work, ...favourites].filter((p): p is SavedPlace => !!p).map((p, i) => {
+              const [head, ...rest] = p.label.split(',');
+              return (
+                <ListItem
+                  key={p.id}
+                  first={i === 0}
+                  icon={p.kind === 'home' ? 'pin' : p.kind === 'work' ? 'flag' : 'star'}
+                  title={head}
+                  subtitle={rest.join(',').trim() || undefined}
+                  right={
+                    p.kind === 'favourite' ? (
+                      <PressableScale
+                        onPress={() => { removeSaved(p.id); setSavedVersion((n) => n + 1); }}
+                        haptic="tap"
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${head} from favourites`}
+                        testID={`saved-remove-${p.id}`}
+                      >
+                        <Icon name="trash" size={18} color={colors.ink3} />
+                      </PressableScale>
+                    ) : undefined
+                  }
+                  onPress={() => choose({ label: p.label, lat: p.lat, lng: p.lng })}
+                  accessibilityLabel={`Select saved place ${p.label}`}
+                  testID={`saved-${p.id}`}
+                />
+              );
+            })}
+          </List>
+        </>
+      ) : null}
+
+      {!searching && recents.length > 0 ? (
+        <>
+          <SectionLabel>Recent destinations</SectionLabel>
+          <List>
+            {recents.map((p, i) => {
+              const [head, ...rest] = p.label.split(',');
+              return (
+                <ListItem
+                  key={`${p.label}-${p.lat}`}
+                  first={i === 0}
+                  icon="clock"
+                  title={head}
+                  subtitle={rest.join(',').trim() || undefined}
+                  onPress={() => choose({ label: p.label, lat: p.lat, lng: p.lng })}
+                  accessibilityLabel={`Select recent destination ${p.label}`}
+                  testID={`recent-${i}`}
+                />
+              );
+            })}
+          </List>
+        </>
+      ) : null}
+
       {searching ? (
         <>
           <SectionLabel>Results</SectionLabel>
@@ -214,6 +294,7 @@ export default function PlanWhereScreen({ navigation }: Props) {
                     title={head}
                     subtitle={rest.join(',').trim() || undefined}
                     onPress={() => choose({ label: r.label, lat: r.lat, lng: r.lng })}
+                    onLongPress={() => saveMenu({ label: r.label, lat: r.lat, lng: r.lng })}
                     accessibilityLabel={`Select ${r.label}`}
                     testID={`result-${i}`}
                   />

@@ -53,11 +53,13 @@ export interface ListItemProps {
   chevron?: boolean;
   titleColor?: string;
   onPress?: () => void;
+  /** Long-press action (e.g. save a place). Announced as a hint for screen readers. */
+  onLongPress?: () => void;
   testID?: string;
   accessibilityLabel?: string;
 }
 
-export function ListItem({ title, subtitle, icon, accentIcon, first, right, chevron, titleColor, onPress, testID, accessibilityLabel }: ListItemProps) {
+export function ListItem({ title, subtitle, icon, accentIcon, first, right, chevron, titleColor, onPress, onLongPress, testID, accessibilityLabel }: ListItemProps) {
   const { type, colors } = useTheme();
   const s = useStyles(({ colors: c }) => ({
     row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 15, paddingHorizontal: 16, minHeight: 62 },
@@ -80,6 +82,7 @@ export function ListItem({ title, subtitle, icon, accentIcon, first, right, chev
     return (
       <PressableScale
         onPress={onPress}
+        onLongPress={onLongPress}
         haptic="select"
         scaleTo={0.99}
         accessibilityRole="button"

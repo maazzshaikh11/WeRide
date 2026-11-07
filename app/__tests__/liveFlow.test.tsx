@@ -580,6 +580,24 @@ describe('camera writers', () => {
     act(() => { t.unmount(); });
   });
 
+  it('F2: a long-press drops a pin and opens the Route step with it as destination', () => {
+    setOwn(north(0));
+    const t = mount();
+    ready(t);
+    navigate.mockClear();
+    const map = t.root.findAll((n) => (n.type as unknown as string) === 'MapView')[0];
+    act(() => {
+      (map.props as { onLongPress: (e: unknown) => void }).onLongPress({ geometry: { coordinates: [73.86, 18.53] } });
+    });
+    const draft = require('../src/store/planDraftStore').usePlanDraftStore.getState();
+    expect(draft.destination).toMatchObject({ lat: 18.53, lng: 73.86, label: 'Dropped pin' });
+    expect(navigate).toHaveBeenCalledWith('PlanRoute');
+    // The pin is drawn from the same coordinates.
+    const pin = t.root.findAll((n) => n.props.id === 'dropped-pin-source')[0];
+    expect(pin.props.shape.geometry.coordinates).toEqual([73.86, 18.53]);
+    act(() => { t.unmount(); });
+  });
+
   it('passes the heading through unchanged across 359 → 1 (no spin)', () => {
     act(() => useRouteStore.getState().setLastValidLocation(at(0, 359)));
     const t = mount();

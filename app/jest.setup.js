@@ -1,16 +1,28 @@
 // Jest setup for WeRide app.
 // Mock native modules that have no JS implementation in the test environment.
 
-jest.mock('react-native-mmkv', () => ({
-  useMMKVString: jest.fn(() => ['', jest.fn()]),
-  MMKV: jest.fn().mockImplementation(() => ({
-    getString: jest.fn(),
-    set: jest.fn(),
-    delete: jest.fn(),
-    getAllKeys: jest.fn(() => []),
-    contains: jest.fn(() => false),
-  })),
-}));
+// A real in-memory MMKV: tests that persist something (flags, saved places, recents)
+// now round-trip instead of reading undefined from a stub. One map per instance id,
+// like the native module.
+jest.mock('react-native-mmkv', () => {
+  const stores = new Map();
+  class MMKV {
+    constructor({ id } = {}) {
+      this.id = id ?? 'default';
+      if (!stores.has(this.id)) stores.set(this.id, new Map());
+      this.kv = stores.get(this.id);
+    }
+    getString(key) { return this.kv.has(key) ? this.kv.get(key) : undefined; }
+    getBoolean(key) { const v = this.kv.get(key); return v === undefined ? undefined : v === 'true'; }
+    getNumber(key) { const v = this.kv.get(key); return v === undefined ? undefined : Number(v); }
+    set(key, value) { this.kv.set(key, String(value)); }
+    delete(key) { this.kv.delete(key); }
+    getAllKeys() { return [...this.kv.keys()]; }
+    contains(key) { return this.kv.has(key); }
+    clearAll() { this.kv.clear(); }
+  }
+  return { MMKV, useMMKVString: jest.fn(() => ['', jest.fn()]) };
+});
 
 jest.mock('react-native-geolocation-service', () => ({
   getCurrentPosition: jest.fn(),

@@ -741,3 +741,11 @@ p95 0 m (max 5.9), S15 0 captures, S1 displayed along p95 3.8 m, G1–G3 green,
 liveFlow 35/35, tracking 182/182, tsc + lint clean.
 
 **Device: UNVERIFIED.** The next APK is the first with the pipeline on.
+
+### A3 — own marker (layer mode)
+
+One ShapeSource, four layers, all from the shared `NavState`: **accuracy halo** (reported accuracy in metres converted per zoom stop, latitude-aware), **"you" ring** (white 3 px), **avatar disc** from `riderMarkerLook` (the same look table as the crew: colour, ring, ink), and a **heading chevron** rotated map-relative (`textRotate: heading`), so it points along the rider's course at any camera bearing. The old three-circle puck is gone; a solo ride shows exactly this one marker.
+
+**Validation:** `mapScreen` + `liveFlow` 55/55, tsc + lint clean. `riderMarker.test.tsx` still fails — pre-existing (confirmed on a clean stash), unrelated to the own marker.
+
+**Device: UNVERIFIED** (no install).

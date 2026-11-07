@@ -42,6 +42,7 @@ import { useCrewNoticeStore } from '../../store/crewNoticeStore';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useToastStore } from '../../store/toastStore';
 import { onMockLocation } from '../../services/mapDiagnostics';
+import { riderMarkerLook } from './overlays/riderMarkerState';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { getToggleAvoidHazards } from './overlays/routeControls';
 import LivePill from '../../components/LivePill';
@@ -496,20 +497,32 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // off this is the raw fix (M1 behaviour); on, it is the shared NavState.
   const ownTarget = followTarget(navState, lastValidLocation);
 
+  // A3: the own marker uses the SAME look table as the crew (one avatar language).
+  const ownLook = riderMarkerLook(
+    { state: 'GREEN', avatar: road.pri },
+    { bg: road.bg, pri: road.pri, ink3: road.ink3, bad: road.bad, ok: road.ok },
+  );
+  const ownHaloRadius = (accuracyM: number) => {
+    const lat = ownTarget?.lat ?? 18.52;
+    const pxPerM = (zoom: number) => 1 / ((156543.03392 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom);
+    // Accuracy halo in metres, converted to pixels at each zoom stop.
+    return ['interpolate', ['exponential', 2], ['zoom'], 12, accuracyM * pxPerM(12), 16, accuracyM * pxPerM(16), 18, accuracyM * pxPerM(18), 20, accuracyM * pxPerM(20)];
+  };
+  const ownAccuracyM = Math.max(0, lastValidLocation?.accuracy_m ?? 0);
   const ownAvatarPoint = useMemo(() => {
-    // C4: same NavState as the camera — never an independent smoothing clock.
+    // C4/A3: same NavState as the camera — never an independent smoothing clock.
     if (!ownTarget) return null;
     return {
       type: 'FeatureCollection',
       features: [{
         type: 'Feature',
         id: 'me',
-        properties: {},
+        properties: { heading: ownTarget.heading, fill: ownLook.fill, ring: ownLook.ring, ink: ownLook.text },
         geometry: { type: 'Point', coordinates: [ownTarget.lng, ownTarget.lat] },
       }],
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- narrow deps: re-parsing the GL source every fix is the bug this avoids
-  }, [ownTarget?.lat, ownTarget?.lng]);
+  }, [ownTarget?.lat, ownTarget?.lng, ownTarget?.heading, ownLook.fill, ownLook.ring, ownLook.text]);
 
   // Follow the rider with OUR filtered fix, and only when something actually changed:
   // a parked bike must not nudge the camera (raw GPS jitters ~3 m/s at rest, which at
@@ -957,17 +970,53 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             follows. Stable at rest (dead-band below), no raw-GPS jitter, no swim. */}
         {lastValidLocation ? (
           <MapLibreGL.ShapeSource id="own-avatar-source" shape={ownAvatarPoint as any}>
+            {/* A3: accuracy halo in real metres (refreshed per zoom, latitude-aware). */}
+            {ownAccuracyM > 0 ? (
+              <MapLibreGL.CircleLayer
+                id="own-accuracy-halo"
+                style={{
+                  circleRadius: ownHaloRadius(ownAccuracyM) as any,
+                  circleColor: ownLook.ring,
+                  circleOpacity: 0.18,
+                  circlePitchAlignment: 'map',
+                }}
+              />
+            ) : null}
+            {/* "You" ring, then the avatar disc from the shared look table. */}
             <MapLibreGL.CircleLayer
-              id="own-avatar-halo"
-              style={{ circleRadius: 18, circleColor: 'rgba(255,255,255,0.5)', circlePitchAlignment: 'map' }}
-            />
-            <MapLibreGL.CircleLayer
-              id="own-avatar-ring"
-              style={{ circleRadius: 12.5, circleColor: road.bg, circlePitchAlignment: 'map' }}
+              id="own-you-ring"
+              style={{
+                circleRadius: 13,
+                circleColor: 'transparent',
+                circleStrokeWidth: 3,
+                circleStrokeColor: '#FFFFFF',
+                circlePitchAlignment: 'map',
+              }}
             />
             <MapLibreGL.CircleLayer
               id="own-avatar-core"
-              style={{ circleRadius: 8.5, circleColor: road.pri, circlePitchAlignment: 'map' }}
+              style={{
+                circleRadius: 9,
+                circleColor: ownLook.fill,
+                circleStrokeWidth: 2,
+                circleStrokeColor: ownLook.ring,
+                circlePitchAlignment: 'map',
+              }}
+            />
+            {/* A3: heading chevron — map-relative rotation, so it points where the
+                rider is heading on screen at any camera bearing. */}
+            <MapLibreGL.SymbolLayer
+              id="own-heading-chevron"
+              style={{
+                textField: '▲',
+                textSize: 11,
+                textColor: ownLook.text,
+                textRotate: ['get', 'heading'] as any,
+                textOffset: [0, -1.7],
+                textAnchor: 'center',
+                textAllowOverlap: true,
+                textIgnorePlacement: true,
+              }}
             />
           </MapLibreGL.ShapeSource>
         ) : null}

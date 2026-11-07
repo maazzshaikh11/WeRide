@@ -28,6 +28,8 @@ export interface Scenario {
   motion: Motion;
   /** 1-sigma gaussian position noise in metres. */
   noiseM?: number;
+  /** Reported accuracy per fix (item 1: urban canyon). Defaults to 5 m. */
+  accuracyAt?: (tMs: number) => number;
   /** [fromMs, toMs] windows with no fixes at all. */
   dropouts?: Array<[number, number]>;
   /** Ground-truth route, contract order [lat, lng]. */

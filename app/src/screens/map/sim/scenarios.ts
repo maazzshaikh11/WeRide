@@ -93,6 +93,15 @@ export const SINGLE: Scenario[] = [
     drift: { tauS: 30, sigmaM: 8, bursts: [{ atMs: 30_000, durMs: 6000, offsetM: 20 }, { atMs: 65_000, durMs: 6000, offsetM: 20 }, { atMs: 95_000, durMs: 6000, offsetM: 20 }] },
   }),
   base('S12 25 m bends at 8 m/s', bendMotion, { noiseM: 3, durationMs: 90_000, route: bendRoute, measureLateral: true }),
+  // S14 (item 1): urban canyon — the platform keeps reporting 40-60 m accuracy for
+  // 20 s while the rider moves at 10 m/s. Input cleaning would drop every fix and
+  // freeze the puck; the rescue must keep it moving with an inflated R.
+  base('S14 urban canyon 40-60 m', straight(10), {
+    noiseM: 15,
+    durationMs: 20_000,
+    accuracyAt: (t) => 40 + ((Math.floor(t / 1000) % 3) * 20) / 2,
+    measureLateral: true,
+  }),
   base('S13 0 to 15 m/s in 4 s', launch, { noiseM: 5, durationMs: 20_000, measureLateral: true }),
 ];
 

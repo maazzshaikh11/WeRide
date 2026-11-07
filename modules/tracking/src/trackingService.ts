@@ -92,6 +92,14 @@ const IMU_DEGRADED_TICKS = 5;
 /** M2.6b-2: a fix worse than this is dropped (the first fix is exempt). */
 const MAX_ACCEPT_ACCURACY_M = 35;
 
+/** Item 1: after this long without an accepted fix, rescue with the best recent one. */
+const GPS_RESCUE_AFTER_MS = 5000;
+/** Recent hopeless fixes kept for the rescue (one per second). */
+const GPS_RESCUE_BUFFER = 6;
+/** Floor for a rescued fix's accuracy, and the R inflation applied to it. */
+const GPS_RESCUE_MIN_ACCURACY_M = 30;
+const GPS_RESCUE_R_MULT = 2;
+
 /** Bounds for the real integration step (M2.6b-1). */
 const MIN_TICK_DT_S = 0.2;
 const MAX_TICK_DT_S = 2.0;
@@ -147,6 +155,12 @@ export class TrackingService {
   private _timer?: ReturnType<typeof setInterval>;
   private _running = false;
   private _hasInitialFix = false;
+  /** Item 1: fixes dropped by input cleaning, newest last (rescue candidates). */
+  private _hopeless: FixSample[] = [];
+  /** Item 1: last time a fix was actually fused (ms). */
+  private _lastAcceptedAtMs = 0;
+  /** Item 1: true while the last accepted fix was a rescued hopeless one. */
+  private _gpsWeak = false;
   private _imuMissingTicks = 0;
   private _hold: { lat: number; lng: number } | null = null;
   private _holdFix: boolean;
@@ -250,12 +264,34 @@ export class TrackingService {
           // rather than staying frozen for the rest of the ride.
           // M2.6b-2 input cleaning: a hopeless fix is not a measurement.
           const stamp = Date.now();
+          // The consensus judges the fix as the platform reported it; the rescue
+          // only inflates R for the filter, never the fix's own honesty.
+          const consensusAccuracyM = meta?.accuracyM;
+          let rescued = false;
           if (this._hasInitialFix && this._cleanInput) {
-            if (meta?.accuracyM != null && meta.accuracyM > MAX_ACCEPT_ACCURACY_M) return;
+            const hopeless = meta?.accuracyM != null && meta.accuracyM > MAX_ACCEPT_ACCURACY_M;
+            if (hopeless) {
+              this._hopeless.push({ lat, lng, accuracyM: meta!.accuracyM ?? 0, atMs: stamp });
+              if (this._hopeless.length > GPS_RESCUE_BUFFER) this._hopeless.shift();
+              // A rejection streak must not freeze the puck: after 5 s without an
+              // accepted fix — or while an already-weak streak continues — fuse the
+              // BEST recent fix with an inflated R instead of returning forever.
+              const starved = stamp - this._lastAcceptedAtMs >= GPS_RESCUE_AFTER_MS;
+              if (!starved && !this._gpsWeak) return;
+              const best = this._hopeless.reduce((a, b) => (b.accuracyM < a.accuracyM ? b : a));
+              lat = best.lat;
+              lng = best.lng;
+              meta = {
+                ...meta,
+                accuracyM: Math.max(best.accuracyM, GPS_RESCUE_MIN_ACCURACY_M) * GPS_RESCUE_R_MULT,
+              };
+              this._gpsWeak = true;
+              rescued = true;
+            }
             if (stamp < this._lastFixStampMs) return; // stale / out of order (equal is fine)
           }
           this._lastFixStampMs = stamp;
-          const verdict = this._consensus.push(lat, lng, meta?.accuracyM);
+          const verdict = this._consensus.push(lat, lng, consensusAccuracyM);
           if (verdict === 'unusable') return;
           if (verdict === 'outlier') {
             this._outlierFix = true;
@@ -263,6 +299,11 @@ export class TrackingService {
           }
           this._outlierFix = false;
           this._hasInitialFix = true;
+          this._lastAcceptedAtMs = stamp;
+          if (!rescued) {
+            this._gpsWeak = false;
+            this._hopeless.length = 0;
+          }
           // Diagnostics: the raw fix and the innovation of whatever the filter does with it.
           this._lastGps = { lat, lng };
           this._lastInnovM = distanceMeters({ lat: this._ekf.lat, lng: this._ekf.lng }, { lat, lng });
@@ -618,6 +659,11 @@ export class TrackingService {
    * the filter is running GPS-only. Reported honestly rather than masked by a
    * fabricated zero-acceleration sample.
    */
+  /** Item 1: the last accepted fix came from a rescued (hopeless-accuracy) streak. */
+  get gpsWeak(): boolean {
+    return this._gpsWeak;
+  }
+
   get imuDegraded(): boolean {
     return this._imuMissingTicks >= IMU_DEGRADED_TICKS;
   }
@@ -630,6 +676,9 @@ export class TrackingService {
     await this._sensors.stop();
     this._running = false;
     this._hasInitialFix = false;
+    this._hopeless = [];
+    this._lastAcceptedAtMs = 0;
+    this._gpsWeak = false;
     this._imuMissingTicks = 0;
     this._hold = null;
     this._published = null;

@@ -52,6 +52,7 @@ backlog and must not be touched.
 - [x] **F16** stale meetups never become the hero (Kamothe Run deleted server-side); log paged 5/page; nav voice ducks the crew call.
 - [x] **F17** map sketch: route on a map-style ground with a destination pin (grid removed) in the hero and log cards.
 - [x] **F18** U-turn maneuver shows a U-turn arrow (provider spells `uturn`; instruction text is checked).
+- [x] **F19** real Ola Static Maps thumbnails via the server proxy (key server-side, sketch fallback).
 
 ## Backlog — do not touch
 

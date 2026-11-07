@@ -1285,3 +1285,25 @@ arrive/roundabout unchanged.
 it validates `size` then `marker`, but the public docs do not show the marker syntax and
 every documented-style variant returns 400. Getting it working needs the logged-in API
 reference (or support), so the on-device sketch remains the shipped thumbnail for now.
+
+### Feature — real Ola Static Maps thumbnails (key server-side)
+
+Ola **does** provide Static Maps (free to 100k/month). The request shape is not in the public
+docs, so it was recovered from the official Flutter client (`ashutosh2014/ola_maps`) and
+verified live with our key:
+
+```
+GET https://api.olamaps.io/tiles/v1/styles/{default-light|dark-standard}/static/auto/{w}x{h}.png
+    ?path=lng,lat|lng,lat…&marker=lng,lat|green&api_key=…
+```
+`path` is pipe-separated `lng,lat`; markers accept **named colours only** (hex is rejected).
+
+**Server:** `GET /staticmap` (auth + the route rate limit) validates the path (2–200 points,
+lng/lat ranges), size (50–800), style and marker colours, then fetches the PNG and returns it
+with `Cache-Control: public, max-age=3600`. The Ola key stays on Cloud Run. 3 new `node --test`
+cases; server suite 296/296.
+
+**App:** `TicketMap` (ride hero + every log card) now renders the real map image with start
+(green) and destination (red) pins, sampled to ≤ 50 route points. It falls back to the
+`MapSketch` while loading, when signed out, or if the image fails — the card is never blank.
+3 new tests (path encoding, URL shape, no-route guard).

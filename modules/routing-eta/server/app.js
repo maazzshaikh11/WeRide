@@ -10,6 +10,7 @@ import { Server } from 'socket.io';
 import { handleRoute } from './astar.js';
 import { snapToRoad } from './providers/ola_snap_provider.js';
 import { getGeocoder } from './providers/index.js';
+import { buildStaticMapUrl } from './staticmap.js';
 import { handleFlSubmit, handleFlGlobal } from './fl_proxy.js';
 import { voxTurnHandler } from './vox_turn.js';
 import { setupVoxSignaling } from './vox_signaling.js';
@@ -119,6 +120,30 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
       res.json({ provider: geocoder.name, label });
     } catch (e) {
       res.status(502).json({ error: 'geocoder failed' });
+    }
+  });
+
+  // Ride thumbnails: Ola Static Maps through our proxy. The API key stays on the
+  // server; the app sends the route polyline and gets a PNG back.
+  app.get('/staticmap', auth, routeLimit, async (req, res) => {
+    const built = buildStaticMapUrl(req.query ?? {}, process.env.OLA_MAPS_API_KEY, process.env.OLA_MAPS_BASE_URL);
+    if ('error' in built) {
+      res.status(400).json({ error: built.error });
+      return;
+    }
+    try {
+      const upstream = await fetch(built.url, { signal: AbortSignal.timeout(6000) });
+      if (!upstream.ok) {
+        res.status(502).json({ error: `static map HTTP ${upstream.status}` });
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', 'image/png');
+      // The image depends only on the URL (route + size + style): cache it.
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buf);
+    } catch (e) {
+      res.status(502).json({ error: 'static map unavailable' });
     }
   });
 

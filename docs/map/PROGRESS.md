@@ -12,9 +12,8 @@ backlog and must not be touched.
       along-route gap with off-route fallback, overflow +N, hidden solo, tap focuses.
 - [x] **B3.3** `RIDER_FOCUS`: chip/strip/avatar -> easeTo then follows that rider; gesture,
       FOLLOW, GROUP, SOS and the 8 s auto-return return control; G1 overlap test added.
-- [ ] **B4** Alternates: grey below the main route with casing, label chips
-      (Fastest/Safest/Alternative + ETA), tap previews LOCALLY. Group route and reroute
-      untouched. Flag `nav.alternates`.
+- [x] **B4** alternates grey + casing below the main line, label chips, tap previews
+      locally; route store/group route/reroute untouched (`nav.alternates` ON).
 - [ ] **B6** Accessibility labels: compass, FOLLOW/FIT, GROUP, off-screen chips, rider
       strip, Diagnostics entry, voice toggle.
 - [ ] **B7** Final QA: full suites (app, tracking, routing-eta; pre-existing failures

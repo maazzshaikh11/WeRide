@@ -72,3 +72,26 @@ export function durationLabel(min: number): string {
   const h = Math.floor(total / 60);
   return h > 0 ? `${h}h ${String(total % 60).padStart(2, '0')}` : `${total} min`;
 }
+
+
+/**
+ * B4: which alternatives to DRAW on the map. The first entry is usually the same
+ * route as the top-level fields — drawing it twice makes the main line flicker —
+ * so a path identical to the main one is skipped. Capped at three.
+ */
+export function drawableAlternates(route: RouteResponse): RouteAlternative[] {
+  const alts = route.alternatives ?? [];
+  const same = (a: number[][], b: number[][] | undefined): boolean => {
+    if (!b || !b.length || a.length !== b.length) return false;
+    const first = a[0];
+    const last = a[a.length - 1];
+    return first?.[0] === b[0][0] && first?.[1] === b[0][1] && last?.[0] === b[b.length - 1][0] && last?.[1] === b[b.length - 1][1];
+  };
+  return alts.filter((a) => !same(a.path_points, route.path_points)).slice(0, 3);
+}
+
+/** B4: the chip text for an alternative ("Fastest · 24 min"). */
+export function alternateLabel(a: RouteAlternative): string {
+  const mins = Math.max(1, Math.round(a.eta_minutes));
+  return `${a.label} · ${mins} min`;
+}

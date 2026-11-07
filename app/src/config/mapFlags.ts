@@ -46,8 +46,10 @@ export const MAP_FLAGS = {
   'nav.zoom': true,
   /** M5: voice guidance. */
   'nav.voice': false,
-  /** M5: alternate route lines and preview. */
-  'nav.alternates': false,
+  /** B4: alternate route lines (grey, below the main line) + local preview.
+   *  Tap highlights an alternative; the route store, group route and reroute are
+   *  never touched. */
+  'nav.alternates': true,
   /** M7: dead-reckoning and "GPS weak". */
   'nav.gpsWeak': false,
   /** M8: Ola autocomplete behind the existing geocode path. */

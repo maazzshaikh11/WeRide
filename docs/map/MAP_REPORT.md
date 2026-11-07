@@ -927,3 +927,13 @@ Tapping a chip, strip entry or avatar (one shared `focusRider()`) does one `ease
 **Validation:** liveFlow adds a focus test that asserts **no two animated writes overlap (G1)**; GROUP/SOS/intro suites unchanged and green; 76/76 on the touched suites; tsc + lint clean.
 
 **Device: UNVERIFIED.**
+
+### B4 — alternates drawn, previewed locally (`nav.alternates` ON)
+
+The server's `alternatives` are drawn **grey with their own casing, below the main line**, each with a `Fastest / Safest / Alternative · N min` label at its line centre. Tapping an alternative highlights **that** path in the accent colour (tap again to clear). This is a local, visual preview only: the route store, the group route, progress/ETA and the reroute logic all keep reading `route.path_points` and are untouched.
+
+`drawableAlternates()` drops an alternative whose path duplicates the main line (the first entry usually does, which made the line flicker) and caps at three; `alternateLabel()` is the chip text. Both pure + tested.
+
+**Validation:** 2 new tests (dedupe/cap, label); map/live suites 66/66; tsc + lint clean.
+
+**Device: UNVERIFIED.**

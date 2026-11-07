@@ -59,3 +59,28 @@ describe('B1', () => {
     expect(OFF_ROUTE_HOLD_MS).toBe(5000);
   });
 });
+
+describe('B4 alternates', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- CJS in jest
+  const { drawableAlternates, alternateLabel } = require('../src/utils/routeOptions') as typeof import('../src/utils/routeOptions');
+  const alt = (id: string, path: number[][], label: 'Fastest' | 'Safest' | 'Alternative', eta: number) => ({
+    route_id: id, path_points: path, distance_km: 9, eta_minutes: eta, safety_score: 80, hazard_count: 0, label,
+  });
+
+  it('skips the alternative that duplicates the main path and caps at three', () => {
+    const main = [[18.52, 73.85], [18.53, 73.86]];
+    const route = { path_points: main, alternatives: [
+      alt('same', main, 'Fastest', 20),
+      alt('a1', [[18.52, 73.85], [18.53, 73.87]], 'Safest', 24),
+      alt('a2', [[18.52, 73.85], [18.54, 73.88]], 'Alternative', 26),
+      alt('a3', [[18.52, 73.85], [18.55, 73.89]], 'Alternative', 28),
+      alt('a4', [[18.52, 73.85], [18.56, 73.9]], 'Alternative', 30),
+    ] } as never;
+    const out = drawableAlternates(route as never);
+    expect(out.map((a) => a.route_id)).toEqual(['a1', 'a2', 'a3']);
+  });
+
+  it('labels a chip with the server label and ETA', () => {
+    expect(alternateLabel(alt('x', [], 'Fastest', 24.4) as never)).toBe('Fastest · 24 min');
+  });
+});

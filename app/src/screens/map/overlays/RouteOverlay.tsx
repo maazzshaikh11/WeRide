@@ -28,6 +28,7 @@ import { createOriginGuard } from '../../../utils/recalcGuard';
 import { createOffRouteWatcher, offRouteThresholdM } from '../../../utils/routeProgress';
 import { useToastStore } from '../../../store/toastStore';
 import { buildRidePins, routeLatLngs } from '../rideGeometry';
+import { drawableAlternates, alternateLabel } from '../../../utils/routeOptions';
 import { useTheme } from '../../../theme/ThemeProvider';
 
 interface Props {
@@ -70,6 +71,8 @@ export default function RouteOverlay({ groupId }: Props) {
   const PIN_DARK = ROUTE_CASING_COLOR;
   // Store subscriptions
   const route = useRouteStore((state) => state.route);
+  /** B4: locally previewed alternative (never written to the route store). */
+  const [previewAltId, setPreviewAltId] = React.useState<string | null>(null);
   const lastValidLocation = useRouteStore((state) => state.lastValidLocation);
   const activeClusters = useRouteStore((state) => state.activeClusters);
   const avoidHazardTypes = useRouteStore((state) => state.avoidHazardTypes);
@@ -383,9 +386,71 @@ export default function RouteOverlay({ groupId }: Props) {
     [pinPlan, route],
   );
 
+  // B4: alternates — grey, below the main line, each with its label chip. The
+  // local preview highlights one in the accent colour; the route store (and so the
+  // group route, progress and reroute) is never touched.
+  const alternates = route ? drawableAlternates(route) : [];
+  const altGeoJson = alternates.length
+    ? {
+        type: 'FeatureCollection' as const,
+        features: alternates.map((a) => ({
+          type: 'Feature' as const,
+          id: a.route_id,
+          properties: {
+            route_id: a.route_id,
+            label: alternateLabel(a),
+            preview: previewAltId === a.route_id,
+          },
+          geometry: {
+            type: 'LineString' as const,
+            coordinates: a.path_points.map(([lat, lng]) => [lng, lat]),
+          },
+        })),
+      }
+    : null;
+
   // Draw order = z-order: casing < route < pins < labels.
   return (
     <>
+      {altGeoJson && (
+        <MapLibreGL.ShapeSource
+          id="routeAlternates"
+          shape={altGeoJson as any}
+          onPress={(e) => {
+            const id = (e?.features?.[0]?.properties as { route_id?: string } | undefined)?.route_id;
+            if (id) setPreviewAltId((cur) => (cur === id ? null : id));
+          }}
+        >
+          <MapLibreGL.LineLayer
+            id="altCasing"
+            style={{ lineColor: ROUTE_CASING_COLOR, lineWidth: ['interpolate', ['linear'], ['zoom'], 6, 3, 12, 6, 17, 10], lineCap: 'round', lineJoin: 'round', lineOpacity: 0.5 }}
+          />
+          <MapLibreGL.LineLayer
+            id="altLine"
+            aboveLayerID="altCasing"
+            style={{
+              lineColor: ['case', ['get', 'preview'], ROUTE_COLOR, '#9AA0A6'] as any,
+              lineWidth: ['interpolate', ['linear'], ['zoom'], 6, 2, 12, 4, 17, 7],
+              lineCap: 'round',
+              lineJoin: 'round',
+              lineOpacity: ['case', ['get', 'preview'], 1, 0.85] as any,
+            }}
+          />
+          <MapLibreGL.SymbolLayer
+            id="altLabel"
+            style={{
+              textField: ['get', 'label'] as any,
+              textSize: 11,
+              textColor: '#10110E',
+              textHaloColor: '#FFFFFF',
+              textHaloWidth: 2.5,
+              symbolPlacement: 'line-center' as never,
+              textAllowOverlap: true,
+              textIgnorePlacement: true,
+            }}
+          />
+        </MapLibreGL.ShapeSource>
+      )}
       {routeGeoJson && (
         <MapLibreGL.ShapeSource id="routeSource" shape={routeGeoJson as any}>
           <MapLibreGL.LineLayer

@@ -647,3 +647,23 @@ Five changes since the last installed APK had no kill switch. All are now flags,
 **Validation:** 3/3 tests — 50 × 400-byte errors stay under 8 KB and keep the newest; Safe Mode flips every post-M1 flag off while `camera.controller` stays on; the screen renders the counter and the notice. `mapScreen`/`liveFlow` 55/55 still green. Also removed a pre-existing lint error (`flushCount` dead `let` in `mapDebugLog.ts`).
 
 **Not done:** no error capture outside the map error boundary (a global JS handler is a separate decision), and the ride recorder's 1 Hz history is not included (privacy).
+
+### C1-G — per-tick gate (fails; `tracking.predictPublish` stays OFF)
+
+Gate rewritten as specified: along-track error measured **per tick against that tick's own speed** (`speed(t)·0.3 s + 1 m`), all ticks including startup, both IMU modes, real `TrackingService` with the published fix at publication time.
+
+| scenario | p95 | max | violations | max excess |
+|---|---|---|---|---|
+| S1 imu | 3.2 | 3.6 | **0/61** | 0.0 |
+| S1 noimu | 3.2 | 3.6 | **0/61** | 0.0 |
+| S3 imu | 6.3 | 12.3 | 12/26 | 10.4 |
+| S3 noimu | 15.3 | 15.3 | 18/26 | 14.3 |
+| S13 imu | 5.1 | 11.9 | 2/21 | 9.8 |
+| S13 noimu | 10.9 | 11.9 | 8/21 | 9.8 |
+
+**Three distinct causes, none of them a motion-model bug:**
+1. **First fix (S3):** 12.3 m at t = 1 s is the initial GPS sample (5 m σ) *defining* the filter's start position; the allowance at 3 m/s is 1.9 m. No filter can beat its first fix; a startup allowance would have to include the reported accuracy.
+2. **Braking tail (S3):** the published point ends a 3 m/s² stop ~6 m ahead and the stationary hold then freezes it (the hold is deliberate — it is what stops the parked puck wandering). This is the position-update gain under a deceleration at 1 Hz, not extrapolation: the trapezoid fix already removed the `|a|dt²/2` part.
+3. **no-IMU:** with prediction off by design, the published position is one tick stale; at a launch (3.75 m/s²) that is 3.75 m against a 1.9–2.1 m allowance.
+
+Two repairs were already spent (speed-gain floor in C1-F2, trapezoid in item 2); per rule 8 the flag stays **OFF** and the gate stays open. S1 passing 0/61 in both modes shows the cruising case is fixed; the remaining failures are startup noise and deceleration, both documented above with numbers.

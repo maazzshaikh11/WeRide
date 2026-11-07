@@ -48,33 +48,44 @@ describe('C0 along-track diagnosis', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it('C1 gate: along-track p95 <= speed*0.3s + 1 m with predictPublish (S1/S3/S13)', async () => {
+  it('C1 gate (per tick): along error <= speed(t)*0.3 s + 1 m with predictPublish', async () => {
     const rows: string[] = [];
+    const fails: string[] = [];
     for (const name of ['S1', 'S3', 'S13']) {
       const sc = SINGLE.find((x) => x.name.startsWith(name))!;
       for (const imu of [true, false]) {
         // eslint-disable-next-line no-await-in-loop -- deterministic
         const { samples } = await run(sc, imu, true);
-        const errs: number[] = [];
         const route = sc.route!;
+        let violations = 0;
+        let maxExcess = 0;
+        let maxAbs = 0;
+        const errs: number[] = [];
         for (const s of samples) {
           const shown = projectAlongM(route, s) ?? 0;
           const truth = projectAlongM(route, sc.motion(s.t)) ?? 0;
-          errs.push(Math.abs(shown - truth));
+          const e = Math.abs(shown - truth);
+          errs.push(e);
+          // The limit belongs to THIS tick's speed, never to cruise speed.
+          const limit = sc.motion(s.t).speed * 0.3 + 1;
+          maxAbs = Math.max(maxAbs, e);
+          if (e > limit) {
+            violations += 1;
+            maxExcess = Math.max(maxExcess, e - limit);
+          }
         }
-        const speed = sc.motion(10_000).speed;
-        const limit = speed * 0.3 + 1;
-        const got = p95(errs);
-        rows.push(`${name} ${imu ? 'imu' : 'noimu'} p95=${got} limit=${limit.toFixed(1)}`);
+        rows.push(
+          `${name} ${imu ? 'imu' : 'noimu'} p95=${p95(errs)} max=${maxAbs.toFixed(1)} viol=${violations}/${samples.length} excess=${maxExcess.toFixed(1)}`,
+        );
         // eslint-disable-next-line no-console -- gate table
         console.log('C1ROW', rows.at(-1));
-        // eslint-disable-next-line no-console -- diagnosis
-        console.log(name, imu ? 'imu' : 'noimu', 'worst:', errs.map((e, i) => (e > 10 ? `t=${samples[i].t}:${e.toFixed(0)}m` : '')).filter(Boolean).slice(0, 6).join(' '));
-        expect(got).toBeLessThanOrEqual(limit);
+        if (violations > 0) fails.push(rows.at(-1)!);
       }
     }
     // eslint-disable-next-line no-console -- the gate table is the artifact
     console.log('\nC1 gates\n' + rows.join('\n'));
+    // Gate: EVERY tick, in every scenario and both IMU modes.
+    expect(fails).toEqual([]);
   });
 
   it('reports all / after 10 s / truth shifted by one tick (no IMU)', async () => {

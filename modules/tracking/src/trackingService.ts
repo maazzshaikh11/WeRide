@@ -170,6 +170,7 @@ export class TrackingService {
   private _onMockLocation: (() => void) | null;
   /** C1: the filter's position straight after the last fusion (never predicted). */
   private _fused: { lat: number; lng: number } | null = null;
+  private _lastHeld = false;
   private _imuMissingTicks = 0;
   private _hold: { lat: number; lng: number } | null = null;
   private _holdFix: boolean;
@@ -531,6 +532,7 @@ export class TrackingService {
         };
     // MAP_DEBUG_LOG: record the published (filtered) fix, then publish it unchanged.
     const { payload: heldPayload, held } = this._holdStill(payload);
+    this._lastHeld = held;
     const published = this._boundStep(heldPayload);
     pushTick({
       tMs: Date.now(),
@@ -706,6 +708,11 @@ export class TrackingService {
    * the filter is running GPS-only. Reported honestly rather than masked by a
    * fabricated zero-acceleration sample.
    */
+  /** E2: was the last published tick replaced by the stationary hold? */
+  get lastHeld(): boolean {
+    return this._lastHeld;
+  }
+
   /** Item 1: the last accepted fix came from a rescued (hopeless-accuracy) streak. */
   get gpsWeak(): boolean {
     return this._gpsWeak;

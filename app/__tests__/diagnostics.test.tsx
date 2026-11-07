@@ -7,10 +7,12 @@ import {
   bump,
   diagnosticsText,
   effectiveFlags,
+  noteFix,
   noteMockLocation,
+  noteTick,
   recordError,
 } from '../src/services/mapDiagnostics';
-import { flag, setSafeMode } from '../src/config/mapFlags';
+import { flag, setFlagOverride, setSafeMode } from '../src/config/mapFlags';
 
 describe('diagnostics (E)', () => {
   afterEach(() => {
@@ -35,6 +37,32 @@ describe('diagnostics (E)', () => {
     expect(safe['tracking.realDt']).toBe(false);
     expect(safe['camera.controller']).toBe(true); // M1 behaviour stays
     expect(flag('tracking.headingQ4')).toBe(false);
+  });
+
+  it('per-flag overrides apply, persist in the effective table, and Safe Mode still wins', () => {
+    expect(effectiveFlags()['nav.pipeline']).toBe(false);
+    setFlagOverride('nav.pipeline', true);
+    expect(effectiveFlags()['nav.pipeline']).toBe(true);
+    expect(flag('nav.pipeline')).toBe(true);
+    setSafeMode(true);
+    expect(flag('nav.pipeline')).toBe(false); // Safe Mode overrides the switch
+    setSafeMode(false);
+    expect(flag('nav.pipeline')).toBe(true);
+    setFlagOverride('nav.pipeline', false);
+  });
+
+  it('includes a last-ride summary (accuracy, intervals, spoof, gpsWeak, held share) in the copy', () => {
+    noteFix(5, false, false);
+    noteFix(9, true, false);
+    noteFix(7, false, true);
+    noteTick(false);
+    noteTick(true);
+    const text = diagnosticsText();
+    expect(text).toContain('last ride:');
+    expect(text).toMatch(/accuracy p50\/p95=/);
+    expect(text).toMatch(/fix interval p50\/p95=/);
+    expect(text).toContain('spoofFlags=1');
+    expect(text).toContain('heldTicks=50%');
   });
 
   it('renders the screen, the counter and the mock-location notice', () => {

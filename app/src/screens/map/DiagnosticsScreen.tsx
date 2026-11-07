@@ -5,7 +5,7 @@
  */
 import React, { useCallback, useState } from 'react';
 import { ScrollView, Share, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
-import { flag, isSafeMode, setSafeMode } from '../../config/mapFlags';
+import { MAP_FLAGS, MapFlag, isSafeMode, setFlagOverride, setSafeMode } from '../../config/mapFlags';
 import { allCounters, diagnosticsText, effectiveFlags, mockLocationCount, recentErrors } from '../../services/mapDiagnostics';
 
 export default function DiagnosticsScreen(): React.ReactElement {
@@ -23,6 +23,8 @@ export default function DiagnosticsScreen(): React.ReactElement {
   };
 
   const flags = effectiveFlags();
+  // QA builds only: per-flag switches. Safe Mode still overrides them.
+  const qaEditable = __DEV__ || flags['sim.enabled'];
   const errors = recentErrors();
   const counters = allCounters();
   const mock = mockLocationCount();
@@ -43,11 +45,27 @@ export default function DiagnosticsScreen(): React.ReactElement {
       ) : null}
 
       <Text style={styles.section}>Effective flags</Text>
-      {Object.entries(flags).map(([k, v]) => (
-        <Text key={k} style={v ? styles.on : styles.off}>
-          {k} = {String(v)}
-        </Text>
-      ))}
+      {Object.entries(flags).map(([k, v]) =>
+        qaEditable ? (
+          <View key={k} style={styles.flagRow}>
+            <Text style={v ? styles.on : styles.off}>{k}</Text>
+            <Switch
+              value={v}
+              disabled={isSafeMode()}
+              onValueChange={(next) => {
+                setFlagOverride(k as MapFlag, next);
+                refresh();
+              }}
+              testID={`flag-${k}`}
+            />
+          </View>
+        ) : (
+          <Text key={k} style={v ? styles.on : styles.off}>
+            {k} = {String(v)}
+          </Text>
+        ),
+      )}
+      {qaEditable ? <Text style={styles.muted}>QA build: switches are persisted; Safe Mode overrides them.</Text> : null}
 
       <Text style={styles.section}>Counters</Text>
       {Object.keys(counters).length === 0 ? (
@@ -93,6 +111,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   label: { color: '#ddd', flex: 1 },
   section: { color: '#9aa0a6', marginTop: 18, marginBottom: 6, fontWeight: '700' },
+  flagRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   on: { color: '#5bd67a', fontSize: 12 },
   off: { color: '#8a8f98', fontSize: 12 },
   muted: { color: '#b7bcc4', fontSize: 12 },

@@ -60,6 +60,66 @@ export function mockLocationCount(): number {
   return mockSeen;
 }
 
+/** E2: last-ride summary. Bounded arrays only; no coordinates are kept. */
+const ride = {
+  fixes: 0,
+  accuracies: [] as number[],
+  spoofs: 0,
+  weakFixes: 0,
+  heldTicks: 0,
+  ticks: 0,
+  intervals: [] as number[],
+  lastAt: 0,
+};
+
+export function noteFix(accuracyM: number, spoof: boolean, weak: boolean): void {
+  const now = Date.now();
+  if (ride.lastAt && now > ride.lastAt) {
+    ride.intervals.push(now - ride.lastAt);
+    if (ride.intervals.length > 200) ride.intervals.shift();
+  }
+  ride.lastAt = now;
+  ride.fixes += 1;
+  if (Number.isFinite(accuracyM) && accuracyM > 0) {
+    ride.accuracies.push(accuracyM);
+    if (ride.accuracies.length > 200) ride.accuracies.shift();
+  }
+  if (spoof) ride.spoofs += 1;
+  if (weak) ride.weakFixes += 1;
+}
+
+export function noteTick(held: boolean): void {
+  ride.ticks += 1;
+  if (held) ride.heldTicks += 1;
+}
+
+export function resetRideStats(): void {
+  ride.fixes = 0;
+  ride.accuracies.length = 0;
+  ride.spoofs = 0;
+  ride.weakFixes = 0;
+  ride.heldTicks = 0;
+  ride.ticks = 0;
+  ride.intervals.length = 0;
+  ride.lastAt = 0;
+}
+
+function pct(values: number[], q: number): number {
+  if (!values.length) return 0;
+  const s = [...values].sort((a, b) => a - b);
+  return Math.round(s[Math.min(s.length - 1, Math.floor(s.length * q))] * 10) / 10;
+}
+
+export function rideSummary(): string {
+  const heldShare = ride.ticks ? Math.round((ride.heldTicks / ride.ticks) * 100) : 0;
+  return [
+    `fixes=${ride.fixes} ticks=${ride.ticks}`,
+    `accuracy p50/p95=${pct(ride.accuracies, 0.5)}/${pct(ride.accuracies, 0.95)} m`,
+    `fix interval p50/p95=${pct(ride.intervals, 0.5)}/${pct(ride.intervals, 0.95)} ms`,
+    `spoofFlags=${ride.spoofs} gpsWeakFixes=${ride.weakFixes} heldTicks=${heldShare}%`,
+  ].join(' ');
+}
+
 const EFFECTIVE = Object.keys(MAP_FLAGS) as MapFlag[];
 
 /** Every flag with its EFFECTIVE value (base flag, Safe Mode and breaker applied). */
@@ -100,6 +160,9 @@ export function diagnosticsText(now: Date = new Date()): string {
     '',
     'flags:',
     ...EFFECTIVE.map((f) => `  ${f}=${flag(f)}${disabledFlags()[f] ? ` (breaker: ${disabledFlags()[f]})` : ''}`),
+    '',
+    'last ride:',
+    `  ${rideSummary()}`,
     '',
     'counters:',
     ...Object.entries(counters).map(([k, v]) => `  ${k}=${v}`),

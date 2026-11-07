@@ -81,9 +81,16 @@ const POST_M1_FLAGS = new Set<MapFlag>([
 ]);
 
 const SAFE_MODE_KEY = 'map_safe_mode';
+/** E2: QA-only per-flag overrides, persisted next to Safe Mode. */
+const OVERRIDES_KEY = 'map_flag_overrides';
+let overrides: Record<string, boolean> | null = null;
 let safeMode: boolean | null = null;
 
-function store(): { getBoolean?: (k: string) => boolean | undefined; set: (k: string, v: boolean) => void } | null {
+function store(): {
+  getBoolean?: (k: string) => boolean | undefined;
+  getString?: (k: string) => string | undefined;
+  set: (k: string, v: boolean | string) => void;
+} | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- optional in tests
     const { MMKV } = require('react-native-mmkv') as { MMKV: new (o: { id: string }) => never };
@@ -123,9 +130,36 @@ const failures = new Map<MapFlag, number[]>();
 export const breakerLog: string[] = [];
 const disabled = new Map<MapFlag, string>();
 
+function loadOverrides(): Record<string, boolean> {
+  if (overrides) return overrides;
+  try {
+    overrides = JSON.parse(store()?.getString?.(OVERRIDES_KEY) ?? '{}') as Record<string, boolean>;
+  } catch {
+    overrides = {};
+  }
+  return overrides;
+}
+
 export function flag(name: MapFlag): boolean {
   if (isSafeMode() && POST_M1_FLAGS.has(name)) return false;
-  return MAP_FLAGS[name] && !disabled.has(name);
+  if (disabled.has(name)) return false;
+  const o = loadOverrides()[name];
+  return o ?? MAP_FLAGS[name];
+}
+
+/** E2 (QA builds only): flip one flag for this device, persisted. Safe Mode still wins. */
+export function setFlagOverride(name: MapFlag, value: boolean): void {
+  const next = { ...loadOverrides(), [name]: value };
+  overrides = next;
+  try {
+    store()?.set(OVERRIDES_KEY, JSON.stringify(next));
+  } catch {
+    // in-memory only
+  }
+}
+
+export function hasFlagOverride(name: MapFlag): boolean {
+  return loadOverrides()[name] != null;
 }
 
 /** Turn a flag off for this process (circuit breaker or a failed gate). */

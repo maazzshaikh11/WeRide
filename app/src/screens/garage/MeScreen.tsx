@@ -111,7 +111,8 @@ export default function MeScreen({ navigation }: { navigation?: NavLike }) {
 
       <SectionLabel>Account</SectionLabel>
       <List>
-        <ListItem first icon="back" title="Sign out" titleColor={colors.bad} onPress={confirmSignOut} testID="me-signout" accessibilityLabel="Sign out" />
+        <ListItem first icon="log" title="Diagnostics" subtitle="Flags, errors, last ride" onPress={() => go('Diagnostics')} testID="me-diagnostics" />
+        <ListItem icon="back" title="Sign out" titleColor={colors.bad} onPress={confirmSignOut} testID="me-signout" accessibilityLabel="Sign out" />
       </List>
 
       <Text style={[type.sm, { marginTop: 24, textAlign: 'center' }]} testID="me-footer">

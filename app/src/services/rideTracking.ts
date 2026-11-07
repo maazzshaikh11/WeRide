@@ -22,7 +22,7 @@ import { getLocationSocket } from './socketService';
 import { OwnLocationPublisher, isUsableOwnFix } from './ownLocationPublisher';
 import { rideRecorder } from './rideRecorder';
 import { noteAnyFix } from './sosFlowService';
-import { bump, noteMockLocation } from './mapDiagnostics';
+import { bump, noteFix, noteMockLocation, noteTick } from './mapDiagnostics';
 import { requestSmsPermission } from './sosSms';
 import { useRidersStore } from '../store/ridersStore';
 import { useToastStore } from '../store/toastStore';
@@ -115,6 +115,8 @@ export async function startRideTracking(opts: {
       // the ride recorder takes the same trusted fixes (1 Hz)
       rideRecorder.onOwnFix(fix);
       bump('fixes.accepted');
+      noteFix(fix.accuracy_m ?? 0, fix.spoof_flag === true, active?.service.gpsWeak === true);
+      noteTick(active?.service.lastHeld === true);
     },
   );
 

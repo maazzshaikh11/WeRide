@@ -5,12 +5,12 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import TicketMap from './TicketMap';
+import { useRoadPath } from './useRoadPath';
 import type { Crew, Ride, RideLog, RsvpStatus } from '../../../models/domain';
 import { routeStatsOf } from '../../../services/rideService';
 import { riderName, useProfileStore } from '../../../store/profileStore';
 import { useStyles, useTheme } from '../../../theme/ThemeProvider';
 import { Button, Card, Icon, KV, Pill, Segmented, Ticket } from '../../../ui';
-import { planPointsOf } from '../../../utils/ridePoints';
 import { countdownLabel } from '../../../utils/rideHero';
 import { shortPlace } from '../../../utils/rides';
 import { ticketWhen } from '../../../utils/planWhen';
@@ -103,7 +103,7 @@ export default function RideHero(p: RideHeroProps) {
     cta: { marginTop: 16 },
   }));
 
-  const points = planPointsOf(ride);
+  const points = useRoadPath(ride);
   const header = points.length > 0 ? <TicketMap points={points} height={158} /> : undefined;
   const members = ride.member_ids.length;
   const confirmed = docs.rsvp.filter((r) => r.status === 'going').length;

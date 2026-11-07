@@ -1362,3 +1362,14 @@ User feedback on the first satellite card: zoom in a little, and use place pins,
 - Start and destination are now **location pins** (Material place shape, tip anchored on the exact
   point, dark outline, white inner dot) in green / red — they read as places on imagery, not as
   abstract dots. 6/6 ticket tests still green.
+
+### F24 — the straight line is gone: the card draws the real road route
+
+The old Mapbox-era cards drew start→destination as a straight orange line for any ride without
+saved road geometry (rides planned elsewhere, older rides). `useRoadPath` now asks the Ola-backed
+routing server for the real road path once per such ride (POST /route, `group_id: hero-<id>`,
+30/min bucket already in place), caches it for the session (the ride doc is not writable from the
+client), and the card draws the road-following line. Until it answers, or if it fails, the
+straight line shows — the card never waits on the network or blanks. Rides with a saved
+`route_stats.path` never trigger a request. Tests: 4 (fetch-then-swap, session cache, saved-path
+short-circuit, malformed-pair guard).

@@ -1,31 +1,15 @@
 /**
- * RiderMarkerOverlay — the crew's avatars on the live map.
+ * RiderMarkerOverlay — the crew's avatars on the live map (A4).
  *
- * WHY THIS FILE IS IMPERATIVE
- * The realtime gateway (Go, `server/`) broadcasts one `GroupLocationUpdate`
- * per second per ride room. The map has to move a rider smoothly *between*
- * those 1 Hz samples, so positions are painted imperatively:
+ * One ShapeSource, painted imperatively at ≤30 Hz. Each rider is driven by a
+ * MotionTrack (first sample: no slide-in; >150 m gap: snap on reconnect) so the
+ * marker glides between the 1 Hz store updates instead of jumping.
  *
- *     gateway envelope
- *        -> useGroupRideSocket (rAF LERP, see hooks/useGroupRideSocket.ts)
- *        -> ShapeSource.setNativeProps({ shape })      ← no React render
- *
- * The ShapeSource carries a STABLE empty FeatureCollection as its `shape` prop: the real
- * geometry is painted imperatively via setNativeProps, and a constant reference means React
- * never re-applies it (the classic "the marker jumps back" bug). The prop is not optional:
- * MapLibre RN crashes when a ShapeSource has neither `shape` nor `url`.
- *
- * EVERY VALUE ON THE MAP IS LIVE — there is not a single constant coordinate,
- * fallback position or fake rider in this file:
- *   - position, bearing  : the gateway envelope (server -> client)
- *   - speed / accuracy / spoof state / marker state : the verified-location
- *     store, i.e. the EKF output of the tracking pipeline
- *   - avatar asset id, initials, display name : the rider's live profile
- *     document (Firestore)
- *
- * UPLINK: the EKF fix stream is forwarded to the gateway, throttled to one
- * ping per second per rider (the gateway accepts one per second anyway, so
- * more would only waste radio time).
+ * Upright avatar disc + a separate heading arrow (rotated). Z-order within the
+ * crew is speaking > others (drawn later). The source paints from the live
+ * riders store; the Go-gateway hook is kept for its connection/uplink path but
+ * never paints this source (one painter). All marker states, SOS/far/speaking
+ * looks, names, profiles and the info card are preserved.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -56,6 +40,8 @@ import { useInfoCardStyles, INFO_CARD_RADIUS } from './infoCardStyles';
 import { riderMarkerLook } from './riderMarkerState';
 import { FadeIn, Pill, PressableCard } from '../../../ui';
 import type { PillTone } from '../../../ui';
+import { MotionTrack } from '../nav/motionTrack';
+import { T } from '../mapTuning';
 
 /** The gateway takes one ping per user per second; matching it here keeps the radio quiet. */
 const UPLINK_INTERVAL_MS = 1000;
@@ -70,6 +56,7 @@ const TOKEN_REFRESH_MS = 45 * 60 * 1000;
 
 const CIRCLE_RADIUS = 18; // demo .av is 36px
 const RING_WIDTH = 2.5; // demo .av ring: 2.5px in the page background
+const RENDER_INTERVAL_MS = Math.max(16, Math.round(1000 / T.CREW_RENDER_HZ));
 
 /** A stable colour for a rider who is not in the ride's crew order (should not happen; never random). */
 function hashedColor(id: string): string {
@@ -129,11 +116,14 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
   // --- our own verified position (EKF) ------------------------------------
   const own = useRouteStore((state) => state.lastValidLocation);
 
-  /**
-   * The map source. It is created once and never re-created: the gateway
-   * paints into it imperatively.
-   */
+  /** The single painter (A4): motionTrack per rider, rendered at ≤30 Hz. */
   const shapeSourceRef = useRef<ShapeSourceRef | null>(null);
+  const tracks = useRef(new Map<string, MotionTrack>());
+  const lastSampleHlc = useRef(new Map<string, string>());
+  const paintRef = useRef<() => void>(() => {});
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // The gateway hook manages its own connection; it must not paint this source.
+  const hookPaintRef = useRef({ setNativeProps: () => {} } as unknown as ShapeSourceRef);
   const [authToken, setAuthToken] = useState<string | null>(null);
 
   // --- handshake: the live ID token from the auth provider -----------------
@@ -217,7 +207,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
     rideId: groupId,
     userId: userId ?? '',
     authToken: authToken ?? undefined,
-    mapSourceRef: shapeSourceRef,
+    mapSourceRef: hookPaintRef as unknown as React.RefObject<ShapeSourceRef | null>,
     // The gateway only accepts an authenticated handshake.
     enabled: !!userId && !!groupId && !!authToken,
     enrich,
@@ -225,9 +215,11 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
 
   // Load the live profiles of the riders we see (avatar assets, names).
   useEffect(() => {
-    const ids = liveRiders.map((r) => r.user_id).filter((id) => id && !profiles[id]);
-    if (ids.length > 0) ensureProfiles(ids);
-  }, [liveRiders, profiles, ensureProfiles]);
+    const ids = new Set<string>(liveRiders.map((r) => r.user_id).filter(Boolean));
+    riders.forEach((_e, id) => ids.add(id));
+    const missing = Array.from(ids).filter((id) => id && !profiles[id]);
+    if (missing.length > 0) ensureProfiles(missing);
+  }, [liveRiders, riders, profiles, ensureProfiles]);
 
   // --- uplink: EKF fix stream -> realtime backend (Socket.io location) ----
   const lastSentAtRef = useRef(0);
@@ -299,38 +291,107 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
     };
   }, [refreshStaleStates]);
 
-  // Paint the crew from the live riders store (Socket.io-fed realtime) into
-  // the rider-markers source. The Go gateway snapshot path is not deployed, so
-  // the store — fed by the live Socket.io backend — is the source of truth here.
+  // A4: drive crew through MotionTrack (one ShapeSource, ≤30 Hz). First sample
+  // has no slide-in; reconnects snap. Positions come from the live riders store.
   useEffect(() => {
-    mark('riders-paint-start');
+    const now = Date.now();
+    const seen = new Set<string>();
+    riders.forEach((entry, riderId) => {
+      const loc = entry.location;
+      if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return;
+      seen.add(riderId);
+      const track = tracks.current.get(riderId) ?? new MotionTrack();
+      if (!tracks.current.has(riderId)) tracks.current.set(riderId, track);
+      const speed = Number.isFinite(loc.speed_mps) ? loc.speed_mps : 0;
+      const heading = Number.isFinite(loc.heading_deg) ? loc.heading_deg : 0;
+      const hlc = entry.location.timestamp_hlc;
+      // Treat a new HLC / gap as a fresh sample for snap behaviour.
+      const lastHlc = lastSampleHlc.current.get(riderId);
+      if (lastHlc !== hlc) {
+        lastSampleHlc.current.set(riderId, hlc);
+        track.sample(
+          { lat: loc.lat, lng: loc.lng, speed, heading },
+          now,
+          { intervalMs: 1000, predMaxM: T.CREW_PRED_MAX_M },
+        );
+      }
+    });
+    // Remove tracks for riders that left the room.
+    Array.from(tracks.current.keys()).forEach((id) => {
+      if (!seen.has(id)) {
+        tracks.current.delete(id);
+        lastSampleHlc.current.delete(id);
+      }
+    });
+  }, [riders]);
+
+  useEffect(() => {
     const source = shapeSourceRef.current as unknown as
       | { setNativeProps?: (props: { shape?: unknown }) => void }
       | null;
-    if (!source || typeof source.setNativeProps !== 'function') return;
-    const features = Array.from(riders.entries())
-      .map(([riderId, entry]) => {
-        const loc = entry.location;
-        if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return null;
-        const rider: GroupRider = {
-          user_id: riderId,
-          lat: loc.lat,
-          lng: loc.lng,
-          bearing: loc.heading_deg ?? 0,
-        };
-        const props = enrich(riderId, rider) as Record<string, unknown>;
-        return {
-          type: 'Feature' as const,
-          id: riderId,
-          geometry: { type: 'Point' as const, coordinates: [loc.lng, loc.lat] },
-          properties: { rider_id: riderId, bearing: rider.bearing, ...props },
-        };
-      })
-      .filter((f): f is NonNullable<typeof f> => f != null);
-    source.setNativeProps({ shape: { type: 'FeatureCollection', features } });
-    noteCrewPaint();
-    mark('riders-paint-end');
-  }, [riders, enrich]);
+    paintRef.current = () => {
+      const s = shapeSourceRef.current as unknown as
+        | { setNativeProps?: (props: { shape?: unknown }) => void }
+        | null;
+      if (!s || typeof s.setNativeProps !== 'function') return;
+      const now = Date.now();
+      const speaking = speakingPeerIds;
+      const features = Array.from(riders.entries())
+        .map(([riderId, entry]) => {
+          const loc = entry.location;
+          if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return null;
+          const track = tracks.current.get(riderId);
+          const pos = track ? track.at(now) : { lat: loc.lat, lng: loc.lng };
+          const rider: GroupRider = {
+            user_id: riderId,
+            lat: pos.lat,
+            lng: pos.lng,
+            bearing: Number.isFinite(loc.heading_deg) ? loc.heading_deg : 0,
+          };
+          const props = enrich(riderId, rider) as Record<string, unknown>;
+          const isSpeaking = speaking.includes(riderId);
+          const heading = Number.isFinite(loc.heading_deg)
+            ? loc.heading_deg
+            : Number.isFinite((props as any).heading_deg)
+              ? (props as any).heading_deg
+              : 0;
+          return {
+            type: 'Feature' as const,
+            id: riderId,
+            geometry: { type: 'Point' as const, coordinates: [pos.lng, pos.lat] },
+            properties: {
+              rider_id: riderId,
+              bearing: rider.bearing,
+              heading_deg: heading,
+              speaking: isSpeaking ? 1 : 0,
+              z: isSpeaking ? 1 : 0,
+              ...props,
+            },
+          };
+        })
+        .filter((f): f is NonNullable<typeof f> => f != null);
+      // Speaking riders on top (drawn last) to satisfy "speaking > others".
+      features.sort((a, b) => (Number(a.properties.speaking) || 0) - (Number(b.properties.speaking) || 0));
+      mark('riders-paint-start');
+      s.setNativeProps({ shape: { type: 'FeatureCollection', features } });
+      noteCrewPaint();
+      mark('riders-paint-end');
+    };
+  }, [riders, enrich, speakingPeerIds]);
+
+  useEffect(() => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => {
+      paintRef.current();
+    }, RENDER_INTERVAL_MS);
+    paintRef.current();
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
 
   const onPress = useCallback(
     (event: { features?: Array<{ properties?: unknown }> }) => {
@@ -359,16 +420,10 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
 
   return (
     <>
-      {/*
-        No `shape` prop: React must never touch the source data — the gateway
-        paints it (positions, LERP) and the hook pushes it with setNativeProps.
-      */}
       <MapLibreGL.ShapeSource
         id="rider-markers"
         ref={shapeSourceRef}
-        // MapLibre RN crashes when a ShapeSource has no shape/url (GeoJsonSource with a null
-        // url). The riders are painted imperatively right after, so start from an empty
-        // FeatureCollection instead of nothing.
+        // Stable initial shape (never re-applied): A4 paints imperatively at ≤30 Hz.
         shape={EMPTY_FEATURE_COLLECTION as any}
         onPress={onPress}
       >
@@ -379,12 +434,12 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
             circleColor: ['get', 'markerColor'],
             circleStrokeWidth: RING_WIDTH,
             circleStrokeColor: ['get', 'ringColor'],
+            circleSortKey: ['get', 'z'] as any,
           }}
         />
         {/*
-          One symbol layer for every rider: the avatar graphic is resolved per
-          feature from the rider's own live profile id, the initials come from
-          their live name. No per-rider layer, no hardcoded image list.
+          Upright avatar (A4): icon/initials never rotate with heading. The
+          heading is shown by a separate arrow layer below.
         */}
         <MapLibreGL.SymbolLayer
           id="rider-avatars"
@@ -396,6 +451,21 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
             textSize: 11,
             textColor: ['get', 'initialsColor'] as any,
             textAllowOverlap: true,
+            symbolSortKey: ['get', 'z'] as any,
+          }}
+        />
+        <MapLibreGL.SymbolLayer
+          id="rider-headings"
+          style={{
+            textField: '▲',
+            textSize: 10,
+            textColor: ['get', 'initialsColor'] as any,
+            textRotate: ['get', 'heading_deg'] as any,
+            textOffset: [0, -2.4],
+            textAnchor: 'center',
+            textAllowOverlap: true,
+            textIgnorePlacement: true,
+            symbolSortKey: ['get', 'z'] as any,
           }}
         />
         <MapLibreGL.SymbolLayer
@@ -410,6 +480,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
             textHaloColor: colors.bg,
             textHaloWidth: 2,
             textAllowOverlap: true,
+            symbolSortKey: ['get', 'z'] as any,
           }}
         />
       </MapLibreGL.ShapeSource>

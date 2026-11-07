@@ -963,67 +963,62 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             pitch: FOLLOW_PITCH,
           } : undefined}
         />
-        {/* Own navigator: the SAME native location the follow camera tracks, drawn as
-            GL circles. Sharing one source with the camera is what stops the avatar from
-            drifting on screen (our EKF fix and the platform fix are metres apart). */}
-        {/* Own navigator: GL circles on the EKF-filtered fix — the same fix the camera
-            follows. Stable at rest (dead-band below), no raw-GPS jitter, no swim. */}
-        {lastValidLocation ? (
-          <MapLibreGL.ShapeSource id="own-avatar-source" shape={ownAvatarPoint as any}>
-            {/* A3: accuracy halo in real metres (refreshed per zoom, latitude-aware). */}
-            {ownAccuracyM > 0 ? (
+        {/* Layer 1 — map overlays. A4 z-order (GL): crew < own; speaking > others
+            is handled inside the crew layer. SOS markers are native MarkerViews. */}
+        <MapErrorBoundary>
+          <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
+          {lastValidLocation ? (
+            <MapLibreGL.ShapeSource id="own-avatar-source" shape={ownAvatarPoint as any}>
+              {/* A3: accuracy halo in real metres (refreshed per zoom, latitude-aware). */}
+              {ownAccuracyM > 0 ? (
+                <MapLibreGL.CircleLayer
+                  id="own-accuracy-halo"
+                  style={{
+                    circleRadius: ownHaloRadius(ownAccuracyM) as any,
+                    circleColor: ownLook.ring,
+                    circleOpacity: 0.18,
+                    circlePitchAlignment: 'map',
+                  }}
+                />
+              ) : null}
+              {/* "You" ring, then the avatar disc from the shared look table. */}
               <MapLibreGL.CircleLayer
-                id="own-accuracy-halo"
+                id="own-you-ring"
                 style={{
-                  circleRadius: ownHaloRadius(ownAccuracyM) as any,
-                  circleColor: ownLook.ring,
-                  circleOpacity: 0.18,
+                  circleRadius: 13,
+                  circleColor: 'transparent',
+                  circleStrokeWidth: 3,
+                  circleStrokeColor: '#FFFFFF',
                   circlePitchAlignment: 'map',
                 }}
               />
-            ) : null}
-            {/* "You" ring, then the avatar disc from the shared look table. */}
-            <MapLibreGL.CircleLayer
-              id="own-you-ring"
-              style={{
-                circleRadius: 13,
-                circleColor: 'transparent',
-                circleStrokeWidth: 3,
-                circleStrokeColor: '#FFFFFF',
-                circlePitchAlignment: 'map',
-              }}
-            />
-            <MapLibreGL.CircleLayer
-              id="own-avatar-core"
-              style={{
-                circleRadius: 9,
-                circleColor: ownLook.fill,
-                circleStrokeWidth: 2,
-                circleStrokeColor: ownLook.ring,
-                circlePitchAlignment: 'map',
-              }}
-            />
-            {/* A3: heading chevron — map-relative rotation, so it points where the
-                rider is heading on screen at any camera bearing. */}
-            <MapLibreGL.SymbolLayer
-              id="own-heading-chevron"
-              style={{
-                textField: '▲',
-                textSize: 11,
-                textColor: ownLook.text,
-                textRotate: ['get', 'heading'] as any,
-                textOffset: [0, -1.7],
-                textAnchor: 'center',
-                textAllowOverlap: true,
-                textIgnorePlacement: true,
-              }}
-            />
-          </MapLibreGL.ShapeSource>
-        ) : null}
-        {/* Layer 1 — map overlays, behind one boundary so a throwing overlay
-            cannot take the map (or the ride) down. */}
-        <MapErrorBoundary>
-          <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
+              <MapLibreGL.CircleLayer
+                id="own-avatar-core"
+                style={{
+                  circleRadius: 9,
+                  circleColor: ownLook.fill,
+                  circleStrokeWidth: 2,
+                  circleStrokeColor: ownLook.ring,
+                  circlePitchAlignment: 'map',
+                }}
+              />
+              {/* A3: heading chevron — map-relative rotation, so it points where the
+                  rider is heading on screen at any camera bearing. */}
+              <MapLibreGL.SymbolLayer
+                id="own-heading-chevron"
+                style={{
+                  textField: '▲',
+                  textSize: 11,
+                  textColor: ownLook.text,
+                  textRotate: ['get', 'heading'] as any,
+                  textOffset: [0, -1.7],
+                  textAnchor: 'center',
+                  textAllowOverlap: true,
+                  textIgnorePlacement: true,
+                }}
+              />
+            </MapLibreGL.ShapeSource>
+          ) : null}
           <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />
           <SosOverlayMapLayer groupId={groupId} userId={userId ?? undefined} onSosEventsChange={onSosEventsChange} />
           <RouteOverlay groupId={groupId} />

@@ -36,8 +36,8 @@ export const MAP_FLAGS = {
   'tracking.headingQ4': true,
   /** M3: screen-fixed own marker while following. */
   'own.overlayMarker': false,
-  /** M4: motion-track driven crew layer. */
-  'crew.motion': false,
+  /** M4/A4: motion-track driven crew layer (≤30 Hz, separate heading arrow). */
+  'crew.motion': true,
   /** M5: speed-adaptive zoom and maneuver boost. */
   'nav.zoom': false,
   /** M5: voice guidance. */

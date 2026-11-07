@@ -18,9 +18,9 @@ A `[x]` means implemented **and** its stated gate passed.
       (S6/S11/S15 pass, G1–G3 pass, liveFlow 35/35).
 - [x] **A3** Own marker, layer mode only: `riderMarkerLook` avatar, heading chevron,
       accuracy halo, "you" ring; delete the old puck layers; solo shows only this.
-- [ ] **A4** Crew layer: one ShapeSource ≤30 Hz via motionTrack, upright avatar + separate
-      heading arrow, z-order own > SOS > speaking > others, states preserved, no slide-in
-      on the first sample, snap on reconnect.
+- [x] **A4** Crew layer: one ShapeSource ≤30 Hz via MotionTrack (per rider), upright avatar
+      + separate heading arrow, z-order own > speaking > others (GL) + SOS native on top;
+      states preserved, first sample no slide-in, snap on reconnect. `crew.motion` ON.
 - [ ] **A5** Foreground service for active rides (dependency check first; record and skip
       if it fails) so GPS and the 1 Hz tick survive screen-off.
 - [ ] **A6** `gpsWeak` chip + dead-reckoning wiring (`nav.gpsWeak`).

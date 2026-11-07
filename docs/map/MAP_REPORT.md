@@ -749,3 +749,9 @@ One ShapeSource, four layers, all from the shared `NavState`: **accuracy halo** 
 **Validation:** `mapScreen` + `liveFlow` 55/55, tsc + lint clean. `riderMarker.test.tsx` still fails — pre-existing (confirmed on a clean stash), unrelated to the own marker.
 
 **Device: UNVERIFIED** (no install).
+
+### A4 — crew layer (MotionTrack, ≤30 Hz)
+
+One `rider-markers` ShapeSource painted imperatively at ≤30 Hz (33 ms). Each rider has a `MotionTrack` (first sample no slide-in, >150 m gap snaps/reconnect); positions come from the live riders store. Upright avatar (icon/initials) + separate `rider-headings` arrow (`textRotate: heading_deg`). `crew.motion` ON; GL order crew < own; speaking > others via `symbol-sort-key`/draw order; SOS remains native MarkerViews. All marker states, SOS/far/speaking looks, names, profiles, uplink and info card preserved.
+
+**Validation:** `riderMarker` 11/11, `mapScreen`+`liveFlow`+`useGroupRideSocket` 73/73, tsc clean, lint 0 errors. **Device: UNVERIFIED.**

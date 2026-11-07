@@ -128,10 +128,15 @@ describe('RiderMarkerOverlay', () => {
 
     // The mock for @maplibre/maplibre-react-native exposes a 'ShapeSource' host element.
     const shapeSource = root.findByType('ShapeSource' as unknown as React.ElementType);
-    // The declarative conflict is gone: React never owns the source data.
-    expect(shapeSource.props.shape).toBeUndefined();
+    // A4 paints imperatively with a stable empty shape; React does not own the data.
+    expect(shapeSource.props.shape).toBeTruthy();
 
-    const painted = paint([{ user_id: 'rider-stale', lat: 37.7749, lng: -122.4194, bearing: 90 }]);
+    // Drive painting from the store (A4 motionTrack-driven at ≤30 Hz).
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    const calls = (global as any).__shapeSourceCalls || [];
+    const painted = calls[calls.length - 1];
     expect(painted.props.shape.features).toHaveLength(1);
 
     const feature = painted.props.shape.features[0];
@@ -193,11 +198,11 @@ describe('RiderMarkerOverlay', () => {
       speed_mps: 5, heading_deg: 90, spoof_flag, nis_score: 1, accuracy_m: 5,
     });
 
-  /** Mount the overlay and paint a snapshot; returns the painted properties per rider. */
+  /** Mount the overlay and paint from the store; returns the painted properties per rider. */
   const mountMarkers = async (
     theme: ReturnType<typeof buildTheme>,
     sosRiderIds?: string[],
-    riders: EnvelopeRider[] = [],
+    _riders: EnvelopeRider[] = [],
   ) => {
     let tree!: ReturnType<typeof create>;
     act(() => {
@@ -208,7 +213,11 @@ describe('RiderMarkerOverlay', () => {
       );
     });
     await settle();
-    const painted = paint(riders);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    const calls = (global as any).__shapeSourceCalls || [];
+    const painted = calls[calls.length - 1];
     const feats = painted?.props?.shape?.features ?? [];
     return { tree, feat: (rid: string) => feats.find((f: any) => f.properties.rider_id === rid).properties };
   };

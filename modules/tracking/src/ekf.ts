@@ -494,9 +494,15 @@ export class Ekf {
     const sinHeading = Math.sin(headingRad);
     const cosLat = Math.cos(latRad);
 
-    this.lat += (this.speed * dt * cosHeading) / METERS_PER_DEGREE_LAT;
-    this.lng += (this.speed * dt * sinHeading) / (METERS_PER_DEGREE_LAT * cosLat);
-    this.speed += accelForward * dt;
+    // Item 2 / G6: integrate position with the AVERAGE of the pre- and post-step
+    // speed (trapezoid) when the vehicle model is on. The old order advanced with
+    // the pre-update speed and then added the acceleration, which overshoots a
+    // braking rider by |a|*dt²/2 (1.5 m at 3 m/s²) and undershoots a launch.
+    const vNext = this.speed + accelForward * dt;
+    const vInt = this._vehicleModel ? (this.speed + vNext) / 2 : this.speed;
+    this.lat += (vInt * dt * cosHeading) / METERS_PER_DEGREE_LAT;
+    this.lng += (vInt * dt * sinHeading) / (METERS_PER_DEGREE_LAT * cosLat);
+    this.speed = vNext;
     this.heading += headingRate * dt;
     this._normaliseState();
 

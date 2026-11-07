@@ -78,6 +78,10 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 
 ## D — metrics and realism
 
+- [x] **2** G6 stop overshoot: **2.3 m IMU / 0.0 m no-IMU** (gate ≤3). Fixed the S3 truth
+      (it moved backwards after the stop), the chase prediction (average speed + decel
+      cutoff) and `Ekf.predict` (trapezoid under `tracking.vehicleModel`).
+
 - [x] **D1a** motionTrack isolated diagnosis (constant/launch/brake/stale/jitter) — done.
 - [x] **D1b** bounded repair: measured gap + factor 1.0 in navState (crew keeps 0.8) — done.
 - [x] **D1c** S6 real parallel-road test: captured 20 m for 11/12 s, 1 s release — **FAIL**, pipeline OFF.

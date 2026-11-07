@@ -621,3 +621,17 @@ Five changes since the last installed APK had no kill switch. All are now flags,
 **Validation** (`modules/tracking/test/escapeHatches.test.ts`, 5/5): real dt 2 s vs nominal 1 s observed at `predict`; a 50 m fix dropped vs fused; heading variance growth differs by exactly the Q delta; speed-Q growth ratio 2× at 15 m/s vs flat; a steady 20 m offset flags on NIS alone (tick 3) and never flags with the gate. Tracking suite **180/180**.
 
 **Mock-location detection is not gated:** the `mocked` provider path still rejects the fix regardless of `cleanInput`.
+
+### Item 2 — G6 stop overshoot (and a scenario bug that inflated every S3 number)
+
+**G6 result with `navState` factor 1.0:** stop overshoot **IMU 2.3 m, no-IMU 0.0 m** (gate ≤ 3 m) — **PASS**. Max ahead elsewhere 12.3 m at the first tick (startup, no velocity history) and max behind 9.3 / 59.5 m (the C1 along-track lag; no-IMU is worse because prediction is off and the puck trails a stale fix).
+
+**Three real causes found, in order:**
+
+1. **Scenario bug (test fixture, not production):** `stopAndGo` extrapolated its deceleration parabola *past* the stop, so for the last 5 s of S3 the "stopped" rider moved **backwards** at up to 12 m/s. Every S3 along-track number to date (including the 48.8 m C1 gate and the D1 12.8 m) was measured against a truth that reversed. Clamped at s = 20 (parked). S3-based numbers below are re-measured.
+2. **Motion model overshoot:** the chase extrapolated with the *current* speed. It now uses the average of the last two samples and predicts nothing when the deceleration is below `PRED_DECEL_CUTOFF` — physically the constant-acceleration position.
+3. **Integration order (under `tracking.vehicleModel`):** `Ekf.predict` advanced position with the pre-update speed and then applied the acceleration, overshooting a braking rider by `|a|·dt²/2`. Now trapezoidal (`(v + v+adt)/2 · dt`). This is the C1-F hypothesis, finally justified by the G6 measurement rather than speculation.
+
+**Harness:** the IMU is now fed the real longitudinal acceleration for the interval the next tick integrates (it was `pushImu(0, 0)` — telling the filter a braking rider was still at full speed).
+
+**Re-measured D1 (post-fix):** holdFix ON still has **0** truth-criterion violations in all four runs; OFF now has 1 (S3 imu) and 3 (S3 noimu) with 51–60 m catch-ups. `tracking.holdFix` stays ON.

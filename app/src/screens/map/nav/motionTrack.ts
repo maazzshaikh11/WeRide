@@ -42,6 +42,7 @@ export class MotionTrack {
   private durationMs = 0;
   /** -1 = no sample yet (0 is a valid clock value under fake timers). */
   private lastSampleAt = -1;
+  private lastSpeed = 0;
   private primed = false;
 
   /** True once a sample has been shown (the caller can skip the fade-in). */
@@ -59,7 +60,13 @@ export class MotionTrack {
     );
     const predMax = opts.predMaxM ?? T.CREW_PRED_MAX_M;
     const dtS = interval / 1000;
-    const distM = Math.min(s.speed * dtS * (opts.factor ?? T.PRED_FACTOR), predMax);
+    // G6: extrapolate with the AVERAGE speed of the last interval, not the current
+    // one. At constant speed the two are equal; while braking the current speed
+    // alone overshoots (measured 3.9 m at 3 m/s²). A strong deceleration predicts
+    // nothing at all — the rider is about to stop, not to keep the old speed.
+    const decel = (s.speed - this.lastSpeed) / dtS;
+    const vPred = decel < T.PRED_DECEL_CUTOFF ? 0 : (s.speed + this.lastSpeed) / 2;
+    const distM = Math.min(vPred * dtS * (opts.factor ?? T.PRED_FACTOR), predMax);
     const rad = (s.heading * Math.PI) / 180;
     const target = {
       lat: s.lat + (distM * Math.cos(rad)) / M_PER_DEG_LAT,
@@ -93,6 +100,7 @@ export class MotionTrack {
     // where we already are needs no chase at all (a parked bike must not "move").
     const needsChase = meters(current, target) > 0.01;
     this.durationMs = !needsChase ? 0 : jumpM > T.CREW_SNAP_M ? 300 : interval;
+    this.lastSpeed = s.speed;
     this.lat = current.lat;
     this.lng = current.lng;
   }
@@ -125,6 +133,7 @@ export class MotionTrack {
     this.startedAt = now;
     this.durationMs = 0;
     this.lastSampleAt = now;
+    this.lastSpeed = 0;
   }
 }
 

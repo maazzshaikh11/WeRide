@@ -17,11 +17,16 @@ export const PARALLEL_ROUTE: Array<[number, number]> = ROUTE.map(([lat, lng]) =>
 
 const straight = (speed: number): Motion => (t) => ({ ...north((t / 1000) * speed), speed, heading: 0 });
 
-/** Stop-and-go: 0 → 15 → 0 over 20 s (S3, S6, S7). */
+/** Stop-and-go: 0 → 15 → 0 over 20 s, then PARKED (S3, S6, S7).
+ *  The parabola is clamped at s=20: without the clamp the "stopped" rider moved
+ *  BACKWARDS for the last 5 s of S3, which inflated every along-track error
+ *  measured on that scenario (found in item 2 / G6). */
 const stopAndGo: Motion = (t) => {
   const s = t / 1000;
-  const v = s < 5 ? 3 * s : s < 15 ? 15 : Math.max(0, 15 - 3 * (s - 15));
-  const distance = s < 5 ? 1.5 * s * s : s < 15 ? 37.5 + 15 * (s - 5) : 187.5 + 15 * (s - 15) - 1.5 * (s - 15) ** 2;
+  const ss = Math.min(s, 20);
+  const v = ss < 5 ? 3 * ss : ss < 15 ? 15 : Math.max(0, 15 - 3 * (ss - 15));
+  const distance =
+    ss < 5 ? 1.5 * ss * ss : ss < 15 ? 37.5 + 15 * (ss - 5) : 187.5 + 15 * (ss - 15) - 1.5 * (ss - 15) ** 2;
   return { ...north(distance), speed: v, heading: 0 };
 };
 

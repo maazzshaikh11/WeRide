@@ -646,6 +646,17 @@ export class TrackingService {
       this._published = { lat: p.lat, lng: p.lng };
       return p;
     }
+    // G6: only a FORWARD step is capped. A correction back toward the rider —
+    // or any step that is not along the current heading — must be allowed to
+    // complete, otherwise an overshoot created by one prediction can never be
+    // corrected: it is re-capped every tick and the puck ratchets ahead (measured
+    // 15 m ahead of a stopped rider in S3).
+    const headingRad = (p.headingDeg * Math.PI) / 180;
+    const forward = (p.lat - this._published.lat) * Math.cos(headingRad) + (p.lng - this._published.lng) * Math.sin(headingRad) * Math.cos((p.lat * Math.PI) / 180);
+    if (forward <= 0) {
+      this._published = { lat: p.lat, lng: p.lng };
+      return p;
+    }
     const k = maxStep / d;
     this._published = {
       lat: this._published.lat + (p.lat - this._published.lat) * k,

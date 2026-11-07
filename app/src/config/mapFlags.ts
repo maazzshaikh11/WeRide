@@ -10,8 +10,10 @@ export const MAP_FLAGS = {
   'camera.controller': true,
   /** M1: compass button + north reset. */
   'camera.compass': true,
-  /** M2: snap/heading/prediction pipeline. */
-  'nav.pipeline': false,
+  /** M2: snap/heading/prediction pipeline for the camera and own marker.
+   *  ON after C4: S6 100 % not captured (noise-free) / 90 % noisy, S11 100 %
+   *  within 2.5 m, S15 0 captures, sweep 2.5x/8 s passes all three. */
+  'nav.pipeline': true,
   /** M2.3/M2.5-G7: bounded step + measurement while held.
    *  ON after D1: with holdFix the published step never exceeds the rider's real
    *  displacement (S3/S7, both IMU modes, 0 violations), and spoofs stay 0.

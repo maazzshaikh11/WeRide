@@ -87,6 +87,7 @@ import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
 import MapScreen from '../src/screens/map/MapScreen';
+import { setFlagOverride } from '../src/config/mapFlags';
 import { useAppStore } from '../src/store/appStore';
 import { useRidersStore } from '../src/store/ridersStore';
 import { useRouteStore } from '@routing/client/routeStore';
@@ -427,6 +428,8 @@ describe('controls, prefs and recording', () => {
     act(() => { jest.advanceTimersByTime(800); });
     mockSetCamera.mockClear();
     setOwn(north(5));
+    // The nav pipeline eases the puck toward the new fix over one interval.
+    act(() => { jest.advanceTimersByTime(1000); });
     expect(mockSetCamera).toHaveBeenCalled();
   });
   it('colours: Road palette', () => {
@@ -446,6 +449,11 @@ describe('controls, prefs and recording', () => {
  * crash), and a follow writer that re-snaps after another writer moved the camera.
  */
 describe('camera writers', () => {
+  // These pin the M1 camera contract (instant follow writes); the nav pipeline
+  // eases a 20 m correction over one interval by design, so it is off here and
+  // its own behaviour is covered by navState/navS6/navIntegration.
+  beforeEach(() => setFlagOverride('nav.pipeline', false));
+  afterEach(() => setFlagOverride('nav.pipeline', true));
   const ready = (t: ReactTestRenderer) => act(() => {
     (t.root.findAll((n) => (n.type as unknown as string) === 'MapView')[0].props as { onDidFinishLoadingMap: () => void }).onDidFinishLoadingMap();
   });

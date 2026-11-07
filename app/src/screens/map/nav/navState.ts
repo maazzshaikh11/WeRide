@@ -64,10 +64,14 @@ export class NavStateAdapter {
           { predMaxM: T.PRED_MAX_M, factor: 1 },
         );
         const at = this.track.at(nowMs);
+        // The camera aims at the chase TARGET (the predicted next position): at the
+        // fix instant `at(now)` is still the previous point, so aiming there would
+        // leave the camera a full interval behind — the S13 lag in another form.
+        const aim = this.track.targetPoint;
         this.state = {
           lat: at.lat,
           lng: at.lng,
-          target: at,
+          target: aim,
           heading: nav.heading,
           speed: Math.max(0, fix.speed_mps ?? 0),
           alongM: nav.alongM,

@@ -30,7 +30,10 @@ describe('NavStateAdapter', () => {
     const a = new NavStateAdapter();
     a.update(fix(0), ROUTE, 0);
     const s = a.update(fix(12, 35), ROUTE, 1000)!;
-    expect(Math.hypot((s.target.lat - s.lat) * 111_320, (s.target.lng - s.lng) * 111_320)).toBeLessThanOrEqual(T.PRED_MAX_M + 0.5);
+    // The camera target is the ONE prediction: it may sit at most PRED_MAX_M past
+    // the fix that produced it (never a second, compounded prediction).
+    const f = fix(12);
+    expect(Math.hypot((s.target.lat - f.lat) * 111_320, (s.target.lng - f.lng) * 111_320)).toBeLessThanOrEqual(T.PRED_MAX_M + 1);
   });
 
   it('a repeated identical fix does not restart the chase', () => {

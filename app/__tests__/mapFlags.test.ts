@@ -16,8 +16,9 @@ describe('map flags safety nets', () => {
       expect(flag(f)).toBe(false);
     }
     setSafeMode(false);
-    // Turning it off restores the declared defaults (these are ON in the table).
-    expect(flag('nav.pipeline')).toBe(false); // declared OFF until wired
+    // Turning it off restores the declared defaults.
+    expect(flag('nav.pipeline')).toBe(true); // wired in C4/A2
+    expect(flag('nav.voice')).toBe(false); // still unwired
   });
 
   it('s3: three exceptions inside 60 s disable the flag and log one line', () => {

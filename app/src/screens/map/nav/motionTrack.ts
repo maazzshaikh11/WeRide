@@ -116,6 +116,11 @@ export class MotionTrack {
     };
   }
 
+  /** The point the chase is heading for (the predictive target). */
+  get targetPoint(): LatLng {
+    return { lat: this.toLat, lng: this.toLng };
+  }
+
   /** True while the chase still has ground to cover. */
   moving(now: number): boolean {
     return this.primed && this.durationMs > 0 && now < this.startedAt + this.durationMs;

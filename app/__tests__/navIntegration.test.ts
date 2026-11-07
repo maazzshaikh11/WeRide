@@ -55,7 +55,9 @@ async function integrate(sc: Scenario, navOn: boolean) {
       );
       if (nav) {
         cam.follow({ lat: nav.target.lat, lng: nav.target.lng, heading: nav.heading });
-        targets.push({ t: clock.t, lat: nav.target.lat, lng: nav.target.lng });
+        // The DISPLAYED point is the chased marker position; the camera target is
+        // the one-interval prediction it animates to (not a second estimator).
+        targets.push({ t: clock.t, lat: nav.lat, lng: nav.lng });
       }
     } else {
       targets.push({ t: clock.t, lat: pub.lat, lng: pub.lng });

@@ -1196,9 +1196,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             setFollowPref(false);
             controllerRef.current?.setMode('FREE');
             logCameraEvent('gesture-off');
-            // Only a pan that interrupted navigation snaps back. Browsing the map
-            // (already in FREE / overview) keeps the rider's own view.
-            if (wasFollowing) armAutoReturn();
+            // A gesture takes the camera off follow and it STAYS off: the rider set
+            // this view with their fingers, so only the FOLLOW button brings the
+            // camera back. (A timer used to re-follow after 8 s, which yanked the
+            // view away mid-pan — reported from the field.) `wasFollowing` is kept
+            // for the log below and for callers that need the previous state.
+            void wasFollowing;
           }
         }}
       >

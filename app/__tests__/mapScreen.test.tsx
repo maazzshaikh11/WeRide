@@ -188,13 +188,20 @@ jest.mock('@app/store/ridersStore', () => {
     selectedRiderId: null,
     subscribe: jest.fn(),
     unsubscribe: jest.fn(),
+    removeRider: jest.fn(),
+    seedRiders: jest.fn(),
+    refreshStaleStates: jest.fn(),
+    clear: jest.fn(),
+    selectRider: jest.fn(),
   };
   const useRidersStore = (selector?: (s: unknown) => unknown) =>
     selector
       ? selector(state)
       : state;
   useRidersStore.getState = () => state;
-  return { useRidersStore };
+  // The store also exports this helper; mirror it so rideTracking's seed filter works.
+  const withoutOwnRider = (payloads: unknown[]) => payloads;
+  return { useRidersStore, withoutOwnRider };
 });
 jest.mock('@routing/client/deepLink', () => ({
   googleMapsDeepLink: jest.fn(() => 'https://maps.google.com'),

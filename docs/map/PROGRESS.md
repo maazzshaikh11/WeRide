@@ -39,6 +39,8 @@ backlog and must not be touched.
 - [x] **F3** map search/reverse via the server's Ola geocoder (`/geo/search`, `/geo/reverse`); Google kept, not called.
 - [x] **F5 (bug)** stale second "me": own rider filtered from crew seeds/echoes (`withoutOwnRider` + payload id check).
 - [x] **F4** `dist/WeRide-clean-2.apk` built from `e75cb60`, sha256 recorded; the riding APK is untouched.
+- [x] **F6** current location asks the OS with refinement (best of 3, ≤20 m) before the EKF fallback.
+- [x] **F7** a pan no longer auto-re-follows; only the FOLLOW button restores it.
 
 ## Backlog — do not touch
 

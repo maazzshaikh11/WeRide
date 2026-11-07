@@ -272,17 +272,21 @@ describe('geocode additions', () => {
   it('proximity biases results to a point', async () => {
     mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ features: [] }) });
     await geocodeSearchStrict('fuel station', 5, { proximity: { lat: 18.9, lng: 73.1 } });
-    // The first call is Photon (the OSM source), biased to the given point.
+    // F3: the server geocoder is asked first, with the proximity.
+    expect(mockFetch.mock.calls[0][0]).toContain('/geo/search');
     expect(mockFetch.mock.calls[0][0]).toContain('lat=18.9');
-    expect(mockFetch.mock.calls[0][0]).toContain('lon=73.1');
+    expect(mockFetch.mock.calls[0][0]).toContain('lng=73.1');
+    // The keyless OSM fallback is still biased to the same point.
+    expect(mockFetch.mock.calls[1][0]).toContain('lat=18.9');
     await geocodeSearchStrict('fuel station');
-    expect(mockFetch.mock.calls[2][0]).not.toContain('lat=18.9');
+    const later = mockFetch.mock.calls.slice(2).map((c) => String(c[0]));
+    expect(later.some((u) => u.includes('lat=18.9'))).toBe(false);
   });
   it('reverseGeocode returns a short place name, or null on failure', async () => {
-    // No Google key here, so the keyless OSM reverse source answers.
-    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ name: 'Bandra West' }) });
+    // F3: the server answers first; the keyless OSM reverse is the fallback.
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ label: 'Bandra West' }) });
     await expect(reverseGeocode(19.05, 72.83)).resolves.toBe('Bandra West');
-    expect(mockFetch.mock.calls[0][0]).toContain('nominatim.openstreetmap.org/reverse');
+    expect(mockFetch.mock.calls[0][0]).toContain('/geo/reverse');
     expect(mockFetch.mock.calls[0][0]).toContain('lat=19.05');
     mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ name: '' }) });
     await expect(reverseGeocode(1, 2)).resolves.toBeNull();

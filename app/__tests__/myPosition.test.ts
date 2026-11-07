@@ -35,7 +35,7 @@ describe('getMyPosition', () => {
     mockRequest.mockResolvedValue('granted');
   });
 
-  it('uses the live fix when it is recent', async () => {
+  it('asks the OS first, even when the live fix is recent (the EKF can be holding)', async () => {
     useRouteStore.setState({
       lastValidLocation: {
         rider_id: 'r1',
@@ -43,18 +43,52 @@ describe('getMyPosition', () => {
         timestamp_hlc: `${Date.now()}:0`,
         lat: 19.2,
         lng: 72.8,
-        speed_mps: 5,
+        speed_mps: 0,
         heading_deg: 90,
         spoof_flag: false,
         nis_score: 1,
         accuracy_m: 8,
       },
     });
+    fix(9, 19.25, 72.85);
+
+    const pos = await getMyPosition();
+
+    expect(pos).toEqual({ lat: 19.25, lng: 72.85 });
+    expect(getCurrentPosition).toHaveBeenCalled();
+  });
+
+  it('falls back to a fresh live fix when the OS cannot answer', async () => {
+    useRouteStore.setState({
+      lastValidLocation: {
+        rider_id: 'r1',
+        group_id: 'g1',
+        timestamp_hlc: `${Date.now()}:0`,
+        lat: 19.2,
+        lng: 72.8,
+        speed_mps: 0,
+        heading_deg: 90,
+        spoof_flag: false,
+        nis_score: 1,
+        accuracy_m: 8,
+      },
+    });
+    getCurrentPosition.mockImplementation((_ok: unknown, err: (e: unknown) => void) => err({ code: 3 }));
 
     const pos = await getMyPosition();
 
     expect(pos).toEqual({ lat: 19.2, lng: 72.8 });
-    expect(getCurrentPosition).not.toHaveBeenCalled();
+  });
+
+  it('refines a coarse first fix and keeps the most accurate sample', async () => {
+    let call = 0;
+    getCurrentPosition.mockImplementation((ok: (p: unknown) => void) => {
+      call += 1;
+      ok({ coords: { latitude: 19.0 + call * 0.01, longitude: 72.9, accuracy: call === 1 ? 80 : 12 } });
+    });
+    const pos = await getMyPosition();
+    expect(call).toBe(2); // the 80 m fix is refined into a 12 m one
+    expect(pos).toEqual({ lat: 19.02, lng: 72.9 });
   });
 
   it('does not use a stale live fix — it asks the platform instead', async () => {

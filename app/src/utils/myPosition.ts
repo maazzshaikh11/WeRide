@@ -41,17 +41,70 @@ export function isFreshFix(timestampHlc: string | undefined, nowMs: number = Dat
   return age >= 0 && age <= MAX_FIX_AGE_MS;
 }
 
-export async function getMyPosition(timeoutMs = 8000): Promise<Position | null> {
-  const known = useRouteStore.getState().lastValidLocation;
-  if (
-    known &&
-    Number.isFinite(known.lat) &&
-    Number.isFinite(known.lng) &&
-    isFreshFix(known.timestamp_hlc)
-  ) {
-    return { lat: known.lat, lng: known.lng };
+/**
+ * Ask the OS for the best current fix we can get quickly.
+ *
+ * `getCurrentPosition` gives one sample, and the first sample indoors or under a
+ * canopy is often 30-80 m off. Google-class behaviour is to refine: take up to
+ * three samples inside the timeout and keep the most accurate one, stopping early
+ * once a fix is good enough (<= GOOD_ACCURACY_M). `maximumAge: 0` forbids the
+ * cached position that made the old "current location" jump.
+ */
+export async function bestPlatformFix(timeoutMs = 6000): Promise<Position | null> {
+  const deadline = Date.now() + timeoutMs;
+  let best: (Position & { accuracyM: number }) | null = null;
+  for (let attempt = 0; attempt < 3 && Date.now() < deadline; attempt += 1) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 700));
+    const one = await new Promise<(Position & { accuracyM: number }) | null>((resolve) => {
+      const budget = Math.max(1200, Math.min(3000, deadline - Date.now()));
+      let done = false;
+      const finish = (p: (Position & { accuracyM: number }) | null) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(p);
+      };
+      const timer = setTimeout(() => finish(null), budget + 300);
+      try {
+        Geolocation.getCurrentPosition(
+          (pos: { coords: { latitude: number; longitude: number; accuracy?: number } }) => {
+            const accuracy = pos.coords.accuracy;
+            if (accuracy != null && Number.isFinite(accuracy) && accuracy > MAX_PLATFORM_ACCURACY_M) {
+              finish(null);
+              return;
+            }
+            finish({
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              accuracyM: accuracy != null && Number.isFinite(accuracy) ? accuracy : 999,
+            });
+          },
+          () => finish(null),
+          { enableHighAccuracy: true, timeout: budget, maximumAge: 0 },
+        );
+      } catch {
+        finish(null);
+      }
+    });
+    if (one && (!best || one.accuracyM < best.accuracyM)) best = one;
+    if (best && best.accuracyM <= GOOD_ACCURACY_M) break;
   }
+  return best ? { lat: best.lat, lng: best.lng } : null;
+}
 
+/** A fix at least this good ends the refinement early. */
+export const GOOD_ACCURACY_M = 20;
+
+/**
+ * "Use my current location" — the OS first, which is what Google Maps does.
+ *
+ * The old order preferred the app's own EKF fix whenever its timestamp was fresh.
+ * That timestamp is fresh every tick even while the stationary hold is freezing
+ * the published position, so the meeting point could be the place the rider was
+ * standing minutes ago. A fresh EKF fix is now only the fallback when the OS
+ * cannot answer.
+ */
+export async function getMyPosition(timeoutMs = 8000): Promise<Position | null> {
   // No location permission yet (a rider who joined with a code skipped the
   // onboarding's permission step): ask the OS — one native dialog — then try.
   try {
@@ -64,31 +117,14 @@ export async function getMyPosition(timeoutMs = 8000): Promise<Position | null> 
     return null;
   }
 
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (p: Position | null) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve(p);
-    };
-    const timer = setTimeout(() => finish(null), timeoutMs + 500);
-    try {
-      Geolocation.getCurrentPosition(
-        (pos: { coords: { latitude: number; longitude: number; accuracy?: number } }) => {
-          const accuracy = pos.coords.accuracy;
-          // A cached or network "fix" can be kilometres off: it is not a position.
-          if (accuracy != null && Number.isFinite(accuracy) && accuracy > MAX_PLATFORM_ACCURACY_M) {
-            finish(null);
-            return;
-          }
-          finish({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        },
-        () => finish(null),
-        { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 15_000 },
-      );
-    } catch {
-      finish(null);
-    }
-  });
+  const platform = await bestPlatformFix(Math.min(timeoutMs, 6000));
+  if (platform) return platform;
+
+  // The OS could not answer (no lock, GPS off): a very recent own fix is still
+  // better than nothing, and the caller labels it as a position, not a guess.
+  const known = useRouteStore.getState().lastValidLocation;
+  if (known && Number.isFinite(known.lat) && Number.isFinite(known.lng) && isFreshFix(known.timestamp_hlc)) {
+    return { lat: known.lat, lng: known.lng };
+  }
+  return null;
 }

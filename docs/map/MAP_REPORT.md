@@ -1122,3 +1122,15 @@ Both are auth'd and share the route rate-limit bucket (30/min per uid), return *
 3. Our own dot keeps coming only from the tracking state — one owner, one position.
 
 **Validation:** 3/3 `withoutOwnRider` tests; liveFlow 37/37, mapScreen 18/18, rideLifecycle 18/18; tsc + lint clean. **Device: UNVERIFIED** — the next build is the check.
+
+### Fix — "use my current location" (OS-first + refinement) and no auto re-follow after a pan
+
+**Why the meeting point was off compared to Google Maps.** Two compounding causes:
+1. **Wrong source first.** `getMyPosition` preferred the app's own EKF fix whenever its *timestamp* was fresh. The timestamp is fresh every tick even while the stationary hold freezes the published position, so the "current location" could be where the rider was standing minutes ago. Google reads the device.
+2. **One coarse sample.** Even when it asked the OS, it took a single `getCurrentPosition` sample with `maximumAge: 15 s` and accepted anything ≤100 m — indoors that is 30–80 m.
+
+**Fix:** the OS now comes first and is *refined* — up to three high-accuracy samples (`maximumAge: 0`) within 6 s, keeping the most accurate and stopping early at ≤20 m (`goodPlatformFix`). The fresh EKF fix is only the fallback when the OS cannot answer. A route requested from an accurate start begins at the rider, which is also why the puck now sits on the line instead of beside it.
+
+**Camera auto-return removed (reported from the field).** A pan no longer re-follows after 8 s; `setFollowPref(false)` sticks until the rider taps FOLLOW. GROUP's own 7 s overview and the rider-focus return are unchanged. Tests updated to pin the new rule (20 s after a pan: zero follow writes).
+
+**Validation:** `myPosition` 9/9 (OS-first, fallback, refinement keeping the best sample, permission paths), geocode/plan suites updated to F3's server-first contract, **full app suite 2021/2021**, tsc + lint clean.

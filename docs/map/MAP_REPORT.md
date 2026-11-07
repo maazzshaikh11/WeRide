@@ -1326,3 +1326,11 @@ Images are now requested at device pixels (cap 800) instead of dp: the old 317x1
 upscaled on a 2.75x screen. Thumbnails got their own 120/min bucket (a 50-ride log is 50 images on
 first pass, all cached by URL after that). Tests: app 5 (aspect, projection, URL, sampling), server
 297/297.
+
+### F21 — thumbnails everywhere, no truncation
+
+The live log list still drew `MapSketch` (the hero had the real image): a ride opened from the log
+looked like a different product. Every log card now uses the same `TicketMap` at 96 dp (5 per page,
+cached by URL). The LIVE pill was `Farid Seekh Kabab Center Run ∙ 1 rider` and truncated to `…`:
+it now uses the destination place (`Farid Seekh Kabab Center ∙ 1 rider`), falling back to the ride
+name. 145/145 across log/recap, crew, live and ticket suites.

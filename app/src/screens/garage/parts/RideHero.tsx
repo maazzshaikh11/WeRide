@@ -126,7 +126,7 @@ export default function RideHero(p: RideHeroProps) {
         <Ticket dark testID="hero-live" header={header ? <RoadThemed>{header}</RoadThemed> : undefined}>
           <RoadThemed>
             <LiveBody
-              pill={`${ride.name} ∙ ${count} ${riding > 0 ? 'riding' : count === 1 ? 'rider' : 'riders'}`}
+              pill={`${to ?? ride.name} ∙ ${count} ${riding > 0 ? 'riding' : count === 1 ? 'rider' : 'riders'}`}
               roles={roles}
               onRejoin={p.onRejoin}
             />

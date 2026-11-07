@@ -14,7 +14,8 @@ import { usePrefsStore } from '../../store/prefsStore';
 import { useSessionStore } from '../../store/sessionStore';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { CAP } from '../../theme/textPolicy';
-import { Bars, Button, Card, CenterLine, FadeIn, Icon, MapSketch, PressableScale, Screen, SectionLabel, Skeleton, pointsFromFlat } from '../../ui';
+import { Bars, Button, Card, CenterLine, FadeIn, Icon, PressableScale, Screen, SectionLabel, Skeleton, pointsFromFlat } from '../../ui';
+import TicketMap from './parts/TicketMap';
 import { usePlanDraftStore } from '../../store/planDraftStore';
 import { formatHours, formatRideDate, hasTogetherData, logTotals, seasonLabel, weeklyKm } from '../../utils/logStats';
 import { distanceUnit, formatDistance, formatDuration, toUnitDistance } from '../../utils/units';
@@ -48,7 +49,7 @@ function RideCard({ log, units, index, onPress }: { log: RideLog; units: 'km' | 
         accessibilityHint="Opens the ride recap"
         testID={`log-card-${log.ride_id}`}
       >
-        <MapSketch points={points} height={96} pad={22} />
+        <TicketMap points={points} height={96} />
         <View style={s.body}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={type.h3} numberOfLines={2}>{log.name}</Text>

@@ -88,6 +88,7 @@ export class MotionTrack {
       this.startedAt = now;
       this.durationMs = 0;
       this.lastSampleAt = now;
+      this.lastSpeed = s.speed; // the next interval's average starts from here
       return;
     }
 

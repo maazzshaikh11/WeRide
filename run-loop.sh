@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# run-loop.sh  (repo root). Stops after Phase A so you can test on the phone.
+# Usage: MODEL=provider/model VARIANT=high caffeinate -i ./run-loop.sh
 set -o pipefail
+[ -z "$MODEL" ] && { echo "Set MODEL=provider/model first (opencode models)"; exit 1; }
+VARIANT_ARGS=""; [ -n "$VARIANT" ] && VARIANT_ARGS="--variant $VARIANT"
+STALL=0; PREV=-1
 for i in $(seq 1 25); do
   A=$(grep -cE '^\s*- \[ \]\s*[*`]*A[0-9]' docs/map/PROGRESS.md)
   TOTAL=$(grep -cE '^\s*- \[ \]' docs/map/PROGRESS.md)
-  echo "== run $i | phase A open: $A | total open: $TOTAL =="
-  if [ "$A" -eq 0 ]; then echo "Phase A done. Check PROGRESS.md."; break; fi
-  opencode run --auto "Read docs/map/FINISH_PLAN.md and docs/map/PROGRESS.md. Do the next unchecked items per the rules. No questions." \
+  echo "== run $i | model $MODEL $VARIANT | phase A open: $A | total open: $TOTAL =="
+  [ "$A" -eq 0 ] && { echo "Phase A done. Check PROGRESS.md."; break; }
+  if [ "$TOTAL" -eq "$PREV" ]; then STALL=$((STALL+1)); else STALL=0; fi
+  [ "$STALL" -ge 3 ] && { echo "No progress in 3 runs. Stopping."; break; }
+  PREV=$TOTAL
+  opencode run --auto -m "$MODEL" $VARIANT_ARGS "Read docs/map/FINISH_PLAN.md and docs/map/PROGRESS.md. Do the next unchecked items per the rules. No questions." \
     2>&1 | tee -a docs/map/loop.log || sleep 30
+  (cd app && npx tsc --noEmit) || { echo "tsc failed: tree is broken. Stopping."; break; }
 done

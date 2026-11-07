@@ -74,3 +74,28 @@ never mounts and no simulator code runs. It is **not byte-absent**; a truly stri
 needs a separate Gradle flavor that excludes the module — not done here.
 
 Tag: `release-candidate-1`.
+
+## Second clean build (F1–F3 + the stale-dot fix)
+
+Built from `e75cb60` with `ENABLE_MAP_SIM` removed and `MAP_DEBUG_LOG=false`; `app/.env`
+restored afterwards. **`WeRide-clean.apk` is unchanged** — this is an additional artifact.
+
+| file | size (bytes) | sha256 |
+|---|---|---|
+| `dist/WeRide-clean-2.apk` | 80 339 554 | `755484e9c68400b79aa9006520fe846ec2e062c8d95da6be717529c63e26de23` |
+
+What changed since `WeRide-clean.apk`:
+
+- **Auto day/night map style** (device-local sunrise/sunset) with a Settings choice:
+  Auto / Light / Dark / App theme, default App theme.
+- **Saved places and recents**: Home/Work, favourites, last 10 destinations in Plan → Where;
+  long-press the map drops a pin and opens the Route step for it.
+- **Search through the server's Ola geocoder** (`/geo/search`, `/geo/reverse`); Google stays
+  in the code but is not called for map results.
+- **One "me" on the map**: the crew seed/echo of your own rider is dropped, so the stale
+  second own marker is gone.
+- Voice guidance is ON (it was already built; it now speaks).
+
+Same device checklist as above. Expect the second "me" to be gone; if a stale dot still
+appears, Diagnostics → Copy plus a screenshot is the fastest way to identify which layer
+painted it.

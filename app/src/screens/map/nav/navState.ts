@@ -51,6 +51,7 @@ export class NavStateAdapter {
           { lat: fix.lat, lng: fix.lng, speed: Math.max(0, fix.speed_mps ?? 0), heading: fix.heading_deg ?? 0 },
           route,
           nowMs,
+          fix.accuracy_m,
         );
         // Feed the SNAPPED point (not `nav.predicted`): one predictor only.
         // Use the MEASURED gap, not a fixed expected interval: forcing 1.5 s on a

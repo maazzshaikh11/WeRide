@@ -34,7 +34,16 @@ export const T = {
   ROUTE_BEARING_LOOKAHEAD_M: 20,
 
   // snap and off-route
-  SNAP_MAX_DIST_M: 25,
+  /** C4a: association radius = clamp(2.5 x accuracy, 10, 35) m. */
+  SNAP_MAX_DIST_M: 35,
+  SNAP_MIN_DIST_M: 10,
+  SNAP_ACCURACY_MULT: 2.5,
+  SNAP_DEFAULT_ACCURACY_M: 5,
+  /** C4b: reject a route association whose bearing differs by more than this. */
+  SNAP_HEADING_MAX_DEG: 35,
+  SNAP_HEADING_MIN_SPEED_MPS: 3,
+  /** C4c: dead-reckon along the route this long before releasing a deviation. */
+  SNAP_HOLD_MS: 8000,
   SNAP_BACK_WINDOW_M: 20,
   SNAP_FWD_MIN_M: 100,
   SNAP_FWD_SPEED_S: 4,

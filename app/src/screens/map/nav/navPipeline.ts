@@ -128,9 +128,15 @@ export class NavPipeline {
   private held = true;
   private lastSpeed = 0;
   private lastAt = 0;
+  /** C4c: monotonic time the current deviation started (0 = on route). */
+  private deviationSince = 0;
+  /** C4c: consecutive fixes inside the radius while released. */
+  private reSnapCount = 0;
+  /** False until the first fix: the first association snaps without hysteresis. */
+  private seen = false;
 
   /** One fix in, one display state out. `now` is monotonic ms. */
-  update(fix: NavFix, route: RoutePath | null, now: number): NavState {
+  update(fix: NavFix, route: RoutePath | null, now: number, accuracyM?: number): NavState {
     const dt = this.lastAt ? Math.max(0.001, (now - this.lastAt) / 1000) : 1;
     this.lastAt = now;
 
@@ -143,14 +149,60 @@ export class NavPipeline {
       const from = this.along >= 0 ? Math.max(0, this.along - T.SNAP_BACK_WINDOW_M) : 0;
       const to = this.along >= 0 ? this.along + fwd : Number.POSITIVE_INFINITY;
       const proj = projectWindow(route, cum, fix, from, to);
-      if (proj && proj.offM <= T.SNAP_MAX_DIST_M) {
-        onRoute = true;
-        this.along = proj.alongM;
-        point = proj.point;
-      } else if (proj && this.along < 0) {
-        // First fix: accept the windowless projection if it is close enough.
-        this.along = -1;
+      // C4a: association radius scales with the fix's own accuracy. A fixed 25 m
+      // captured a rider 20 m away on a parallel road; 2.5 x 5 m = 12.5 m does not.
+      const radius = Math.min(
+        T.SNAP_MAX_DIST_M,
+        Math.max(T.SNAP_MIN_DIST_M, T.SNAP_ACCURACY_MULT * (accuracyM ?? T.SNAP_DEFAULT_ACCURACY_M)),
+      );
+      // C4b: a rider crossing the route at ~90 degrees must not be pulled onto it
+      // just because they are within the radius. Only judge the course above
+      // walking pace, where the heading is meaningful.
+      const course = fix.heading;
+      const segBearing = proj ? routeBearing(route, cum, proj.alongM) : null;
+      const headingOk =
+        fix.speed < T.SNAP_HEADING_MIN_SPEED_MPS ||
+        segBearing == null ||
+        !Number.isFinite(course) ||
+        Math.abs(wrap180(segBearing - course)) <= T.SNAP_HEADING_MAX_DEG;
+      if (proj && proj.offM <= radius && headingOk) {
+        if (this.along < 0 && this.seen) {
+          // Released: re-snap only after consecutive fixes agree, so one noisy
+          // sample cannot yank the puck back onto the road.
+          this.reSnapCount += 1;
+          if (this.reSnapCount >= T.SNAP_REENTER_COUNT) {
+            this.along = proj.alongM;
+            point = proj.point;
+            onRoute = true;
+            this.deviationSince = 0;
+            this.reSnapCount = 0;
+          }
+        } else {
+          onRoute = true;
+          this.along = proj.alongM;
+          point = proj.point;
+          this.deviationSince = 0;
+          this.reSnapCount = 0;
+        }
+      } else if (this.along >= 0 && proj) {
+        // C4c: deviation beyond the radius. Keep the puck moving ALONG the route
+        // at the last good speed for up to SNAP_HOLD_MS — a multipath burst must
+        // not release it — then let it go.
+        if (this.deviationSince === 0) this.deviationSince = now;
+        if (now - this.deviationSince <= T.SNAP_HOLD_MS && fix.speed >= 1) {
+          this.along = Math.min(
+            cum[cum.length - 1],
+            this.along + fix.speed * Math.min(dt, T.SNAP_HOLD_MS / 1000),
+          );
+          point = alongPoint(route, cum, this.along) ?? point;
+          onRoute = true;
+        } else {
+          this.along = -1;
+          this.deviationSince = 0;
+        }
       } else {
+        // Never snapped (or no projection): stay free. The radius decides capture;
+        // a rider 20 m away on a parallel road is never pulled onto the route.
         this.along = -1;
       }
     } else {
@@ -192,6 +244,7 @@ export class NavPipeline {
       }
     }
 
+    this.seen = true;
     return {
       lat: point.lat,
       lng: point.lng,

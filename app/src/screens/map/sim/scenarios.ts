@@ -107,6 +107,18 @@ export const SINGLE: Scenario[] = [
     accuracyAt: (t) => 40 + ((Math.floor(t / 1000) % 3) * 20) / 2,
     measureLateral: true,
   }),
+  // S15 (C4): a road crossing the route at 90 degrees (flyover / junction). The
+  // rider passes within 5 m of the route line but is never on it.
+  base('S15 crossing road 90 deg', (t) => {
+    const s = t / 1000;
+    const across = 200; // crosses the route line at t = 10 s
+    return {
+      lat: north(across).lat + 0 * M_LAT,
+      lng: ORIGIN.lng + ((8 * s - 80) / (111_320 * Math.cos((ORIGIN.lat * Math.PI) / 180))),
+      speed: 8,
+      heading: 90,
+    };
+  }, { noiseM: 3, durationMs: 20_000, measureLateral: true }),
   base('S13 0 to 15 m/s in 4 s', launch, { noiseM: 5, durationMs: 20_000, measureLateral: true }),
 ];
 

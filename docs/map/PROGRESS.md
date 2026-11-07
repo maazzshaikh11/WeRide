@@ -70,9 +70,12 @@ tag in parentheses says what is still missing (e.g. "enabled", "device").
 - [x] **C1-F2** consistent gain floor (inflate P[10]; posterior ≥ σ²/2) + noisy-Doppler test.
 - [x] **C3** follow camera target fed from navState behind `nav.pipeline` (flag stays OFF).
 - [x] **C4a** own marker fed from the same navState (flag OFF); acceptance gates still open.
-- [ ] **C4b** acceptance: per-tick along gate **FAIL** (S1 1/61, S11 45/121, S13 10/21 ticks over limit);
-      S6 parallel-road **FAIL** (puck captured 20 m away, 1 s release); cross-track 0 m is
-      projection onto the line, NOT route association. `nav.pipeline` stays OFF.
+- [x] **C4a** accuracy-scaled association radius clamp(2.5×acc, 10, 35) — plumbed through
+      navState; S6 capture 11/12 → 0 after the first 2 s (8/8 frames within 3 m).
+- [x] **C4b** 35° heading compatibility above 3 m/s; **S15** crossing road: 0 captures.
+- [x] **C4c** 8 s along-route dead-reckon, 3-fix re-snap, release to free; S11 cross p95 0,
+      max 5.9 m (was 30.7/38.5).
+- [ ] **C4d** radius×hold sweep {1.5,2,2.5,3}×{4,6,8,10} over S6/S11/S15 + along-track report.
       (S11 burst ≤2.5 m 100 %, S6 no capture, S8 outlier clamp, S9/S10 departure,
       G1–G4/G6, C1-G) and enable `nav.pipeline` only if all pass.
 

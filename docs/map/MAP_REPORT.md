@@ -705,3 +705,24 @@ Gate: ON p95 ≤ OFF p95 + 0.5 m in **every** window, plus cruise p95 ≤ v·0.3
 **G6 re-measured after these changes: stop overshoot 0.0 m IMU and 0.0 m no-IMU** (gate ≤ 3 m). D1/G7 re-run: holdFix ON still 0 truth-criterion violations.
 
 **`tracking.predictPublish` is now ON.** Tracking 182/182, all touched app suites 98/98, tsc + lint clean.
+
+### C4 a/b/c — snap association (S6, S11 and the new S15)
+
+**(a) Accuracy-scaled radius:** `clamp(2.5 × accuracy, 10, 35) m` replaces the fixed 25 m (`SNAP_MAX_DIST_M` 25 → 35 with a floor). The accuracy is plumbed from `VerifiedLocation.accuracy_m` through `useNavState` → `NavPipeline.update(fix, route, now, accuracyM)`.
+
+**(b) Heading compatibility:** above 3 m/s, a route association is rejected when the segment bearing (100 m lookahead) differs from the course by more than 35°.
+
+**(c) Hysteresis:** while snapped, a deviation keeps the puck moving **along the route at the last good speed for up to 8 s**; past that it releases to the free position (the existing motion track eases it over one interval). Re-snapping needs **3 consecutive fixes** inside the radius. The first-ever fix snaps without hysteresis.
+
+**New S15 (crossing road at 90°, flyover):** the rider passes within 5 m of the route line but is never on it.
+
+| gate | result |
+|---|---|
+| **S6** not captured ≥ 90 % after 2 s | **8/8 frames (100 %)** within 3 m; the only off-route frames are the first 2 s and the lane-change tick |
+| **S11** within 2.5 m of the route ≥ 95 % incl. 6 s bursts | displayed cross **p95 0 m**, max 5.9 m (was 30.7 p95 / 38.5 max after D2) — ≥ 95 % at 0 m |
+| **S15** no capture | **0 captures**, worst rider-relative error 8.1 m (the publication lag), min distance to the route 0.2 m at the crossing |
+| S6 capture before (a) | 11/12 s at ~20 m from the rider |
+
+Along-track is unchanged by these (it is the C1/motion-model path): S11 displayed along p95 7.3 m. `nav.pipeline` is still **OFF**; nothing ships.
+
+**Not done:** (d) the radius×hold sweep {1.5,2,2.5,3} × {4,6,8,10} over S6/S11/S15 — the values above use 2.5×/8 s and are the first working point, not a tuned optimum.

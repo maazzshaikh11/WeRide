@@ -72,3 +72,17 @@ export function buildStaticMapUrl(params, apiKey, baseUrl = 'https://api.olamaps
   const base = String(baseUrl).replace(/\/+$/, '');
   return { url: `${base}/tiles/v1/styles/${STATIC_STYLE[styleKey]}/${shape}/${width}x${height}.png?${qs.toString()}` };
 }
+
+/** Satellite raster tile (Ola's only working satellite source; native up to z14). */
+export const SATELLITE_MAX_Z = 14;
+
+/** @returns the upstream tile URL, or null when z/x/y are out of range. */
+export function buildTileUrl(z, x, y, apiKey, baseUrl = 'https://api.olamaps.io') {
+  if (!Number.isInteger(z) || z < 0 || z > SATELLITE_MAX_Z) return null;
+  const max = 2 ** z;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= max || y >= max) return null;
+  const query =
+    'buffer=1&padding=2&url=%2Ftmp%2Fmosaic.json&pixel_selection=first&bidx=1&bidx=2&bidx=3&rescale=20,115';
+  const base = String(baseUrl).replace(/\/+$/, '');
+  return `${base}/tiles/raster/v1/mosaicjson/tiles/WebMercatorQuad/${z}/${x}/${y}@1x.png?${query}&api_key=${encodeURIComponent(apiKey)}`;
+}

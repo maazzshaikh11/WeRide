@@ -1,19 +1,23 @@
 /**
  * The map header of a ride ticket.
  *
- * A real **Ola Static Maps** image (fetched through our server so the key never reaches the
- * device) in bounds mode, with the route drawn on top by us: dark casing + brand line + start
- * and end dots. Drawing it ourselves keeps the route unmistakably ours (Ola's own path line is
- * the same orange as its roads) and crisp at every screen density.
+ * **Satellite imagery** (Ola's raster mosaic tiles, proxied so the key stays server-side), wide
+ * enough to show context around the ride, with the route drawn on top by us: dark casing + brand
+ * line + green start and red end dots.
  *
- * The requested bounds are expanded so their Mercator aspect matches the card, so the image
- * fills the card exactly and our projection lines up with the streets.
+ * Ola's own satellite *style* is broken for Static Maps (HTTP 500 — its style.json points at
+ * `/tmp/mosaic.json`), so the tiles are placed here instead: each card asks for the 2–6 tiles its
+ * bounds need, and each tile is cached by URL and reused across cards. Zoom is capped at z14, the
+ * deepest native satellite Ola serves.
  *
- * Fallback: the on-device `MapSketch` while the image loads, when signed out, or if it fails —
- * the card never shows a blank.
+ * The requested bounds are expanded so their Mercator aspect matches the card, so the mosaic and
+ * our route projection line up with the imagery.
+ *
+ * Fallback: the on-device `MapSketch` while tiles load, when signed out, or if they fail — the
+ * card never shows a blank.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, LayoutChangeEvent, PixelRatio, StyleSheet, View } from 'react-native';
+import { Image, LayoutChangeEvent, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Polyline } from 'react-native-svg';
 import { MapSketch } from '../../../ui';
 import { ROUTING_BASE_URL } from '../../../services/endpoints';
@@ -22,9 +26,12 @@ import { useTheme } from '../../../theme/ThemeProvider';
 import type { LatLng } from '../../../utils/mapFit';
 
 const MAX_POINTS = 50;
-const MAX_SIZE = 800; // server cap
+const TILE = 256;
+/** Ola returns 258 px tiles: a 1 px buffer on every side (buffer=1&padding=2). */
+const TILE_PAD = 1;
+const MAX_Z = 14; // deepest native satellite zoom Ola serves
 const MIN_SPAN = 5e-5; // ≈ 320 m: a short ride still reads as a map, not a street close-up
-const PAD = 1.25; // breathing room for the start / end dots
+const PAD = 1.7; // context around the route: start and destination sit inside the card
 
 export interface Bbox {
   minLng: number;
@@ -33,10 +40,22 @@ export interface Bbox {
   maxLat: number;
 }
 
+export interface Tile {
+  key: string;
+  z: number;
+  x: number;
+  y: number;
+  left: number;
+  top: number;
+  size: number;
+}
+
 const X = (lng: number) => (lng * Math.PI) / 180;
 const Y = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 const lngOf = (x: number) => (x * 180) / Math.PI;
 const latOf = (y: number) => ((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180) / Math.PI;
+/** Web Mercator row, 0 at the top of the world, 1 at the bottom. */
+const rowOf = (lat: number) => 0.5 - Y(lat) / (2 * Math.PI);
 
 /** Route bounds expanded so their Mercator aspect equals the card's (`width / height`). */
 export function routeBbox(points: LatLng[], aspect: number): Bbox | null {
@@ -60,15 +79,15 @@ export function routeBbox(points: LatLng[], aspect: number): Bbox | null {
   };
 }
 
-/** Project the route into card coordinates — the same linear Mercator fit the image uses. */
+/** Project the route into card coordinates — the same linear Mercator fit the tiles use. */
 export function projectRoute(points: LatLng[], box: Bbox, width: number, height: number): { x: number; y: number }[] {
   const minX = X(box.minLng);
-  const maxY = Y(box.maxLat);
   const spanX = X(box.maxLng) - minX || 1;
-  const spanY = maxY - Y(box.minLat) || 1;
+  const topY = rowOf(box.maxLat);
+  const spanY = rowOf(box.minLat) - topY || 1;
   return points.map((p) => ({
     x: ((X(p.lng) - minX) / spanX) * width,
-    y: ((maxY - Y(p.lat)) / spanY) * height,
+    y: ((rowOf(p.lat) - topY) / spanY) * height,
   }));
 }
 
@@ -82,19 +101,47 @@ export function sampleRoute(points: LatLng[]): LatLng[] {
   return sampled;
 }
 
-/** The proxy URL for one thumbnail. Exported for tests. */
-export function staticMapUrl(box: Bbox, widthPx: number, heightPx: number, scheme: 'light' | 'dark'): string | null {
-  if (widthPx < 50 || heightPx < 50) return null;
-  const bbox = [box.minLng, box.minLat, box.maxLng, box.maxLat].map((n) => n.toFixed(6)).join(',');
-  return `${ROUTING_BASE_URL}/staticmap?bbox=${bbox}&w=${Math.round(widthPx)}&h=${Math.round(heightPx)}&style=${scheme}`;
+/** Most tiles one card may fetch: beyond this, step the zoom down (sharper than a data blowout). */
+const MAX_TILES = 9;
+
+function tilesAt(box: Bbox, width: number, height: number, z: number): Tile[] {
+  const world = TILE * 2 ** z;
+  const left = ((box.minLng + 180) / 360) * world;
+  const right = ((box.maxLng + 180) / 360) * world;
+  const top = rowOf(box.maxLat) * world;
+  const bottom = rowOf(box.minLat) * world;
+  const scale = width / (right - left || 1);
+  const out: Tile[] = [];
+  for (let tx = Math.floor(left / TILE); tx <= Math.floor(right / TILE); tx++) {
+    for (let ty = Math.floor(top / TILE); ty <= Math.floor(bottom / TILE); ty++) {
+      out.push({
+        key: `${z}/${tx}/${ty}`,
+        z,
+        x: tx,
+        y: ty,
+        // Each image carries a 1 px buffer, so its first content pixel is one tile-pixel up-left.
+        left: (tx * TILE - TILE_PAD - left) * scale,
+        top: (ty * TILE - TILE_PAD - top) * scale,
+        size: (TILE + 2 * TILE_PAD) * scale,
+      });
+    }
+  }
+  return out;
+}
+
+/** The sharpest tiles covering `box` within the per-card budget, laid out in card coordinates. */
+export function satelliteTiles(box: Bbox, width: number, height: number): Tile[] {
+  if (!(width > 0) || !(height > 0)) return [];
+  let tiles = tilesAt(box, width, height, MAX_Z);
+  for (let z = MAX_Z - 1; z >= 6 && tiles.length > MAX_TILES; z--) tiles = tilesAt(box, width, height, z);
+  return tiles;
 }
 
 export default function TicketMap({ points, height = 158 }: { points: LatLng[]; height?: number }) {
-  const { colors, scheme } = useTheme();
+  const { colors } = useTheme();
   const [width, setWidth] = useState(0);
   const [token, setToken] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -110,16 +157,14 @@ export default function TicketMap({ points, height = 158 }: { points: LatLng[]; 
 
   const route = useMemo(() => sampleRoute(points), [points]);
   const box = useMemo(() => (width > 0 ? routeBbox(route, width / height) : null), [route, width, height]);
-
-  // Ask for device pixels (capped), not dp: the line and labels stay sharp.
-  const ratio = PixelRatio.get();
-  const pxW = width > 0 ? Math.min(MAX_SIZE, Math.round(width * ratio)) : 0;
-  const pxH = pxW > 0 ? Math.max(50, Math.round((pxW * height) / width)) : 0;
-
-  const uri = token && box && pxW > 0 ? staticMapUrl(box, pxW, pxH, scheme === 'dark' ? 'dark' : 'light') : null;
+  // Ask in device pixels: it picks a sharper zoom than the dp size would.
+  const tiles = useMemo(
+    () => (box && token ? satelliteTiles(box, width, height) : []),
+    [box, token, width, height],
+  );
   const overlay = useMemo(
-    () => (box && loaded ? projectRoute(route, box, width, height) : []),
-    [box, loaded, route, width, height],
+    () => (box && ready ? projectRoute(route, box, width, height) : []),
+    [box, ready, route, width, height],
   );
 
   const onLayout = (e: LayoutChangeEvent) => {
@@ -127,10 +172,10 @@ export default function TicketMap({ points, height = 158 }: { points: LatLng[]; 
     if (w > 0 && Math.abs(w - width) > 2) setWidth(w);
   };
 
-  const showImage = !!uri && loaded && !failed;
   const poly = overlay.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   const start = overlay[0];
   const end = overlay[overlay.length - 1];
+  const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
 
   return (
     <View
@@ -140,26 +185,27 @@ export default function TicketMap({ points, height = 158 }: { points: LatLng[]; 
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      {!showImage ? <MapSketch points={route} height={height} /> : null}
+      {/* Sits underneath: covers loading, gaps and failures. */}
+      <MapSketch points={route} height={height} />
 
-      {uri && !failed ? (
+      {tiles.map((t) => (
         <Image
-          source={{ uri, headers: token ? { Authorization: `Bearer ${token}` } : undefined }}
-          style={[StyleSheet.absoluteFill, { opacity: loaded ? 1 : 0 }]}
-          resizeMode="cover"
-          onLoad={() => setLoaded(true)}
-          onError={() => setFailed(true)}
-          testID="ticket-map-image"
+          key={t.key}
+          source={{ uri: `${ROUTING_BASE_URL}/satellite/${t.z}/${t.x}/${t.y}`, headers }}
+          style={{ position: 'absolute', left: t.left, top: t.top, width: t.size, height: t.size }}
+          onLoad={() => setReady(true)}
+          fadeDuration={0}
+          testID="ticket-map-tile"
         />
-      ) : null}
+      ))}
 
-      {showImage && overlay.length > 1 ? (
+      {overlay.length > 1 ? (
         <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
           <Polyline
             points={poly}
             fill="none"
             stroke={colors.bg}
-            strokeOpacity={0.7}
+            strokeOpacity={0.65}
             strokeWidth={7}
             strokeLinecap="round"
             strokeLinejoin="round"

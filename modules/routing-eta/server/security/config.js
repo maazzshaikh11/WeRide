@@ -48,6 +48,8 @@ export function loadSecurityConfig(env = process.env) {
       turn: { capacity: num(env.RL_TURN_PER_MIN, 20), refillPerSec: num(env.RL_TURN_PER_MIN, 20) / 60 },
       // thumbnails: several per screen, cached by URL on the device
       staticMap: { capacity: num(env.RL_STATICMAP_PER_MIN, 120), refillPerSec: num(env.RL_STATICMAP_PER_MIN, 120) / 60 },
+      // satellite tiles: a card is 2-6 tiles, cached per tile on the device
+      satellite: { capacity: num(env.RL_SATELLITE_PER_MIN, 400), refillPerSec: num(env.RL_SATELLITE_PER_MIN, 400) / 60 },
       // B2: one rider's free-snap calls per hour. The client caps at 300 per ride
       // (one per 10 s); this is the server-side backstop against a client bug or a
       // modified APK. 400/hour lets a long ride through and stops a hammer.

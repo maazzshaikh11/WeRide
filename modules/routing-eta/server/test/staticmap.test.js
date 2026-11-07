@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildStaticMapUrl } from '../staticmap.js';
+import { buildStaticMapUrl, buildTileUrl } from '../staticmap.js';
 
 const KEY = 'k';
 const P = { path: '72.83,19.15|72.84,19.16', w: '400', h: '200' };
@@ -37,4 +37,14 @@ test('bounds mode is exact and carries no path', () => {
   assert.doesNotMatch(r.url, /path=/);
   assert.equal(buildStaticMapUrl({ bbox: '1,2,3', w: 200, h: 100 }, KEY).error, 'bbox must be minLng,minLat,maxLng,maxLat');
   assert.equal(buildStaticMapUrl({ bbox: '3,2,1,2', w: 200, h: 100 }, KEY).error, 'bbox is not a valid box');
+});
+
+test('satellite tile URL is bounded to z14 and the tile grid', () => {
+  const u = buildTileUrl(14, 11506, 7303, 'k');
+  assert.match(u, /\/WebMercatorQuad\/14\/11506\/7303@1x\.png\?/);
+  assert.match(u, /api_key=k$/);
+  assert.equal(buildTileUrl(15, 23013, 14607, 'k'), null);
+  assert.equal(buildTileUrl(14, -1, 0, 'k'), null);
+  assert.equal(buildTileUrl(14, 16384, 0, 'k'), null);
+  assert.equal(buildTileUrl(14, 1.5, 0, 'k'), null);
 });

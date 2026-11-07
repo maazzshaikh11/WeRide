@@ -1334,3 +1334,22 @@ looked like a different product. Every log card now uses the same `TicketMap` at
 cached by URL). The LIVE pill was `Farid Seekh Kabab Center Run ∙ 1 rider` and truncated to `…`:
 it now uses the destination place (`Farid Seekh Kabab Center ∙ 1 rider`), falling back to the ride
 name. 145/145 across log/recap, crew, live and ticket suites.
+
+### F22 — satellite thumbnails (the vector/lite map is gone)
+
+Ola's satellite *style* is unusable for Static Maps (`default-dark-standard-satellite` → HTTP 500;
+its `style.json` points at `url=/tmp/mosaic.json`), but the raster mosaic **tiles** behind it work:
+`/tiles/raster/v1/mosaicjson/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.png` (native to **z14**; z15+ are
+upscaled). Verified against Mumbai tiles.
+
+- **Server:** `GET /satellite/:z/:x/:y` — auth, tile-bucket 400/min, z ≤ 14 and x/y in range,
+  returns the PNG with `Cache-Control: 86400`. The key stays on Cloud Run (`buildTileUrl` is pure
+  and tested: 298/298).
+- **App:** `TicketMap` lays the tiles for the ride's bounds itself (Web Mercator), 2–9 tiles per
+  card, sharpest zoom first, stepping down only to stay in budget. Each tile is cached by URL, so
+  cards in the same area reuse them. The route is still drawn by us (casing + brand line + green
+  start / red end dots) on top. `PAD` raised to 1.7: start and destination sit inside a wider
+  context instead of the route running edge to edge. `MapSketch` remains underneath — loading,
+  signed out, failed tiles never leave a blank card.
+- The vector `/staticmap` route stays in the server (tested) but the app no longer calls it.
+App tests: 6 (aspect, projection, tile coverage/budget, zoom step-down, empty guards, sampling).

@@ -60,6 +60,7 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
   // B2: snap has its own bucket (400/hour per rider) so a free-riding rider never
   // eats the route quota and a hot client is stopped with a 429 + Retry-After.
   const staticMapLimit = rateLimitByUid(new KeyedLimiter(config.limits.staticMap));
+  const satelliteLimit = rateLimitByUid(new KeyedLimiter(config.limits.satellite));
   const snapLimit = rateLimitByUid(new KeyedLimiter(config.limits.snap));
   const flSubmitLimit = rateLimitByUid(new KeyedLimiter(config.limits.flSubmit));
   const flGlobalLimit = rateLimitByUid(new KeyedLimiter(config.limits.flGlobal));
@@ -145,6 +146,38 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
       res.send(buf);
     } catch (e) {
       res.status(502).json({ error: 'static map unavailable' });
+    }
+  });
+
+  // Satellite thumbnail tiles. Ola's "satellite" style is broken for Static Maps (HTTP 500,
+  // its style.json points at /tmp/mosaic.json), but the raster mosaic tiles below it work and
+  // are the only satellite imagery Ola serves (native up to z14). The app places the tiles for
+  // a ride's bounds itself, so each tile is cached once and reused across cards.
+  app.get('/satellite/:z/:x/:y', auth, satelliteLimit, async (req, res) => {
+    const url = buildTileUrl(
+      Number(req.params.z),
+      Number(req.params.x),
+      Number(req.params.y),
+      process.env.OLA_MAPS_API_KEY,
+      process.env.OLA_MAPS_BASE_URL,
+    );
+    if (!url) {
+      res.status(400).json({ error: 'tile out of range' });
+      return;
+    }
+    try {
+      const upstream = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (!upstream.ok) {
+        res.status(502).json({ error: `satellite HTTP ${upstream.status}` });
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', 'image/png');
+      // Tiles are immutable imagery: cache hard on the device.
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(buf);
+    } catch {
+      res.status(502).json({ error: 'satellite unavailable' });
     }
   });
 

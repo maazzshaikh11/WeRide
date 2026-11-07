@@ -337,6 +337,9 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       const now = Date.now();
       const speaking = speakingPeerIds;
       const features = Array.from(riders.entries())
+        // A3: the rider's OWN marker is drawn by MapScreen (one avatar, one look).
+        // The store echoes our own fix back, which painted a second "MA" dot on top.
+        .filter(([riderId]) => riderId !== userId)
         .map(([riderId, entry]) => {
           const loc = entry.location;
           if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return null;
@@ -377,7 +380,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       noteCrewPaint();
       mark('riders-paint-end');
     };
-  }, [riders, enrich, speakingPeerIds]);
+  }, [riders, enrich, speakingPeerIds, userId]);
 
   useEffect(() => {
     if (timerRef.current) clearInterval(timerRef.current);

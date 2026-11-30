@@ -1,0 +1,10 @@
+# Build context hygiene: secrets and local state must never enter the image.
+.env
+.env.*
+!.env.example
+node_modules
+test
+training
+coverage
+*.log
+.git

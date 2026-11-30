@@ -28,7 +28,7 @@ import { View, Text, Linking, ScrollView, Animated, Dimensions, Pressable, Style
 import MapLibreGL, { type CameraRef, type CameraStop } from '@maplibre/maplibre-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { GOOGLE_MAPS_API_KEY, OLA_MAPS_API_KEY } from '@env';
+import { OLA_MAPS_CLIENT_KEY } from '@env';
 import { Plate } from '../../ui';
 import RiderMarkerOverlay, { RiderInfoCard } from './overlays/RiderMarkerOverlay';
 import { extractHlcPhysical } from './overlays/riderMarkerState';
@@ -209,7 +209,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     let attempt = 0;
     const load = () => {
       mark('style-load-start');
-      loadOlaStyle(OLA_STYLE_NAMES[mapScheme], OLA_MAPS_API_KEY)
+      loadOlaStyle(OLA_STYLE_NAMES[mapScheme], OLA_MAPS_CLIENT_KEY)
         .then((s) => {
           mark('style-load-end');
           if (!alive) return;

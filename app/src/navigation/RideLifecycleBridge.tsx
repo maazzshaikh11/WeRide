@@ -21,6 +21,7 @@ import { startVoice, stopVoice, useVoiceStore } from '../hooks/useVoiceChannel';
 import { flushPending } from '../services/pendingLogs';
 import { startRideService, stopRideService } from '../services/rideForegroundService';
 import { startRideTracking, stopRideTracking } from '../services/rideTracking';
+import { startEtaCollection, stopEtaCollectionAndTrain } from '../services/flRuntime';
 import { leadDisplayName, leadUid } from '../screens/road/parts/members';
 import { warn } from '../utils/log';
 import { navigationRef } from './navigationRef';
@@ -56,9 +57,12 @@ export default function RideLifecycleBridge() {
   useEffect(() => {
     if (trackedRideId && uid) {
       void startRideTracking({ groupId: trackedRideId, uid });
+      startEtaCollection();
       return;
     }
     stopRideTracking();
+    // Ride over: one FL round on what this ride collected (opt-in only).
+    stopEtaCollectionAndTrain(uid);
   }, [trackedRideId, uid]);
 
   // The crew voice belongs to the RIDE, not to a screen: it must keep running

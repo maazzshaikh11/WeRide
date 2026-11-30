@@ -40,8 +40,10 @@ export interface RideMeta {
 
 // No 0/O/1/I/L: codes are read aloud and typed on a phone.
 const JOIN_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const JOIN_CODE_LENGTH = 6;
+const JOIN_CODE_LENGTH = 8;
+const LEGACY_JOIN_CODE_LENGTH = 6;
 const JOIN_CODE_RE = new RegExp(`^[${JOIN_CODE_ALPHABET}]{${JOIN_CODE_LENGTH}}$`);
+const LEGACY_JOIN_CODE_RE = new RegExp(`^[${JOIN_CODE_ALPHABET}]{${LEGACY_JOIN_CODE_LENGTH}}$`);
 
 /** Uniform index in [0, n) from the platform CSPRNG (rejection sampling, no modulo bias). Throws if there is no secure source. */
 function secureIndex(n: number): number {
@@ -67,7 +69,8 @@ export function generateJoinCode(random?: () => number): string {
 
 /** True for a short join code (case-insensitive); false for a raw group id. */
 export function isJoinCode(input: string): boolean {
-  return JOIN_CODE_RE.test(input.trim().toUpperCase());
+  const c = input.trim().toUpperCase();
+  return JOIN_CODE_RE.test(c) || LEGACY_JOIN_CODE_RE.test(c);
 }
 
 export interface RidePlanPayload {

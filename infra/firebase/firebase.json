@@ -11,7 +11,7 @@
     "rules": "firestore.rules"
   },
   "emulators": {
-    "firestore": { "port": 8080 },
+    "firestore": { "port": 8089 },
     "auth": { "port": 9099 },
     "ui": { "enabled": true }
   }

@@ -8,11 +8,10 @@ end-to-end on a device.
 
 | Variable | Where it comes from | Notes |
 |---|---|---|
-| `MAPBOX_TOKEN` (`app/.env`) | Mapbox account → Tokens | **Rendering only.** The app draws the map with `@rnmapbox/maps`, which needs a Mapbox token; no Mapbox *data* API is called any more (no Geocoding, no Static Images, no Directions). A public token is fine in the client; never use a secret token. |
-| `GOOGLE_MAPS_API_KEY` (`app/.env`) | Google Cloud console → Credentials (project `aifashionrecommendation-c5e15`) | **The place-search source** (Google-Maps-quality India place names). The keyless OSM sources (Photon / Nominatim / Overpass) are the fallback when Google is unreachable or over quota. Must be restricted — see below. |
+| `OLA_MAPS_CLIENT_KEY` (`app/.env`) | Ola Maps (Krutrim) console | **Map styles/tiles only.** Must be a key separate from the server's routing key. No Google/Mapbox/weather key ships in the app any more: search and reverse-geocoding go through the routing server, weather uses keyless Open-Meteo. |
 | `ROUTING_URL` | Base URL of the routing server (the app appends `/route`) | e.g. `https://<host>` — do NOT include `/route`. Unset: Android emulator → `http://10.0.2.2:3000`, iOS simulator → `http://localhost:3000`. Physical devices need your machine's LAN address. |
 | `SOCKET_URL` | Same server (Socket.io) | Same host rules as above. |
-| `ETA_SIDECAR_URL` | ETA model sidecar | If unset, the app falls back to server-side ETA. |
+| `WS_GATEWAY_URL` | Go realtime gateway (`server/`) | Optional; the socket path already delivers live positions. |
 
 ## Routing server — provider selection (`modules/routing-eta/server/.env`)
 
@@ -26,6 +25,8 @@ is kept as a switch but is not configured in production. See
 | `ROUTING_PROVIDER` | `mapbox` (production sets `ola`) | `mapbox` or `ola`. |
 | `ROUTING_AB_TEST` | `false` | `true` attaches opt-in A/B diagnostics (both providers, same origin/destination). |
 | `MAPBOX_ACCESS_TOKEN` | – | Mapbox token — only needed to switch the server back to Mapbox. |
+| `TURN_AUTH_SECRET` | – | coturn `use-auth-secret` shared secret. **Required for group voice**; without it `/vox/turn` answers 503 and calls are STUN-only. |
+| `TURN_URLS` | – | Comma-separated TURN URLs the app should use, e.g. `turn:host:3478?transport=udp`. |
 | `OLA_MAPS_API_KEY` | – | Ola Maps API key from Krutrim Cloud (server-side only; never logged). |
 | `OLA_MAPS_BASE_URL` | `https://api.olamaps.io` | Override for a proxy/tests. |
 

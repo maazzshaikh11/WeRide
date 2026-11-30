@@ -250,7 +250,8 @@ describe('meetup / live / finished', () => {
     expect(has(t, '● LIVE')).toBe(true);
     expect(has(t, 'You’re on the road.')).toBe(true);
     expect(has(t, 'Meera leads ∙ Kabir sweeps')).toBe(true);
-    expect(has(t, 'Sunrise Ghat Run ∙ 2 riding')).toBe(true);
+    // The live pill names the destination (ride_plan.destination), not the ride.
+    expect(has(t, 'Lonavala ∙ 2 riding')).toBe(true);
     press(t, 'Rejoin ride');
     expect(navigation.navigate).toHaveBeenCalledWith('Live', { groupId: 'r1' });
     expect(useAppStore.getState().groupId).toBe('r1');
@@ -320,7 +321,7 @@ describe('weather', () => {
     mockFetchWeather.mockResolvedValue(FINE);
     setup([ride()]);
     const { t } = await mount();
-    expect(mockFetchWeather).toHaveBeenCalledWith(19.04, 72.82, expect.any(Number), undefined);
+    expect(mockFetchWeather).toHaveBeenCalledWith(19.04, 72.82);
     expect(has(t, '21° ∙ Mostly clear')).toBe(true);
     expect(has(t, 'wind 9 km/h ∙ sunrise 6:24 AM')).toBe(true);
   });
@@ -328,7 +329,7 @@ describe('weather', () => {
     mockFetchWeather.mockResolvedValue(FINE);
     setup([]);
     await mount();
-    expect(mockFetchWeather).toHaveBeenCalledWith(19.07, 72.87, expect.any(Number), undefined);
+    expect(mockFetchWeather).toHaveBeenCalledWith(19.07, 72.87);
   });
   it('is hidden when the request fails', async () => {
     mockFetchWeather.mockResolvedValue(null);

@@ -94,6 +94,9 @@ export async function loadOlaStyle(
   styleName: string,
   apiKey: string,
 ): Promise<Record<string, unknown>> {
+  if (!apiKey || !apiKey.trim()) {
+    throw new Error('OLA_MAPS_CLIENT_KEY is not set — the map style cannot load');
+  }
   const cacheKey = `${styleName}:${apiKey}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
@@ -101,7 +104,7 @@ export async function loadOlaStyle(
   const url = `${OLA_BASE}/${styleName}/style.json?api_key=${apiKey}`;
   const res = await fetch(url);
   if (!res.ok) {
-    throw new Error(`Ola Maps style "${styleName}" → HTTP ${res.status} (check OLA_MAPS_API_KEY)`);
+    throw new Error(`Ola Maps style "${styleName}" → HTTP ${res.status} (check OLA_MAPS_CLIENT_KEY)`);
   }
   mark('style-inject-start');
   const style = injectApiKeyIntoStyle(await res.json(), apiKey) as Record<string, unknown>;

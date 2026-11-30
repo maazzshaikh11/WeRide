@@ -298,9 +298,9 @@ describe('geocode additions', () => {
 });
 
 describe('joinCode', () => {
-  it('six characters from the code alphabet, deterministic with a seeded random', () => {
-    expect(generateJoinCode()).toMatch(new RegExp(`^[${JOIN_CODE_ALPHABET}]{6}$`));
-    expect(generateJoinCode(() => 0)).toBe('AAAAAA');
+  it('eight characters from the code alphabet, deterministic with a seeded random', () => {
+    expect(generateJoinCode()).toMatch(new RegExp(`^[${JOIN_CODE_ALPHABET}]{8}$`));
+    expect(generateJoinCode(() => 0)).toBe('AAAAAAAA');
     expect(JOIN_CODE_ALPHABET).not.toMatch(/[01OIL]/);
   });
 });

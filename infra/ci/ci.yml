@@ -101,6 +101,46 @@ jobs:
       - run: npm test
         working-directory: modules/fl-voice
 
+  # Go realtime gateway (auth + ride membership)
+  gateway:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+      - run: go test ./...
+        working-directory: server
+
+  # Firestore rules: the attack suite proves the denials, rules.test proves the flows.
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm install
+        working-directory: infra/firebase/rules-test
+      - run: npx --yes firebase-tools@13.35.1 emulators:exec --only firestore --project demo-weride "npm --prefix rules-test test"
+        working-directory: infra/firebase
+
+  # Static security gate (secrets, TLS posture, unsafe APIs) + dependency audit.
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install
+        working-directory: app
+      - run: SKIP_JEST=1 bash scripts/security-check.sh
+
   # Contract validation — ensure all JSON schemas are valid
   contracts:
     runs-on: ubuntu-latest

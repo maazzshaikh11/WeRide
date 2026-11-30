@@ -32,7 +32,8 @@ service cloud.firestore {
     function nonNeg(v, max) { return v is number && v >= 0 && v <= max; }
     function lat(v) { return v is number && v >= -90 && v <= 90; }
     function lng(v) { return v is number && v >= -180 && v <= 180; }
-    function codeOk(v) { return v is string && v.matches('^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$'); }
+    // 8 chars for new codes; 6 for codes issued before the length bump.
+    function codeOk(v) { return v is string && v.matches('^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}([ABCDEFGHJKMNPQRSTUVWXYZ23456789]{2})?$'); }
 
     // Which top-level fields does this write change?
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
@@ -267,7 +268,7 @@ service cloud.firestore {
       function acceptedInvitation() {
         let reqPath = /databases/$(database)/documents/ride_requests/$(groupId + '_' + me());
         return changed().hasOnly(['member_ids'])
-          && !me() in resource.data.member_ids
+          && !(me() in resource.data.member_ids)
           && me() in request.resource.data.member_ids
           && request.resource.data.member_ids.hasAll(resource.data.member_ids)
           && request.resource.data.member_ids.size() == resource.data.member_ids.size() + 1
@@ -292,7 +293,7 @@ service cloud.firestore {
         // join by code
         joinOk()
         // leave
-        || (leftAlone() && changed().hasOnly(['member_ids']))
+        || (leftAlone() && me() != resource.data.created_by && changed().hasOnly(['member_ids']))
         // the lead removes a rider who is not coming (the roll call must not block the ride)
         || (leadRemovedMember() && changed().hasOnly(['member_ids']))
         // a rider who accepted an invitation joins the ride themselves
@@ -309,8 +310,9 @@ service cloud.firestore {
             && changed().hasOnly(['name', 'join_code', 'ride_plan', 'ride_type', 'pace', 'start_time_ms', 'meetup', 'invited_ids', 'active_ride_id'])
             && validGroup(request.resource.data))
       );
-      // Only the creator can delete a ride they made by mistake (and with it, its join code).
-      allow delete: if signedIn() && me() == resource.data.created_by;
+      // Rides are never deleted from a client (the app has no such flow): a delete would orphan the
+      // join code and the ride's history. End the ride instead.
+      allow delete: if false;
 
       // RSVP, roll call and presence: members read; a rider writes only their own doc
       match /rsvp/{riderId} {
@@ -386,8 +388,8 @@ service cloud.firestore {
         && d.hazard_type in ['pothole', 'oil_spill', 'accident', 'debris', 'other']
         && lat(d.centroid_lat) && lng(d.centroid_lng)
         && d.get('polygon_points', []) is list && d.get('polygon_points', []).size() <= 20
-        && nonNeg(d.get('report_count', 0), 100000)
-        && num(d.get('hazard_score', 0))
+        && nonNeg(d.get('report_count', 0), 1000)
+        && nonNeg(d.get('hazard_score', 0), 1)
         && str(d.get('created_at_hlc', ''), 0, 64)
         && d.status in ['active', 'resolved']
         && d.get('gone_votes', []) is list && d.get('gone_votes', []).size() <= 100;
@@ -397,8 +399,13 @@ service cloud.firestore {
       allow read: if isGroupMember(resource.data.group_id);
       allow create: if isGroupMember(request.resource.data.group_id)
         && validCluster(request.resource.data, clusterId);
+      // Members may re-cluster (the clustering runs on-device) but may not move
+      // a cluster's identity or inflate it. Ranges are clamped in validCluster.
+      // shortcut: a member can still move a centroid/resolve a cluster; closing
+      // that needs cluster writes to move behind a server call.
       allow update: if isGroupMember(resource.data.group_id)
         && request.resource.data.group_id == resource.data.group_id
+        && request.resource.data.get('created_at_hlc', '') == resource.data.get('created_at_hlc', '')
         && validCluster(request.resource.data, clusterId)
         // a "gone" vote can only add your own uid (a re-cluster may reset the votes)
         && request.resource.data.get('gone_votes', []).toSet()

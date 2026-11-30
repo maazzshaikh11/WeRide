@@ -11,7 +11,7 @@ import { Animated, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from
 import type { StackScreenProps } from '@react-navigation/stack';
 import { GroupService } from '@routing/group/groupService';
 import type { RootStackParamList } from '../../navigation/types';
-import { CREW_CODE_ALPHABET, CREW_CODE_LENGTH, CrewError, findRideByCode, getCrewNextRide, joinCrewByCode } from '../../services/crewService';
+import { CREW_CODE_ALPHABET, CREW_CODE_LENGTH, LEGACY_CREW_CODE_LENGTH, CrewError, findRideByCode, getCrewNextRide, joinCrewByCode } from '../../services/crewService';
 import { usePrefsStore } from '../../store/prefsStore';
 import { useSessionStore } from '../../store/sessionStore';
 import { THEMES } from '../../theme/palettes';
@@ -144,11 +144,11 @@ export default function JoinScreen({ navigation, route }: Props) {
 
   const join = async (raw?: string) => {
     if (busy) return;
-    // A scanned QR arrives here: sanitise it into the six-character code first.
+    // A scanned QR arrives here: sanitise it into the code first.
     const code = raw == null ? codeState : sanitizeCode(raw).slice(0, CREW_CODE_LENGTH);
     if (raw != null) setCode(code);
-    if (code.length < CREW_CODE_LENGTH) {
-      fail('Codes have six characters.');
+    if (code.length !== CREW_CODE_LENGTH && code.length !== LEGACY_CREW_CODE_LENGTH) {
+      fail(`Codes have ${CREW_CODE_LENGTH} characters.`);
       return;
     }
     setBusy(true);
@@ -221,7 +221,7 @@ export default function JoinScreen({ navigation, route }: Props) {
         <Text style={type.label}>JOIN A CREW</Text>
         <Text style={[type.h1, { marginTop: 12 }]} accessibilityRole="header">{'Enter the\ncrew code.'}</Text>
         <Animated.View style={{ marginTop: 32, transform: [{ translateX: shake }] }}>
-          <CodeBoxes value={codeState} height={68} fontSize={30} testID="join-boxes" />
+          <CodeBoxes value={codeState} length={CREW_CODE_LENGTH} height={68} fontSize={30} testID="join-boxes" />
           {/* The phone's OWN keyboard types the code: an invisible input sits over the
               boxes (the boxes are the readout), so the rider gets the real keyboard —
               the app must never draw a keyboard of its own. */}
@@ -256,7 +256,7 @@ export default function JoinScreen({ navigation, route }: Props) {
           ) : null}
         </View>
         <Text style={[type.sm, { marginTop: 24 }]}>
-          Codes are six letters or digits. No 0, O, 1, I or L, so they're easy to read out over a helmet comm.
+          Codes are eight letters or digits. No 0, O, 1, I or L, so they're easy to read out over a helmet comm.
         </Text>
       </Screen>
       <ScanCodeSheet

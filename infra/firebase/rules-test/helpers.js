@@ -8,7 +8,7 @@ const path = require('node:path');
 const { initializeTestEnvironment } = require('@firebase/rules-unit-testing');
 const fb = require('firebase/firestore');
 
-const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
+const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8089').split(':');
 const rulesPath = process.env.RULES_FILE
   ? path.resolve(__dirname, process.env.RULES_FILE)
   : path.join(__dirname, '..', 'firestore.rules');

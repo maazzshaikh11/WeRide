@@ -78,12 +78,15 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
   // are no longer the map's search source.
   app.get('/geo/search', auth, routeLimit, async (req, res) => {
     const q = String(req.query?.q ?? '').trim();
-    if (q.length < 3) {
-      res.status(400).json({ error: 'q must be at least 3 characters' });
+    if (q.length < 3 || q.length > 200) {
+      res.status(400).json({ error: 'q must be 3..200 characters' });
       return;
     }
-    const proximity = req.query?.lat && req.query?.lng
-      ? { lat: Number(req.query.lat), lng: Number(req.query.lng) }
+    const pLat = Number(req.query?.lat);
+    const pLng = Number(req.query?.lng);
+    const proximity = Number.isFinite(pLat) && Number.isFinite(pLng)
+      && Math.abs(pLat) <= 90 && Math.abs(pLng) <= 180
+      ? { lat: pLat, lng: pLng }
       : undefined;
     try {
       const geocoder = getGeocoder();
@@ -108,7 +111,7 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
   app.get('/geo/reverse', auth, routeLimit, async (req, res) => {
     const lat = Number(req.query?.lat);
     const lng = Number(req.query?.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       res.status(400).json({ error: 'lat and lng are required' });
       return;
     }
@@ -190,12 +193,27 @@ export function createRealtimeServer(config = loadSecurityConfig()) {
       res.status(400).json({ error: 'points must be 1..500 [{lat,lng}]' });
       return;
     }
-    const snapped = await snapToRoad(points, { requestId: req.uid ? `u-${req.uid}` : undefined });
-    if (!snapped) {
-      res.status(503).json({ error: 'snap unavailable' });
+    const bad = points.some(
+      (p) => !p || typeof p !== 'object'
+        || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)
+        || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180,
+    );
+    if (bad) {
+      res.status(400).json({ error: 'every point needs a finite lat|lng' });
       return;
     }
-    res.json({ points: snapped });
+    try {
+      const snapped = await snapToRoad(points, { requestId: req.uid ? `u-${req.uid}` : undefined });
+      if (!snapped) {
+        res.status(503).json({ error: 'snap unavailable' });
+        return;
+      }
+      res.json({ points: snapped });
+    } catch {
+      // Express 4 does not catch async rejections: an unhandled one would leave
+      // the request hanging until the client gives up.
+      res.status(503).json({ error: 'snap unavailable' });
+    }
   });
 
   // FL aggregation proxy (Person D). The submitting identity is the verified uid, never the body's claim.

@@ -97,7 +97,27 @@ func newTestServer(t *testing.T, harness *authHarness) *httptest.Server {
 	if err != nil {
 		t.Fatalf("verifier: %v", err)
 	}
-	h := newHub(verifier, context.Background())
+	// Firestore stub: everyone is in every ride except "members-only".
+	fs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ride := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		members := []string{"u1", "u2", "u3", "u4"}
+		if ride == "members-only" {
+			members = []string{"u1"}
+		}
+		values := make([]string, 0, len(members))
+		for _, m := range members {
+			values = append(values, `{"stringValue":"`+m+`"}`)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"fields":{"member_ids":{"arrayValue":{"values":[` +
+			strings.Join(values, ",") + `]}}}}`))
+	}))
+	t.Cleanup(fs.Close)
+	prevFS := firestoreBaseURL
+	firestoreBaseURL = fs.URL
+	t.Cleanup(func() { firestoreBaseURL = prevFS })
+
+	h := newHub(verifier, harness.project, context.Background())
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", h.requireAuth(h.handleWS))
 	srv := httptest.NewServer(mux)
@@ -223,6 +243,19 @@ func TestSubjectMustMatchUserID(t *testing.T) {
 	if got := dialExpectStatus(t, srv, "ride-1", "u1", token); got != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", got)
 	}
+}
+
+// A valid token is not enough: the rider must be in the ride's member list.
+func TestNonMemberCannotSubscribeToARide(t *testing.T) {
+	harness := newAuthHarness(t)
+	srv := newTestServer(t, harness)
+
+	if code := dialExpectStatus(t, srv, "members-only", "u2", harness.token(t, "u2")); code != http.StatusForbidden {
+		t.Fatalf("expected 403 for a non-member, got %d", code)
+	}
+	// The member of the same ride still connects.
+	c := dial(t, srv, "members-only", "u1", harness.token(t, "u1"))
+	sendPing(t, c, "members-only", "u1", 1, 2, 0)
 }
 
 func TestMissingRideOrUserIsBadRequest(t *testing.T) {

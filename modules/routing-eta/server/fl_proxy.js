@@ -29,9 +29,17 @@ import { aggregator } from './fedopt.js';
  * @param {Express.Request} req
  * @param {Express.Response} res
  */
+// A delta is a small model's weight update. Anything bigger is either a bug or
+// an attempt to reshape the global model; both are refused.
+const MAX_DELTA_FLOATS = 4096;
+const MAX_ABS_WEIGHT = 1e3;
+
 export async function handleFlSubmit(req, res) {
   try {
     const payload = req.body;
+    if (!payload || typeof payload !== 'object') {
+      return res.status(400).json({ error: 'Invalid payload', message: 'body must be a JSON object' });
+    }
 
     // Step 1: Validate payload structure
     const requiredFields = ['client_id', 'round_id', 'masked_weights_delta', 'local_loss', 'sample_count'];
@@ -91,11 +99,22 @@ export async function handleFlSubmit(req, res) {
       }
       
       maskedDelta = new Float32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 4);
-    } catch (err) {
+    } catch {
       return res.status(400).json({
         error: 'Invalid payload',
-        message: `Failed to decode masked_weights_delta: ${err.message}`,
+        message: 'Failed to decode masked_weights_delta',
       });
+    }
+
+    // One non-finite or absurd weight would poison the global model forever
+    // (the aggregate is applied immediately and never re-derived).
+    if (maskedDelta.length === 0 || maskedDelta.length > MAX_DELTA_FLOATS) {
+      return res.status(400).json({ error: 'Invalid payload', message: 'delta size out of range' });
+    }
+    for (let i = 0; i < maskedDelta.length; i += 1) {
+      if (!Number.isFinite(maskedDelta[i]) || Math.abs(maskedDelta[i]) > MAX_ABS_WEIGHT) {
+        return res.status(400).json({ error: 'Invalid payload', message: 'delta contains an invalid weight' });
+      }
     }
 
     // Step 3: Initialize aggregator model size on first submission

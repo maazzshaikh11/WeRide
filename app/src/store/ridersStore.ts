@@ -171,8 +171,16 @@ export const useRidersStore = create<RidersState>((set, get) => ({
 
     const socket = getLocationSocket();
 
+    // A refused join (not a member, rate-limited, too many rooms) used to be
+    // invisible: the UI showed "connected" while no positions arrived.
+    const onJoinAck = (ack: { ok?: boolean; error?: string } | undefined) => {
+      if (!ack || ack.ok !== false) return;
+      warn('[ridersStore] join-group rejected:', ack.error ?? 'unknown');
+      set({ connected: false });
+    };
+
     // Join the server-side group room so only this group's traffic arrives.
-    socket.emit('join-group', { groupId });
+    socket.emit('join-group', { groupId }, onJoinAck);
 
     socketHandler = (payload: unknown) => {
       if (!isValidLocation(payload)) {
@@ -193,7 +201,7 @@ export const useRidersStore = create<RidersState>((set, get) => ({
       clearDisconnectTimer();
       set({ connected: true });
       // Re-join after a reconnect — the server forgets rooms on disconnect.
-      getLocationSocket().emit('join-group', { groupId });
+      getLocationSocket().emit('join-group', { groupId }, onJoinAck);
     };
 
     disconnectHandler = () => {

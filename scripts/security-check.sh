@@ -52,6 +52,13 @@ for pat in '.env' 'google-services.json' 'GoogleService-Info.plist' '*.jks' '*.k
   if grep -qxF -- "$pat" .gitignore; then pass ".gitignore has $pat"; else fail ".gitignore is missing $pat"; fi
 done
 
+section "2b. Service-account keys anywhere in the tree (tracked or not)"
+# A gitignored admin key on disk is still one `git add -f` from being permanent.
+ON_DISK=$(find . -path ./node_modules -prune -o -path '*/node_modules' -prune -o \
+  -type f \( -name '*credentials*.json' -o -name '*adminsdk*.json' -o -name '*service-account*.json' \) -print 2>/dev/null \
+  | xargs grep -l '"private_key"' 2>/dev/null || true)
+if [ -n "$ON_DISK" ]; then fail "service-account private key on disk inside the repo:"; echo "$ON_DISK" | sed 's/^/          /'; else pass "no service-account private key inside the repo"; fi
+
 section "3. Android manifest and build"
 M=$(xml_nocomment "$MAIN_MANIFEST")
 echo "$M" | grep -q 'android:allowBackup="false"' && pass "allowBackup=false" || fail "allowBackup is not false"

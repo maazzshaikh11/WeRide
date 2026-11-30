@@ -96,8 +96,11 @@ export function requireGroupMembership() {
     if (g === undefined || g === null || g === '') return next();
     if (!isValidGroupId(g)) return res.status(400).json({ error: 'group_id is invalid' });
     if (g === `plan-${req.uid}`) return next();
+    // `hero-<rideId>` is the crews card asking for the road geometry of a ride
+    // it can already read. It grants nothing beyond that ride's own membership.
+    const rideId = g.startsWith('hero-') ? g.slice('hero-'.length) : g;
     try {
-      if (await isGroupMember(g, req.uid)) return next();
+      if (await isGroupMember(rideId, req.uid)) return next();
     } catch {
       return res.status(503).json({ error: 'authorization unavailable' });
     }

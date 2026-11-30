@@ -23,13 +23,16 @@ export class CrewError extends Error {
 
 export const CREW_NAME_MIN = 2;
 export const CREW_NAME_MAX = 22;
-/** Same alphabet as ride codes (no 0/O/1/I/L), 6 characters, case-insensitive. */
+/** Same alphabet as ride codes (no 0/O/1/I/L), 8 characters, case-insensitive. 6-char legacy codes still resolve. */
 export const CREW_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-export const CREW_CODE_LENGTH = 6;
+export const CREW_CODE_LENGTH = 8;
+export const LEGACY_CREW_CODE_LENGTH = 6;
 const CODE_RE = new RegExp(`^[${CREW_CODE_ALPHABET}]{${CREW_CODE_LENGTH}}$`);
+const LEGACY_CODE_RE = new RegExp(`^[${CREW_CODE_ALPHABET}]{${LEGACY_CREW_CODE_LENGTH}}$`);
 
 export function isCrewCode(input: string): boolean {
-  return CODE_RE.test(String(input ?? '').trim().toUpperCase());
+  const c = String(input ?? '').trim().toUpperCase();
+  return CODE_RE.test(c) || LEGACY_CODE_RE.test(c);
 }
 
 /** Crew codes use the same CSPRNG-backed generator as ride codes (utils/joinCode.ts); `random` is for tests only. */

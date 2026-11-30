@@ -349,15 +349,20 @@ export class FlClient {
     }
   }
 
-  /** Full round: fetch global → train → submit. Skipped (no submit, no round advance) when there is nothing to train on. */
-  async runRound(epochs = 3): Promise<void> {
-    if (!this.enabled) return;
+  /**
+   * Full round: fetch global → train → submit. Skipped (no submit, no round
+   * advance) when there is nothing to train on. Returns the local result so the
+   * caller can log the round it actually completed.
+   */
+  async runRound(epochs = 3): Promise<{ localLoss: number; sampleCount: number } | null> {
+    if (!this.enabled) return null;
     await this.fetchGlobal();
     const trained = await this.trainLocal(epochs);
     if (!trained) {
       console.warn(`FL round skipped: ${this._skipReason}`);
-      return;
+      return null;
     }
     await this.submit(trained.delta, trained.localLoss, trained.sampleCount);
+    return { localLoss: trained.localLoss, sampleCount: trained.sampleCount };
   }
 }

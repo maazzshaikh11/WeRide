@@ -97,13 +97,15 @@ export default function PlanRouteScreen({ navigation }: Props) {
   const load = useCallback(
     async () => {
       const s = usePlanDraftStore.getState();
-      if (!s.start || !s.destination) return;
+      // Without a uid there is no `plan-<uid>` pseudo-group, and the server
+      // would reject the request as forbidden.
+      if (!s.start || !s.destination || !uid) return;
       const id = ++requestId.current;
       setStatus('loading');
       try {
         const client = new RoutingClient({ baseUrl: ROUTING_BASE_URL });
         const route = await client.requestRoute({
-          group_id: `plan-${uid ?? 'rider'}`,
+          group_id: `plan-${uid}`,
           origin: { lat: s.start.lat, lng: s.start.lng },
           destination: { lat: s.destination.lat, lng: s.destination.lng },
           avoid_hazard_types: ALL_HAZARD_TYPES,

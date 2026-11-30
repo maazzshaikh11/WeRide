@@ -147,7 +147,7 @@ describe('writes', () => {
         route: { distance_km: 84, eta_minutes: 125, safety_score: 0.9, path: [19, 72.8, 18.75, 73.4] },
       },
     });
-    expect(w.data.join_code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+    expect(w.data.join_code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/);
     // the ride and its join_codes/{CODE} doc go out in ONE batch (the rules verify the target in the same batch)
     expect(mockCalls.filter((c) => c.op === 'commit')).toHaveLength(1);
     expect(mockCalls.find((c) => c.path === `join_codes/${w.data.join_code}`)).toMatchObject({ op: 'set', data: { kind: 'ride', target_id: id } });

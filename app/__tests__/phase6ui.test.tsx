@@ -2,19 +2,16 @@
  * Phase 6 UI Component Tests
  *
  * Scope:
- * - HazardReportSheet basic rendering and cancel action
- * - SosButton accidental-trigger guard
  * - Hazard overlay subscription and marker rendering
  * - SOS overlay subscription and resolved-state rendering
  *
- * External services/map libraries are mocked so these remain component tests.
+ * Moved from modules/hazard-sos: it renders app components, so it belongs in the
+ * app suite where map/keychain native modules are mocked.
  */
 
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 
-import HazardReportSheet from '@hazard/ui/HazardReportSheet';
-import SosButton from '@hazard/ui/SosButton';
 import { HazardOverlayMapLayer } from '@app/screens/map/overlays/HazardOverlay';
 import {
   SosOverlayMapLayer,
@@ -23,15 +20,6 @@ import {
 
 import { subscribeToHazardClusters } from '@hazard/services/hazardService';
 import { subscribeToSosEvents } from '@hazard/services/sosService';
-
-jest.mock('@rnmapbox/maps', () => ({
-  MapView: ({ children }: any) => children,
-  ShapeSource: ({ children }: any) => children,
-  FillLayer: () => null,
-  SymbolLayer: () => null,
-  MarkerView: ({ children }: any) => children,
-  Camera: ({ children }: any) => children,
-}));
 
 jest.mock('@hazard/services/hazardService', () => ({
   submitHazardReport: jest.fn().mockResolvedValue({}),
@@ -75,125 +63,6 @@ describe('Phase 6: UI Component Tests', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useRealTimers();
-  });
-
-  describe('HazardReportSheet', () => {
-    const defaultProps = {
-      visible: true,
-      onClose: jest.fn(),
-      groupId: 'test-group',
-      riderId: 'test-rider',
-      currentLocation: {
-        lat: 37.7749,
-        lng: -122.4194,
-        timestampHlc: '1000-0',
-      },
-    };
-
-    test('renders without crashing', () => {
-      let renderer: TestRenderer.ReactTestRenderer;
-
-      act(() => {
-        renderer = TestRenderer.create(
-          <HazardReportSheet {...defaultProps} />,
-        );
-      });
-
-      expect(renderer!).toBeTruthy();
-    });
-
-    test('Cancel calls onClose', () => {
-      const onClose = jest.fn();
-      let renderer: TestRenderer.ReactTestRenderer;
-
-      act(() => {
-        renderer = TestRenderer.create(
-          <HazardReportSheet
-            {...defaultProps}
-            onClose={onClose}
-          />,
-        );
-      });
-
-      const buttons = findAllByType(renderer!.root, 'TouchableOpacity');
-      const cancelButton = buttons.find((button: any) =>
-        findAllByType(button, 'Text').some(
-          (text: any) => text.props.children === 'Cancel',
-        ),
-      );
-
-      expect(cancelButton).toBeTruthy();
-
-      act(() => {
-        cancelButton.props.onPress();
-      });
-
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('SosButton', () => {
-    test('short press does not trigger SOS', () => {
-      const onTrigger = jest.fn();
-      let renderer: TestRenderer.ReactTestRenderer;
-
-      act(() => {
-        renderer = TestRenderer.create(
-          <SosButton
-            onTrigger={onTrigger}
-            testID="sos-button"
-          />,
-        );
-      });
-
-      const button = renderer!.root
-        .findAllByProps({
-          testID: 'sos-button',
-        })
-        .find((n: any) => typeof n.props?.onPressIn === 'function')!;
-
-      act(() => {
-        button.props.onPressIn();
-        button.props.onPressOut();
-      });
-
-      expect(onTrigger).not.toHaveBeenCalled();
-    });
-
-    test('2-second hold triggers SOS once', () => {
-      jest.useFakeTimers();
-
-      const onTrigger = jest.fn();
-      let renderer: TestRenderer.ReactTestRenderer;
-
-      act(() => {
-        renderer = TestRenderer.create(
-          <SosButton
-            onTrigger={onTrigger}
-            testID="sos-button"
-          />,
-        );
-      });
-
-      const button = renderer!.root
-        .findAllByProps({
-          testID: 'sos-button',
-        })
-        .find((n: any) => typeof n.props?.onPressIn === 'function')!;
-
-      act(() => {
-        button.props.onPressIn();
-        jest.advanceTimersByTime(2000);
-      });
-
-      expect(onTrigger).toHaveBeenCalledTimes(1);
-
-      act(() => {
-        button.props.onPressOut();
-      });
-
-      expect(onTrigger).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe('HazardOverlayMapLayer', () => {

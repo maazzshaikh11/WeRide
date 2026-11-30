@@ -78,8 +78,10 @@ export function routeStatsFromDoc(r: any): RouteStats | null {
           lng,
           instruction: typeof s.instruction === 'string' ? s.instruction : '',
           distance: finite(s.distance) ?? 0,
-          driveTime: finite(s.drive_time) ?? 0,
-          maneuverType: typeof s.maneuver_type === 'string' ? s.maneuver_type : 'unknown',
+          // Older docs were written camelCase; read both so saved routes keep
+          // their turn timing instead of silently losing it.
+          driveTime: finite(s.drive_time ?? s.driveTime) ?? 0,
+          maneuverType: typeof (s.maneuver_type ?? s.maneuverType) === 'string' ? (s.maneuver_type ?? s.maneuverType) : 'unknown',
           ...(typeof s.modifier === 'string' && s.modifier ? { modifier: s.modifier } : {}),
           ...(typeof s.name === 'string' && s.name ? { name: s.name } : {}),
         } as TurnStep;

@@ -34,14 +34,14 @@ export const MAP_FLAGS = {
   'tracking.spoofGate': true,
   /** 0: heading process noise (2 deg)^2 (D2). OFF restores (1 deg)^2. */
   'tracking.headingQ4': true,
-  /** M3: screen-fixed own marker while following. */
-  'own.overlayMarker': false,
   /** B3: off-screen crew chips on the map edge (tap to focus a rider). */
   'crew.chips': true,
   /** B3.2: the collapsible rider strip (leader-first, SOS pinned). */
   'crew.strip': true,
   /** M4/A4: motion-track driven crew layer (≤30 Hz, separate heading arrow). */
   'crew.motion': true,
+  /** M3: screen-fixed own marker while following. */
+  'own.overlayMarker': false,
   /** M5/A7: speed-adaptive zoom and maneuver boost (controller-owned writes). */
   'nav.zoom': true,
   /** Voice guidance is BUILT and ON. The Kotlin engine degrades to silence when the
@@ -54,14 +54,14 @@ export const MAP_FLAGS = {
   'nav.alternates': true,
   /** M7: dead-reckoning and "GPS weak". */
   'nav.gpsWeak': true,
-  /** M8: Ola autocomplete behind the existing geocode path. */
-  'search.provider': false,
-  /** M8: saved places and recents. */
-  'search.savedPlaces': false,
   /** B2: server-proxied Ola SnapToRoad for off-route riding. ON: the live body is
    *  recorded and parsed (docs/map/snap-probe.json), client caps at 1 call/10 s and
    *  300 per ride, server quota 400/hour per uid. */
   'nav.freeSnap': true,
+  /** M8: Ola autocomplete behind the existing geocode path. */
+  'search.provider': false,
+  /** M8: saved places and recents. */
+  'search.savedPlaces': false,
   /** M7.5: auto day/night style switch (default off per spec). */
   'style.autoDayNight': false,
   /** Section 7: in-app dev ride simulator (QA builds only). */
@@ -82,10 +82,10 @@ const POST_M1_FLAGS = new Set<MapFlag>([
   'tracking.vehicleModel',
   'tracking.spoofGate',
   'tracking.headingQ4',
-  'own.overlayMarker',
   'crew.chips',
   'crew.strip',
   'crew.motion',
+  'own.overlayMarker',
   'nav.zoom',
   'nav.voice',
   'nav.alternates',
@@ -93,8 +93,8 @@ const POST_M1_FLAGS = new Set<MapFlag>([
   'nav.freeSnap',
   'search.provider',
   'search.savedPlaces',
-  'sim.enabled',
   'style.autoDayNight',
+  'sim.enabled',
 ]);
 
 const SAFE_MODE_KEY = 'map_safe_mode';

@@ -138,19 +138,16 @@ describe('CrewsScreen', () => {
     useCrewsStore.setState({
       crews: [crew(), crew({ id: 'c2', name: 'Sunday Slow Rollers', member_ids: ['me'], join_code: 'SLOW22' })],
     });
-    // Deterministic "tomorrow": +5 h from *now* is still today for most of the day,
-    // which is exactly why this test used to fail between midnight and 7 PM.
-    const tomorrow6 = new Date();
-    tomorrow6.setDate(tomorrow6.getDate() + 1);
-    tomorrow6.setHours(6, 0, 0, 0);
-    useRidesStore.setState({ rides: [ride({ start_time_ms: tomorrow6.getTime() })] });
+    // +5 h is always inside the 24 h pill window; which label it gets depends on
+    // the time of day, so the assertion accepts either.
+    useRidesStore.setState({ rides: [ride({ start_time_ms: Date.now() + 5 * HOUR })] });
     const t = mount(<CrewsScreen navigation={nav()} />, id, scheme);
     const txt = flat(t);
     expect(txt).toContain('Ghat Ghosts');
     expect(txt).toContain('3 riders');
     expect(txt).toContain('Sunday Slow Rollers');
     expect(txt).toContain('1 rider');
-    expect(txt).toContain('RIDE TOMORROW');
+    expect(txt).toMatch(/RIDE (TODAY|TOMORROW)/);
     expect(txt).toContain('Sunrise Ghat Run');
     expect(txt).toContain('No ride planned');
     expect(txt).toContain('Join with code');
@@ -161,7 +158,7 @@ describe('CrewsScreen', () => {
   it('no Ride tomorrow pill when the next ride is more than a day away', () => {
     useRidesStore.setState({ rides: [ride({ start_time_ms: Date.now() + 40 * HOUR })] });
     const t = mount(<CrewsScreen navigation={nav()} />);
-    expect(flat(t)).not.toContain('RIDE TOMORROW');
+    expect(flat(t)).not.toMatch(/RIDE (TODAY|TOMORROW)/);
     expect(flat(t)).toContain('Sunrise Ghat Run');
   });
 
@@ -500,12 +497,12 @@ describe('JoinScreen', () => {
   };
   const boxes = (t: ReactTestRenderer) => hostById(t, 'join-boxes')[0].props.accessibilityLabel as string;
 
-  it.each(ALL)('%s/%s: six boxes, the demo copy, the phone\'s own input and the Join crew button', (id, scheme) => {
+  it.each(ALL)('%s/%s: eight boxes, the demo copy, the phone\'s own input and the Join crew button', (id, scheme) => {
     const t = mount(<JoinScreen navigation={nav() as never} route={route()} />, id, scheme);
     const txt = flat(t);
     expect(txt).toContain('JOIN A CREW');
     expect(txt).toContain('crew code.');
-    expect(txt).toContain('Codes are six letters or digits.');
+    expect(txt).toContain('Codes are eight letters or digits.');
     expect(txt).toContain('Join crew');
     expect(txt).not.toMatch(/GHOST7|wrong code/);
     // The phone's keyboard types it — the app draws no keypad of its own.
@@ -513,27 +510,27 @@ describe('JoinScreen', () => {
     expect(hostById(t, 'join-code-input').length).toBeGreaterThan(0);
   });
 
-  it('typing fills the boxes and it stops at six', async () => {
+  it('typing fills the boxes and it stops at eight', async () => {
     const t = mount(<JoinScreen navigation={nav() as never} route={route()} />);
     await typeCode(t, 'K4N');
-    expect(boxes(t)).toContain('3 of 6');
+    expect(boxes(t)).toContain('3 of 8');
     await typeCode(t, 'K4NQWERTY');
-    expect(boxes(t)).toContain('6 of 6');
+    expect(boxes(t)).toContain('8 of 8');
     // Backspace is the phone's own: the input keeps the value it was given.
     await typeCode(t, 'K4N');
-    expect(boxes(t)).toContain('3 of 6');
+    expect(boxes(t)).toContain('3 of 8');
   });
 
   it('prefills from route.params.code (cleaned to the code alphabet)', () => {
-    const t = mount(<JoinScreen navigation={nav() as never} route={route('ghst-72x')} />);
-    expect(boxes(t)).toContain('6 of 6');
+    const t = mount(<JoinScreen navigation={nav() as never} route={route('ghst-72xy')} />);
+    expect(boxes(t)).toContain('8 of 8');
   });
 
   it('a short code says so and does not call the service', async () => {
     const t = mount(<JoinScreen navigation={nav() as never} route={route()} />);
     await typeCode(t, 'K4N');
     await press(t, { id: 'join-go' });
-    expect(flat(t)).toContain('Codes have six characters.');
+    expect(flat(t)).toContain('Codes have 8 characters.');
     expect(svc.joinCrewByCode).not.toHaveBeenCalled();
   });
 

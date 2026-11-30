@@ -21,16 +21,16 @@ exports.onSosCreate = functions
     // Don't trust the event's claims: the sender must belong to the group they're alerting.
     if (!groupDoc.exists || !memberIds.includes(sos.rider_id)) return;
 
-    // Fetch FCM tokens for each member
-    const tokens = [];
+    // Fetch FCM tokens for each member (token → owner, so a dead token can be pruned)
+    const tokenOwner = new Map();
     for (const uid of memberIds) {
       if (uid === sos.rider_id) continue; // don't notify the sender
       const userDoc = await admin.firestore().doc(`users/${uid}/private/settings`).get();
       const token = userDoc.data()?.fcm_token;
-      if (token) tokens.push(token);
+      if (token && !tokenOwner.has(token)) tokenOwner.set(token, uid);
     }
 
-    const uniqueTokens = [...new Set(tokens)];
+    const uniqueTokens = [...tokenOwner.keys()];
     if (uniqueTokens.length === 0) return;
 
     // Who is in trouble: the rider's public profile name, if they set one.
@@ -52,11 +52,31 @@ exports.onSosCreate = functions
           : 'Location pending — open WeRide to see them on the map.',
       },
       data: { group_id: groupId, sos_id: context.params.sosId },
-      // Emergency alerts must not wait for Doze batching.
-      android: { priority: 'high' },
-      tokens: uniqueTokens,
+      // Emergency alerts must not wait for Doze batching. `private` keeps the
+      // coordinates off the lock screen.
+      android: { priority: 'high', notification: { visibility: 'private' } },
     };
 
     // sendEachForMulticast replaces sendMulticast (removed in firebase-admin 13).
-    await admin.messaging().sendEachForMulticast(message);
+    // It caps at 500 tokens and its result used to be ignored, so one big group
+    // failed the whole alert and dead tokens were never cleaned up.
+    const CHUNK = 500;
+    for (let i = 0; i < uniqueTokens.length; i += CHUNK) {
+      const batch = uniqueTokens.slice(i, i + CHUNK);
+      const result = await admin.messaging().sendEachForMulticast({ ...message, tokens: batch });
+      const stale = [];
+      result.responses.forEach((r, j) => {
+        const code = (r.error && r.error.code) || '';
+        if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token') {
+          stale.push(batch[j]);
+        }
+      });
+      await Promise.all(stale.map((token) => {
+        const uid = tokenOwner.get(token);
+        return uid
+          ? admin.firestore().doc(`users/${uid}/private/settings`)
+              .set({ fcm_token: admin.firestore.FieldValue.delete() }, { merge: true })
+          : Promise.resolve();
+      }));
+    }
   });

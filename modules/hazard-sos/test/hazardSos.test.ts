@@ -2869,10 +2869,12 @@ describe('Phase 5: Real Service Layer - Firestore Integration', () => {
       const funcPath = path.join(__dirname, '..', '..', '..', 'infra', 'firebase', 'functions', 'index.js');
       const funcContent = fs.readFileSync(funcPath, 'utf-8');
 
-      expect(funcContent).toContain('title: \'SOS Alert\'');
+      // The title names the rider: `SOS · <name> needs help`.
+      expect(funcContent).toContain('needs help');
       expect(funcContent).toContain('group_id: groupId');
       expect(funcContent).toContain('sos_id: context.params.sosId');
-      expect(funcContent).toContain('sendMulticast');
+      // sendMulticast was removed in firebase-admin 13; sendEachForMulticast replaced it.
+      expect(funcContent).toContain('sendEachForMulticast');
     });
   });
 });

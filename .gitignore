@@ -31,6 +31,9 @@ venv/
 .DS_Store
 Thumbs.db
 
+# One-off generated images (keep local; not app assets)
+generated_images/
+
 # IDE
 .idea/
 .vscode/

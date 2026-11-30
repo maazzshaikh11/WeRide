@@ -21,7 +21,6 @@
  * results are cut to a corridor around the polyline, ordered from the start —
  * "add a stop" only offers places that are actually between the two ends.
  */
-import { GOOGLE_MAPS_API_KEY } from '@env';
 import { ROUTING_BASE_URL } from '../services/endpoints';
 import { authedFetch } from '../services/idToken';
 import { distanceAlongPathKm, distanceToPathM } from './routeGeo';
@@ -65,7 +64,7 @@ async function getJson(url: string, timeoutMs: number = REQUEST_TIMEOUT_MS): Pro
 // ---------------------------------------------------------------- Google
 
 /**
- * Google Places + Geocoding, used when GOOGLE_MAPS_API_KEY is set (app/.env).
+ * Google Places + Geocoding — dormant reference provider (no key ships in the app).
  * Riders compare place names against the Google Maps app, so this is the
  * primary forward source when configured; Mapbox/OSM stay as fallback.
  *
@@ -83,8 +82,12 @@ const ANDROID_CERT = {
   release: '0671C0DD073F9994428C99855824B9A439FCCBA5',
 };
 
-/** The Google key normally comes from app/.env at build time; tests set it here. */
-let googleKey: string | null = (GOOGLE_MAPS_API_KEY ?? '').trim() || null;
+/**
+ * No Google key ships in the app: search/reverse go through the server (Ola) or
+ * OSM. The Google provider below is dormant; tests install a key with
+ * setGoogleMapsKey() to exercise it.
+ */
+let googleKey: string | null = null;
 
 export function setGoogleMapsKey(key: string | null): void {
   googleKey = key && key.trim() ? key.trim() : null;

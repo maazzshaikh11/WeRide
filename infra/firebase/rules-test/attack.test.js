@@ -329,6 +329,14 @@ test('attack: casting a "gone" vote in someone else\'s name', async () => {
   await assertFails(updateDoc(doc(as('b'), 'hazards/h1'), { gone_votes: arrayUnion('a') }));
   await assertFails(updateDoc(doc(as('b'), 'hazards/h1'), { gone_votes: arrayUnion('b', 'c') }));
 });
+test('attack: a member inflates a hazard cluster (score / report count)', async () => {
+  await assertFails(updateDoc(doc(as('a'), 'hazards/h1'), { hazard_score: 100 }));
+  await assertFails(updateDoc(doc(as('a'), 'hazards/h1'), { hazard_score: -1 }));
+  await assertFails(updateDoc(doc(as('a'), 'hazards/h1'), { report_count: 5000 }));
+});
+test('attack: rewriting a hazard cluster\'s creation stamp', async () => {
+  await assertFails(updateDoc(doc(as('a'), 'hazards/h1'), { created_at_hlc: '9999999:0' }));
+});
 test('attack: hazard cluster with junk type / huge arrays / unknown fields', async () => {
   await assertFails(setDoc(doc(as('a'), 'hazards/hz'), hazardDoc({ cluster_id: 'hz', hazard_type: 'banana' })));
   await assertFails(setDoc(doc(as('a'), 'hazards/hz'), hazardDoc({ cluster_id: 'hz', polygon_points: Array.from({ length: 500 }, () => ({ lat: 1, lng: 2 })) })));

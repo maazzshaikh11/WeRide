@@ -113,7 +113,12 @@ async function sidecarAuthHeaders(sidecarUrl) {
   const meta =
     'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity' +
     `?audience=${encodeURIComponent(sidecarUrl)}`;
-  const res = await fetch(meta, { headers: { 'Metadata-Flavor': 'Google' } });
+  // Without a deadline this hangs forever when the metadata server is unreachable
+  // (any non-GCP host), and /route waits with it.
+  const res = await fetch(meta, {
+    headers: { 'Metadata-Flavor': 'Google' },
+    signal: AbortSignal.timeout(SIDECAR_TIMEOUT_MS),
+  });
   if (!res.ok) throw new Error(`metadata identity returned ${res.status}`);
   const value = await res.text();
   _sidecarToken = { value, expiresAt: Date.now() + 50 * 60 * 1000 };
@@ -154,8 +159,8 @@ export async function predictEtaWithSource(features) {
       signal: controller.signal,
     });
 
-    clearTimeout(timeoutId);
-
+    // The timer stays armed through the body read: a sidecar can send headers
+    // and then stall the body forever.
     if (!response.ok) {
       console.warn(`ETA sidecar returned ${response.status}, using fallback heuristic`);
       return { eta: fallbackEta(features), source: 'heuristic' };
@@ -178,7 +183,6 @@ export async function predictEtaWithSource(features) {
 
     return { eta, source: 'model' };
   } catch (error) {
-    clearTimeout(timeoutId);
     // Sidecar unavailable, network error, timeout, etc.
     if (error.name === 'AbortError') {
       console.warn('ETA sidecar timeout (2s), using fallback heuristic');
@@ -186,5 +190,7 @@ export async function predictEtaWithSource(features) {
       console.warn(`ETA sidecar error: ${error.message}, using fallback heuristic`);
     }
     return { eta: fallbackEta(features), source: 'heuristic' };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }

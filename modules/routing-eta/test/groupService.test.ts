@@ -55,15 +55,15 @@ describe('GroupService', () => {
 
 
 describe('join codes', () => {
-  test('generateJoinCode makes 6 unambiguous characters', () => {
+  test('generateJoinCode makes 8 unambiguous characters', () => {
     for (let i = 0; i < 200; i++) {
       const code = generateJoinCode();
-      expect(code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+      expect(code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/);
     }
   });
 
   test('generateJoinCode is deterministic for a given random source', () => {
-    expect(generateJoinCode(() => 0)).toBe('AAAAAA');
+    expect(generateJoinCode(() => 0)).toBe('AAAAAAAA');
   });
 
   test('isJoinCode distinguishes a short code from a raw group id', () => {
@@ -91,7 +91,7 @@ describe('GroupService — codes, leave, ride metadata', () => {
       start_time_ms: start,
     });
     const g = await svc.getGroup(id);
-    expect(g?.join_code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(g?.join_code).toMatch(/^[A-Z2-9]{8}$/);
     expect(g?.ride_type).toBe('Touring');
     expect(g?.start_time_ms).toBe(start);
   });
@@ -132,7 +132,7 @@ describe('GroupService — codes, leave, ride metadata', () => {
   test('createGroup writes the group and its join_codes/{CODE} doc together', async () => {
     const id = await svc.createGroup('With a code doc');
     const code = firestoreMock.__peek(`groups/${id}`).join_code;
-    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(code).toMatch(/^[A-Z2-9]{8}$/);
     expect(firestoreMock.__peek(`join_codes/${code}`)).toMatchObject({ kind: 'ride', target_id: id });
   });
 
@@ -142,25 +142,25 @@ describe('GroupService — codes, leave, ride metadata', () => {
   });
 
   test('createGroup never reuses a code that already has a join_codes doc', async () => {
-    // Codes come from the CSPRNG now; force it to return zeros so every generated code is "AAAAAA".
+    // Codes come from the CSPRNG now; force it to return zeros so every generated code is "AAAAAAAA".
     const spy = jest.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(((a: Uint8Array) => {
       a.fill(0);
       return a;
     }) as never);
-    firestoreMock.__put('join_codes/AAAAAA', { kind: 'ride', target_id: 'someone-elses' });
+    firestoreMock.__put('join_codes/AAAAAAAA', { kind: 'ride', target_id: 'someone-elses' });
     await expect(svc.createGroup('Collides')).rejects.toThrow(/join code/i);
     spy.mockRestore();
-    expect(firestoreMock.__peek('join_codes/AAAAAA').target_id).toBe('someone-elses');
+    expect(firestoreMock.__peek('join_codes/AAAAAAAA').target_id).toBe('someone-elses');
   });
 
   test('createGroup skips a taken code and stores the next free one', async () => {
     const seq = [0, 0, 0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
     const spy = jest.spyOn(Math, 'random').mockImplementation(() => seq.shift() ?? 0.9);
-    firestoreMock.__put('join_codes/AAAAAA', { kind: 'ride', target_id: 'x' });
+    firestoreMock.__put('join_codes/AAAAAAAA', { kind: 'ride', target_id: 'x' });
     const id = await svc.createGroup('Retry');
     spy.mockRestore();
     const code = firestoreMock.__peek(`groups/${id}`).join_code;
-    expect(code).not.toBe('AAAAAA');
+    expect(code).not.toBe('AAAAAAAA');
     expect(firestoreMock.__peek(`join_codes/${code}`).target_id).toBe(id);
   });
 

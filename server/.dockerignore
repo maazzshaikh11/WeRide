@@ -1,0 +1,4 @@
+.git
+*.log
+weride-server
+.DS_Store

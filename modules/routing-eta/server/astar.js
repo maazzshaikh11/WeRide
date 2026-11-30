@@ -44,8 +44,16 @@ export function astar(graph, start, goal) {
   const cameFrom = {};
   const gScore = { [start]: 0 };
   const goalNode = graph.nodes[goal];
+  if (!goalNode || !graph.nodes[start]) return null;
+
+  // A negative or zero-cost cycle makes `tentative < gScore` always true and the
+  // search never ends. The cap bounds it; a real route never needs this many
+  // expansions.
+  const maxExpansions = Object.keys(graph.nodes).length * 8 + 16;
+  let expansions = 0;
 
   while (!open.isEmpty) {
+    if (++expansions > maxExpansions) return null;
     const current = open.pop();
     if (current === goal) {
       // Reconstruct path
@@ -56,6 +64,8 @@ export function astar(graph, start, goal) {
     }
 
     for (const edge of (graph.edges[current] || [])) {
+      // Skip an edge we cannot cost or reach instead of crashing on undefined.
+      if (!Number.isFinite(edge.weight) || edge.weight < 0 || !graph.nodes[edge.to]) continue;
       const tentative = gScore[current] + edge.weight;
       if (tentative < (gScore[edge.to] ?? Infinity)) {
         cameFrom[edge.to] = current;
@@ -108,29 +118,36 @@ function validateRouteResponse(payload) {
     throw new Error('route_id must be a non-empty string');
   }
 
-  if (!Array.isArray(payload.path_points)) {
-    throw new Error('path_points must be an array');
+  // A route with no geometry is not a route: the app would draw nothing and the
+  // contract has no minItems, so this is the only place it can be caught.
+  if (!Array.isArray(payload.path_points) || payload.path_points.length < 2) {
+    throw new Error('path_points must be an array of at least 2 points');
   }
 
   for (const point of payload.path_points) {
     if (!Array.isArray(point) || point.length !== 2) {
       throw new Error('Each path_point must be [lat, lng]');
     }
-    if (typeof point[0] !== 'number' || typeof point[1] !== 'number') {
-      throw new Error('path_point coordinates must be numbers');
+    // Number.isFinite, not typeof: NaN is a "number" and JSON.stringify turns
+    // it into null, which breaks the contract silently.
+    if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
+      throw new Error('path_point coordinates must be finite numbers');
+    }
+    if (point[0] < -90 || point[0] > 90 || point[1] < -180 || point[1] > 180) {
+      throw new Error('path_point coordinates are out of range');
     }
   }
 
-  if (typeof payload.distance_km !== 'number' || payload.distance_km < 0) {
+  if (!Number.isFinite(payload.distance_km) || payload.distance_km < 0) {
     throw new Error('distance_km must be a non-negative number');
   }
 
-  if (typeof payload.eta_minutes !== 'number' || payload.eta_minutes < 0) {
+  if (!Number.isFinite(payload.eta_minutes) || payload.eta_minutes < 0) {
     throw new Error('eta_minutes must be a non-negative number');
   }
 
   if (
-    typeof payload.safety_score !== 'number' ||
+    !Number.isFinite(payload.safety_score) ||
     payload.safety_score < 0 ||
     payload.safety_score > 1
   ) {
@@ -155,14 +172,18 @@ function validateRouteResponse(payload) {
  * This ensures response timestamps are valid and comparable.
  */
 let _counter = 0;
+let _lastPhysical = 0;
 
+/** Monotonic HLC (physical:counter), even if the wall clock steps backwards. */
 function generateHlcTimestamp() {
-  // Use current timestamp in milliseconds as physical component
-  // Increment counter to ensure monotonicity within same millisecond
-  const physical = Date.now();
-  const hlcTimestamp = `${physical}:${_counter}`;
-  _counter = (_counter + 1) % 1000000; // Reset counter to avoid overflow
-  return hlcTimestamp;
+  const now = Date.now();
+  if (now > _lastPhysical) {
+    _lastPhysical = now;
+    _counter = 0;
+  } else {
+    _counter += 1;
+  }
+  return `${_lastPhysical}:${_counter}`;
 }
 
 /** Most route options returned from POST /route (Mapbox usually offers 2-3). */
@@ -303,6 +324,8 @@ const isGeoPoint = (p) =>
 export const ROUTE_CACHE_TTL_MS = 60_000;
 /** The route cache (origin+destination → the answer). Small and short-lived. */
 const ROUTE_CACHE = new Map();
+/** Hard cap so a busy day cannot grow the cache without limit. */
+export const ROUTE_CACHE_MAX = 500;
 
 /** Test hook: forget every cached route (the cache is module-level). */
 export function __resetRouteCache() {
@@ -319,8 +342,9 @@ export function refuseDegradedRouting(env = process.env) {
 
 export async function handleRoute(req, res) {
   try {
-    // Validate required request fields (T-04.2)
-    const { group_id, origin, destination, avoid_hazard_types, active_hazards } = req.body;
+    // Validate required request fields (T-04.2). A missing body is a client
+    // error, not a 500.
+    const { group_id, origin, destination, avoid_hazard_types, active_hazards } = req.body || {};
 
     if (!group_id || typeof group_id !== 'string' || group_id.length > 128) {
       return res.status(400).json({ error: 'group_id is required (string)' });
@@ -345,13 +369,16 @@ export async function handleRoute(req, res) {
     // Optional extension (not in the frozen contract — extra fields tolerated):
     // the client forwards its live hazard clusters so the server can route around them.
     const rawHazards = Array.isArray(active_hazards) ? active_hazards : [];
-    const validHazards = rawHazards.filter(
-      (h) =>
-        h != null &&
-        typeof h.centroid_lat === 'number' &&
-        typeof h.centroid_lng === 'number' &&
-        typeof h.hazard_type === 'string'
-    );
+    const validHazards = rawHazards
+      .filter(
+        (h) =>
+          h != null &&
+          typeof h.centroid_lat === 'number' &&
+          typeof h.centroid_lng === 'number' &&
+          typeof h.hazard_type === 'string'
+      )
+      // A negative score would invert edge weights (negative edges make A* loop).
+      .map((h) => ({ ...h, hazard_score: Math.min(1, Math.max(0, Number(h.hazard_score) || 0)) }));
 
     // The avoid list is authoritative: empty = avoid nothing; otherwise only
     // the listed hazard types influence routing/scoring.
@@ -373,13 +400,23 @@ export async function handleRoute(req, res) {
     if (cacheKey) {
       const hit = ROUTE_CACHE.get(cacheKey);
       if (hit && hit.expiresAt > Date.now()) {
-        res.json({ ...hit.value, recalculated_at_hlc: `${Date.now()}:0`, route_cache: 'hit' });
+        res.json({ ...hit.value, recalculated_at_hlc: generateHlcTimestamp(), route_cache: 'hit' });
         return;
       }
       if (hit) ROUTE_CACHE.delete(cacheKey);
     }
     const rememberRoute = (value) => {
-      if (cacheKey) ROUTE_CACHE.set(cacheKey, { value, expiresAt: Date.now() + ROUTE_CACHE_TTL_MS });
+      if (!cacheKey) return;
+      // Expired entries are only dropped on a repeat lookup, so without a cap a
+      // long-running process grows forever. Sweep, then evict oldest.
+      if (ROUTE_CACHE.size >= ROUTE_CACHE_MAX) {
+        const t = Date.now();
+        for (const [k, v] of ROUTE_CACHE) if (v.expiresAt <= t) ROUTE_CACHE.delete(k);
+        while (ROUTE_CACHE.size >= ROUTE_CACHE_MAX) {
+          ROUTE_CACHE.delete(ROUTE_CACHE.keys().next().value);
+        }
+      }
+      ROUTE_CACHE.set(cacheKey, { value, expiresAt: Date.now() + ROUTE_CACHE_TTL_MS });
     };
 
     const now = new Date();

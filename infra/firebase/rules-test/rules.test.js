@@ -110,6 +110,20 @@ test('ride: create a solo ride + its join code in one batch, then another rider 
   await assertSucceeds(getDoc(doc(as('m'), 'groups/gn')));
 });
 
+test('ride: an 8-character join code (the new length) is accepted alongside the 6-char ones', async () => {
+  await world(h);
+  const nDb = as('n');
+  const b = writeBatch(nDb);
+  b.set(doc(nDb, 'groups/gn8'), {
+    name: 'Long Code Run', created_by: 'n', member_ids: ['n'], created_at: serverTimestamp(), active_ride_id: null, join_code: 'RYDE22AB', status: 'planned',
+    start_time_ms: 1800000000000, invited_ids: [], meetup: { label: 'Bandra', lat: 19, lng: 72.8 }, pace: 'Steady', ride_type: 'Touring',
+    ride_plan: { start: { label: 'Bandra', lat: 19, lng: 72.8 }, destination: { label: 'L', lat: 18, lng: 73 }, stops: [], route: { distance_km: 84, eta_minutes: 125, safety_score: 0.9, path: [19, 72.8, 18, 73] } },
+  });
+  b.set(doc(nDb, 'join_codes/RYDE22AB'), { kind: 'ride', target_id: 'gn8' });
+  await assertSucceeds(b.commit());
+  await assertSucceeds(updateDoc(doc(as('m'), 'groups/gn8'), { member_ids: arrayUnion('m'), join_proof: proof('RYDE22AB', 'm') }));
+});
+
 test('ride: the legacy GroupService group (no status/crew) is created and joined the same way', async () => {
   await world(h);
   const nDb = as('n');

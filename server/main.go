@@ -25,8 +25,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -207,10 +209,20 @@ func (v *tokenVerifier) Verify(ctx context.Context, raw string) (*AuthenticatedU
 // authContextKey is the (private) context key of the verified identity.
 type authContextKey struct{}
 
+// tokenContextKey is the (private) context key of the raw ID token. It is used
+// once, right after the upgrade decision, to read the ride's member list from
+// Firestore *as the rider* so the security rules (not this server) decide.
+type tokenContextKey struct{}
+
 // userFromContext returns the verified identity attached by the middleware.
 func userFromContext(ctx context.Context) (*AuthenticatedUser, bool) {
 	user, ok := ctx.Value(authContextKey{}).(*AuthenticatedUser)
 	return user, ok
+}
+
+func tokenFromContext(ctx context.Context) (string, bool) {
+	t, ok := ctx.Value(tokenContextKey{}).(string)
+	return t, ok && t != ""
 }
 
 // requireAuth validates the Firebase ID token before the WebSocket upgrade.
@@ -253,6 +265,7 @@ func (h *Hub) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		ctx := context.WithValue(r.Context(), authContextKey{}, user)
+		ctx = context.WithValue(ctx, tokenContextKey{}, rawToken)
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -518,15 +531,118 @@ type Hub struct {
 	rooms map[string]*Room
 	// verifier checks the Firebase ID token of every incoming connection.
 	verifier *tokenVerifier
+	// projectID is the Firebase project whose Firestore holds the member lists.
+	projectID string
 	// ctx is the server lifetime; connections stop when it is cancelled.
 	ctx context.Context
+
+	// members caches ride -> member ids so a reconnect storm is one read per
+	// ride per minute, not one read per socket.
+	membersMu sync.Mutex
+	members   map[string]*memberEntry
 }
 
-func newHub(verifier *tokenVerifier, ctx context.Context) *Hub {
+type memberEntry struct {
+	ids map[string]bool
+	exp time.Time
+}
+
+const (
+	membershipTTL   = time.Minute
+	membershipLimit = 4096 // rides cached before the map is reset
+)
+
+// firestoreBaseURL is a variable so tests can point it at a stub.
+var firestoreBaseURL = "https://firestore.googleapis.com/v1"
+
+func newHub(verifier *tokenVerifier, projectID string, ctx context.Context) *Hub {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return &Hub{rooms: make(map[string]*Room), verifier: verifier, ctx: ctx}
+	return &Hub{
+		rooms:     make(map[string]*Room),
+		verifier:  verifier,
+		projectID: projectID,
+		ctx:       ctx,
+		members:   make(map[string]*memberEntry),
+	}
+}
+
+// isRideMember reports whether uid may receive this ride's positions.
+//
+// The read is made with the rider's OWN ID token, so the Firestore security
+// rules are the source of truth: a rider who is not in groups/<ride>.member_ids
+// simply cannot read the document. Any error denies (fail closed).
+func (h *Hub) isRideMember(rideID, uid, token string) bool {
+	if rideID == "" || uid == "" || h.projectID == "" {
+		return false
+	}
+	h.membersMu.Lock()
+	e := h.members[rideID]
+	h.membersMu.Unlock()
+	if e != nil && time.Now().Before(e.exp) {
+		return e.ids[uid]
+	}
+	ids, err := fetchRideMembers(h.projectID, rideID, token)
+	if err != nil {
+		// A Firestore blip must not become an open door.
+		log.Printf("ws auth: membership lookup failed for ride %q: %v", rideID, err)
+		return false
+	}
+	h.membersMu.Lock()
+	if len(h.members) >= membershipLimit {
+		h.members = make(map[string]*memberEntry)
+	}
+	h.members[rideID] = &memberEntry{ids: ids, exp: time.Now().Add(membershipTTL)}
+	h.membersMu.Unlock()
+	return ids[uid]
+}
+
+// fetchRideMembers reads groups/<rideID>.member_ids over the Firestore REST API
+// with the rider's token. The document shape is the one the app writes.
+func fetchRideMembers(projectID, rideID, token string) (map[string]bool, error) {
+	u := firestoreBaseURL + "/projects/" + url.PathEscape(projectID) +
+		"/databases/(default)/documents/groups/" + url.PathEscape(rideID) +
+		"?mask.fieldPaths=member_ids"
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("firestore status %d", resp.StatusCode)
+	}
+	var doc struct {
+		Fields struct {
+			MemberIds struct {
+				ArrayValue struct {
+					Values []struct {
+						StringValue string `json:"stringValue"`
+					} `json:"values"`
+				} `json:"arrayValue"`
+			} `json:"member_ids"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, err
+	}
+	ids := make(map[string]bool, len(doc.Fields.MemberIds.ArrayValue.Values))
+	for _, v := range doc.Fields.MemberIds.ArrayValue.Values {
+		if v.StringValue != "" {
+			ids[v.StringValue] = true
+		}
+	}
+	return ids, nil
 }
 
 // room returns the room for a ride, creating it if needed. Caller holds h.mu.
@@ -630,7 +746,7 @@ func main() {
 		log.Fatalf("token verifier: %v", err)
 	}
 
-	hub := newHub(verifier, ctx)
+	hub := newHub(verifier, projectID, ctx)
 	mux := http.NewServeMux()
 	// The auth middleware runs BEFORE the upgrade: an unauthenticated request
 	// never becomes a WebSocket.
@@ -672,6 +788,14 @@ func (h *Hub) handleWS(w http.ResponseWriter, r *http.Request) {
 	user, ok := userFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	// Auth proves WHO you are; this proves you may see this ride. Both are
+	// required before the socket exists.
+	rawToken, _ := tokenFromContext(r.Context())
+	if !h.isRideMember(rideID, user.UID, rawToken) {
+		log.Printf("ws auth rejected: %q is not a member of ride %q", user.UID, rideID)
+		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	conn, err := upgrader.Upgrade(w, r, nil)

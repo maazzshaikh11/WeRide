@@ -114,56 +114,15 @@ export function clearWeatherCache(): void {
   cache.clear();
 }
 
-/** Current weather at a point, or null on any failure (offline, HTTP error, unexpected body, timeout). */
-/** OpenWeatherMap current weather (metric). Used first when an API key is configured. */
-export function owmUrl(lat: number, lng: number, apiKey: string): string {
-  return (
-    'https://api.openweathermap.org/data/2.5/weather' +
-    `?lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}&appid=${apiKey}&units=metric`
-  );
-}
-
-/** Parses an OpenWeatherMap /data/2.5/weather response. Null when unusable. */
-export function parseOwmWeather(json: any): Weather | null {
-  if (!json || typeof json !== 'object') return null;
-  const tempC = num(json.main?.temp);
-  if (tempC == null) return null;
-  const w = Array.isArray(json.weather) ? json.weather[0] ?? null : null;
-  const id = Number(w?.id);
-  const desc = typeof w?.description === 'string' ? w.description.trim() : '';
-  const sky = desc ? desc[0].toUpperCase() + desc.slice(1) : 'Weather';
-  const sunriseEpoch = num(json.sys?.sunrise);
-  const sunsetEpoch = num(json.sys?.sunset);
-  // OWM returns epoch seconds; format in the PHONE'S local time (toISOString would
-  // print UTC: 6:38 AM IST showed up as 1:08 AM).
-  const toClock = (e: number | null) => {
-    if (e == null) return null;
-    const d = new Date(e * 1000);
-    const h = d.getHours();
-    const m = String(d.getMinutes()).padStart(2, '0');
-    return `${h % 12 === 0 ? 12 : h % 12}:${m} ${h < 12 ? 'AM' : 'PM'}`;
-  };
-  return {
-    tempC,
-    code: null, // OWM uses its own condition ids, not WMO codes
-    sky,
-    fair: Number.isFinite(id) && id >= 800 && id <= 802,
-    windKmh: (num(json.wind?.speed) ?? 0) * 3.6,
-    precipMm: num(json.rain?.['1h']) ?? num(json.snow?.['1h']) ?? 0,
-    sunrise: toClock(sunriseEpoch),
-    sunset: toClock(sunsetEpoch),
-  };
-}
-
 /**
- * Current weather at a point, or null on any failure (offline, HTTP error, unexpected body, timeout).
- * OpenWeatherMap first when a key is given, Open-Meteo (keyless) as the fallback.
+ * Current weather at a point, or null on any failure (offline, HTTP error,
+ * unexpected body, timeout). Open-Meteo needs no key, so no secret ships in the
+ * bundle for this.
  */
 export async function fetchWeather(
   lat: number,
   lng: number,
   now: number = Date.now(),
-  owmApiKey?: string | null,
 ): Promise<Weather | null> {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const key = cellKey(lat, lng);
@@ -172,20 +131,6 @@ export async function fetchWeather(
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
   try {
-    if (owmApiKey && owmApiKey.trim()) {
-      try {
-        const owm = await fetch(owmUrl(lat, lng, owmApiKey.trim()), controller ? { signal: controller.signal } : undefined);
-        if (owm.ok) {
-          const w = parseOwmWeather(await owm.json());
-          if (w) {
-            cache.set(key, { at: now, value: w });
-            return w;
-          }
-        }
-      } catch {
-        // fall through to Open-Meteo
-      }
-    }
     const res = await fetch(weatherUrl(lat, lng), controller ? { signal: controller.signal } : undefined);
     if (!res.ok) return null;
     const w = parseWeather(await res.json());

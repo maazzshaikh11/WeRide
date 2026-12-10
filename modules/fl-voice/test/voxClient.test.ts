@@ -59,6 +59,7 @@ function makeClient(opts: {
   vad?: Vad;
   audioSource?: AudioFrameSource;
   socketId?: string;
+  refreshIce?: () => Promise<any>;
 } = {}) {
   const socket = new MockSocket(opts.socketId ?? 'local-socket');
   const client = new VoxClient({
@@ -67,6 +68,7 @@ function makeClient(opts: {
     socket,
     listener: opts.listener,
     ice: opts.ice,
+    refreshIce: opts.refreshIce,
     maxPeers: opts.maxPeers,
     vad: opts.vad,
     audioSource: opts.audioSource,
@@ -192,6 +194,23 @@ describe('VoxClient lifecycle', () => {
 });
 
 describe('VoxClient peer recovery (the ride test: the call kept dropping)', () => {
+  test('slow audio statistics do not cause overlapping WebRTC requests', async () => {
+    const { client, socket } = makeClient();
+    await client.start();
+    socket.trigger('peer-joined', { riderId: 'rider-b', socketId: 'sock-b' });
+    const pc = MockPC.instances[0];
+    let finish!: (value: unknown) => void;
+    pc.getStats = jest.fn(() => new Promise((resolve) => { finish = resolve; }));
+    const first = (client as any)._pollSpeaking();
+    await (client as any)._pollSpeaking();
+    expect(pc.getStats).toHaveBeenCalledTimes(1);
+    finish(new Map());
+    await first;
+    const second = (client as any)._pollSpeaking();
+    expect(pc.getStats).toHaveBeenCalledTimes(2);
+    finish(new Map());
+    await second;
+  });
   test('a failed peer connection gets a fresh ICE round and a new offer', async () => {
     const { client, socket } = makeClient();
     await client.start();
@@ -209,7 +228,7 @@ describe('VoxClient peer recovery (the ride test: the call kept dropping)', () =
     expect(socket.emittedEvents('sdp').length).toBe(offersBefore + 1); // a fresh offer
   });
 
-  test('a peer that is connected but delivers no audio is rescued by the watchdog', async () => {
+  test('a healthy connected peer is not restarted just because its track is quiet', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate'] });
     const { client, socket } = makeClient();
     await client.start();
@@ -220,10 +239,10 @@ describe('VoxClient peer recovery (the ride test: the call kept dropping)', () =
     pc.onconnectionstatechange?.();
     pc.ontrack?.({ streams: [{}] }); // media arrived once
 
-    // Then it goes silent for longer than the watchdog window.
+    // A track event does not measure audio packets; silence must not restart ICE.
     await jest.advanceTimersByTimeAsync(25_000);
 
-    expect(pc.iceRestarts).toBeGreaterThanOrEqual(1);
+    expect(pc.iceRestarts ?? 0).toBe(0);
   });
 
   test('the recovery is rate-limited — one attempt per window, not a storm', async () => {
@@ -311,10 +330,21 @@ describe('VoxClient mesh signaling', () => {
     const { client, socket } = makeClient();
     await client.start();
     socket.trigger('peer-joined', { riderId: 'rider-b', socketId: 'sock-b' });
+    socket.trigger('sdp', { fromId: 'sock-b', sdp: { type: 'offer', sdp: 'offer' } });
+    await flush();
     socket.trigger('ice', { fromId: 'sock-b', candidate: { candidate: 'cand-1' } });
     await flush();
     expect(MockPC.instances[0].iceCandidates).toHaveLength(1);
     expect(MockPC.instances[0].iceCandidates[0].candidate).toBe('cand-1');
+  });
+
+  test('retains ICE candidates received before the peer and remote description', async () => {
+    const { client, socket } = makeClient();
+    await client.start();
+    socket.trigger('ice', { fromId: 'sock-b', candidate: { candidate: 'early' } });
+    socket.trigger('sdp', { fromId: 'sock-b', riderId: 'rider-b', sdp: { type: 'offer', sdp: 'offer' } });
+    await flush();
+    expect(MockPC.instances[0].iceCandidates.map((c: any) => c.candidate)).toEqual(['early']);
   });
 
   test('local ICE candidate -> emitted to the right target', async () => {
@@ -453,6 +483,35 @@ describe('VoxClient audio frame source (platform boundary)', () => {
 });
 
 describe('VoxClient reconnection', () => {
+  test('refreshes expiring relay credentials without reacquiring the microphone', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const oldIce = { turnServers: [{ urls: 'turn:relay', username: 'old', credential: 'old' }] };
+    const newIce = { turnServers: [{ urls: 'turn:relay', username: 'new', credential: 'new' }] };
+    const refreshIce = jest.fn().mockResolvedValue(newIce);
+    const { client, socket } = makeClient({ ice: oldIce, refreshIce });
+    await client.start();
+    socket.trigger('peers', [{ riderId: 'rider-b', socketId: 'sock-b' }]);
+    await flush();
+    const pc = MockPC.instances[0];
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(refreshIce).toHaveBeenCalledTimes(1);
+    expect(client.iceConfig).toEqual(newIce);
+    expect(pc.config.iceServers[1].username).toBe('new');
+    expect(pc.iceRestarts).toBe(1);
+    expect(pc.closed).toBe(false);
+    await client.stop();
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(refreshIce).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps the existing relay when credential refresh is unavailable', async () => {
+    const oldIce = { turnServers: [{ urls: 'turn:relay', username: 'old', credential: 'old' }] };
+    const { client } = makeClient({ ice: oldIce, refreshIce: jest.fn().mockResolvedValue(undefined) });
+    await client.start();
+    await client.reconnect();
+    expect(client.iceConfig).toEqual(oldIce);
+    expect(client.sessionState).toBe('active');
+  });
   test("socket 'reconnect' event rejoins and rebuilds the mesh", async () => {
     const { client, socket } = makeClient();
     await client.start();
@@ -472,6 +531,35 @@ describe('VoxClient reconnection', () => {
     expect(client.getPeers()).toHaveLength(1);
     expect(socket.emittedEvents('sdp').length).toBeGreaterThan(0);
     expect(client.sessionState).toBe('active');
+  });
+
+  test('Socket.IO disconnect and connect rejoin the room and rebuild peers', async () => {
+    const { client, socket } = makeClient();
+    await client.start();
+    socket.trigger('peer-joined', { riderId: 'rider-b', socketId: 'sock-b' });
+    const pc = MockPC.instances[0];
+    socket.trigger('disconnect', 'transport close');
+    expect(client.sessionState).toBe('joining');
+    socket.trigger('connect');
+    await flush();
+    expect(pc.closed).toBe(true);
+    expect(socket.emittedEvents('join')).toHaveLength(2);
+    expect(client.sessionState).toBe('active');
+  });
+
+  test('refused reconnect stays connecting and retries', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const { client, socket } = makeClient();
+    await client.start();
+    socket.ackResponses.join = { ok: false };
+    socket.trigger('disconnect', 'transport close');
+    socket.trigger('connect');
+    await flush();
+    expect(client.sessionState).toBe('joining');
+    socket.ackResponses.join = { ok: true };
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(client.sessionState).toBe('active');
+    expect(socket.emittedEvents('join')).toHaveLength(3);
   });
 
   test('manual reconnect() when the socket never emits the event', async () => {

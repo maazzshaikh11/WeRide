@@ -95,3 +95,23 @@ export function alternateLabel(a: RouteAlternative): string {
   const mins = Math.max(1, Math.round(a.eta_minutes));
   return `${a.label} · ${mins} min`;
 }
+
+/** Promote a real alternative to the active local route and retain the former route as an option. */
+export function selectAlternative(route: RouteResponse, id: string): RouteResponse {
+  const selected = route.alternatives?.find((a) => a.route_id === id);
+  if (!selected) return route;
+  const previous: RouteAlternative = {
+    route_id: route.route_id, path_points: route.path_points, distance_km: route.distance_km,
+    eta_minutes: route.eta_minutes, safety_score: route.safety_score, hazard_count: 0,
+    label: 'Alternative', turn_steps: route.turn_steps,
+    eta_source: route.eta_source, road_duration_min: route.road_duration_min, ml_eta_minutes: route.ml_eta_minutes,
+  };
+  const alternatives = [previous, ...(route.alternatives ?? []).filter((a) => a.route_id !== id && a.route_id !== route.route_id)];
+  return {
+    ...route, route_id: selected.route_id, path_points: selected.path_points,
+    distance_km: selected.distance_km, eta_minutes: selected.eta_minutes,
+    safety_score: selected.safety_score, turn_steps: selected.turn_steps,
+    eta_source: selected.eta_source, road_duration_min: selected.road_duration_min,
+    ml_eta_minutes: selected.ml_eta_minutes, alternatives,
+  };
+}

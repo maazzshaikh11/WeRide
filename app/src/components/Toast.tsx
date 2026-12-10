@@ -15,7 +15,7 @@ import { Animated, StyleSheet, Text, View } from 'react-native';
 import type { PlateTone } from '../theme/palettes';
 import { Plates } from '../theme/palettes';
 import { ToastItem } from '../store/toastStore';
-import { haptic, HapticKind, Icon, Plate, PressableScale } from '../ui';
+import { haptic, HapticKind, Icon, Motion, Plate, PressableScale, useReducedMotion } from '../ui';
 import { WeRideFonts } from '../theme/theme';
 
 const AUTO_DISMISS_MS = 2600;
@@ -60,6 +60,7 @@ function consumeMute(message: string): boolean {
 
 export default function Toast({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: number) => void }) {
   const anim = useRef(new Animated.Value(0)).current;
+  const reduced = useReducedMotion();
   const hapticFor = useRef<number | null>(null);
   // Per-call fixed tone (per-signal colours) overrides the variant map;
   // the demo `toast({ c })` behaviour.
@@ -75,10 +76,10 @@ export default function Toast({ toast, onDismiss }: { toast: ToastItem; onDismis
   }, [toast.id]);
 
   useEffect(() => {
-    const entry = Animated.spring(anim, {
+    const entry = Animated.timing(anim, {
       toValue: 1,
-      speed: 20,
-      bounciness: 8,
+      duration: reduced ? 0 : Motion.navigation.openMs,
+      easing: Motion.navigation.easing,
       useNativeDriver: true,
     });
     entry.start();
@@ -87,7 +88,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastItem; onDismis
       entry.stop();
       clearTimeout(timer);
     };
-  }, [anim, toast.id, onDismiss]);
+  }, [anim, toast.id, onDismiss, reduced]);
 
   return (
     <Animated.View

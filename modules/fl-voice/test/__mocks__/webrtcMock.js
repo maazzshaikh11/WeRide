@@ -88,6 +88,9 @@ class MockRTCPeerConnection {
   restartIce() {
     this.iceRestarts = (this.iceRestarts || 0) + 1;
   }
+  setConfiguration(config) {
+    this.config = config;
+  }
 
   async createOffer() {
     return { type: 'offer', sdp: 'mock-offer-sdp' };

@@ -150,14 +150,18 @@ export interface StripEntry {
   /** Metres along the route (null when off route or no route). */
   alongM: number | null;
   /** Gap to the rider's own position, metres. */
-  gapM: number;
+  gapM: number | null;
+  /** The roster also includes teammates whose location can't currently be measured. */
+  status?: 'Live' | 'Stale' | 'Unverified' | 'Waiting';
   sos: boolean;
 }
 
+type MeasuredStripEntry = StripEntry & { gapM: number };
+
 /**
  * B3.2: the rider strip. SOS riders are pinned first (and drawn red); everyone
- * else is ordered by progress along the route (leader first). Off-route riders
- * fall back to straight-line gap and sit after the on-route ones. A solo ride
+ * else is ordered by progress along the route (leader first). The displayed gap
+ * is the straight-line distance between the reported locations. A solo ride
  * returns an empty list, which is how the caller hides the strip.
  */
 export function riderStrip(
@@ -166,7 +170,7 @@ export function riderStrip(
   routePath: ReadonlyArray<readonly [number, number]> | null | undefined,
   sosIds: ReadonlyArray<string>,
   max = 8,
-): { entries: StripEntry[]; overflow: number } {
+): { entries: MeasuredStripEntry[]; overflow: number } {
   if (!own || riders.length === 0) return { entries: [], overflow: 0 };
   const path = routePath ? routePath.map(([lat, lng]) => ({ lat, lng })) : null;
   const alongOf = (p: LatLng): number | null => {
@@ -179,13 +183,9 @@ export function riderStrip(
     const km = distanceAlongPathKm(path, p);
     return km == null ? null : km * 1000;
   };
-  const ownAlong = alongOf(own);
-  const rows: StripEntry[] = riders.map((r) => {
+  const rows: MeasuredStripEntry[] = riders.map((r) => {
     const alongM = alongOf(r.location);
-    const gapM =
-      ownAlong != null && alongM != null
-        ? Math.abs(alongM - ownAlong)
-        : haversineMeters(own.lat, own.lng, r.location.lat, r.location.lng);
+    const gapM = haversineMeters(own.lat, own.lng, r.location.lat, r.location.lng);
     return { riderId: r.riderId, alongM, gapM, sos: sosIds.includes(r.riderId) };
   });
   rows.sort((a, b) => {

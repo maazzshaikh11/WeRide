@@ -13,14 +13,22 @@ describe('riderStrip', () => {
   it('orders leader-first by along-route position and reports the gap', () => {
     const { entries } = riderStrip(at(1000), [rider('behind', 900), rider('leader', 1600), rider('mid', 1200)], ROUTE, []);
     expect(entries.map((e) => e.riderId)).toEqual(['leader', 'mid', 'behind']);
-    expect(Math.round(entries[0].gapM)).toBe(600);
-    expect(Math.round(entries[2].gapM)).toBe(100);
+    expect(entries[0].gapM).toBeCloseTo(600, -1);
+    expect(entries[2].gapM).toBeCloseTo(100, -1);
   });
 
   it('pins SOS riders first and flags them', () => {
     const { entries } = riderStrip(at(1000), [rider('leader', 1600), rider('sos', 800)], ROUTE, ['sos']);
     expect(entries[0]).toMatchObject({ riderId: 'sos', sos: true });
     expect(entries[1].sos).toBe(false);
+  });
+
+  it('shows the actual separation when two riders project to the same route point', () => {
+    const own = at(1000);
+    const beside = { lat: own.lat, lng: own.lng + 0.0004 };
+    const { entries } = riderStrip(own, [{ riderId: 'beside', location: beside }], ROUTE, []);
+    expect(entries[0].gapM).toBeGreaterThan(35);
+    expect(entries[0].gapM).toBeLessThan(50);
   });
 
   it('falls back to straight-line gap off route and puts off-route riders last', () => {

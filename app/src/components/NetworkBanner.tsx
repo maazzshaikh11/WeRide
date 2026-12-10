@@ -27,7 +27,7 @@ export default function NetworkBanner({ state, onDismiss }: Props) {
     slide.setValue(0);
     const anim = reduced
       ? Animated.timing(slide, { toValue: 1, duration: 150, useNativeDriver: true })
-      : Animated.spring(slide, { toValue: 1, ...Motion.spring, useNativeDriver: true });
+      : Animated.timing(slide, { toValue: 1, duration: Motion.navigation.openMs, easing: Motion.navigation.easing, useNativeDriver: true });
     anim.start();
     return () => anim.stop();
   }, [slide, isLost, reduced]);

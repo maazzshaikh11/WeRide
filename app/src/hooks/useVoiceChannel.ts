@@ -51,6 +51,8 @@ let clientKey: string | null = null;
 let starting: Promise<void> | null = null;
 let startingKey: string | null = null;
 let stopping: Promise<void> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryAttempt = 0;
 /**
  * Bumped on every start and stop. A start that finishes after a newer one (the
  * rider left the ride, or the ride ended meanwhile) must tear its own client
@@ -61,7 +63,14 @@ let generation = 0;
 /** Joins the crew channel. With `prompt` false it only connects when the microphone is already allowed. */
 export function startVoice(groupId: string, uid: string, opts: { prompt?: boolean } = {}): Promise<void> {
   const key = `${groupId}:${uid}`;
-  if (client && clientKey === key) return Promise.resolve();
+  if (client && clientKey === key) {
+    if (client.sessionState === 'error') {
+      useVoiceStore.setState({ status: 'connecting', talking: false });
+      return client.reconnect();
+    }
+    if (client.sessionState !== 'idle') return Promise.resolve();
+    void stopVoice();
+  }
   // A join for this very ride is already in flight (the screen and the ride
   // bridge both ask for it): wait for that one instead of opening a second mic.
   if (starting && startingKey === key) return starting;
@@ -89,14 +98,22 @@ export function startVoice(groupId: string, uid: string, opts: { prompt?: boolea
         riderId: uid,
         socket: getVoxSocket(),
         ice,
+        refreshIce: () => fetchTurnIce(SOCKET_BASE_URL),
         listener: {
           onSessionState: (state) => {
+            if (myGeneration !== generation) return;
             if (state === 'error') useVoiceStore.setState({ status: 'off', talking: false });
+            else if (state === 'joining') useVoiceStore.setState({ status: 'connecting', talking: false });
+            else if (state === 'active' && clientKey === key) useVoiceStore.setState({ status: 'live' });
           },
-          onLocalSpeaking: (speaking) => useVoiceStore.setState({ talking: speaking }),
-          onPeersChanged: (peers) => useVoiceStore.setState({
-            speakingPeerIds: peers.filter((p) => p.speaking).map((p) => p.riderId),
-          }),
+          onLocalSpeaking: (speaking) => {
+            if (myGeneration === generation) useVoiceStore.setState({ talking: speaking });
+          },
+          onPeersChanged: (peers) => {
+            if (myGeneration === generation) useVoiceStore.setState({
+              speakingPeerIds: peers.filter((p) => p.speaking).map((p) => p.riderId),
+            });
+          },
         },
       });
       try {
@@ -117,13 +134,24 @@ export function startVoice(groupId: string, uid: string, opts: { prompt?: boolea
       }
       client = vox;
       clientKey = key;
+      retryAttempt = 0;
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = null;
       setLoudspeaker(true);
       // Join muted: nobody transmits without deciding to — set the real track gate, not just the flag.
       void vox.setMuted(true);
       useVoiceStore.setState({ status: 'live', muted: true });
     } catch (e) {
       warn('[voice] could not join the crew channel:', e);
-      useVoiceStore.setState({ status: 'off' });
+      if (myGeneration === generation) {
+        useVoiceStore.setState({ status: 'connecting' });
+        if (retryTimer) clearTimeout(retryTimer);
+        const delay = Math.min(30_000, 3000 * 2 ** Math.min(retryAttempt++, 4));
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          if (myGeneration === generation) void startVoice(groupId, uid, opts);
+        }, delay);
+      }
     } finally {
       if (startingKey === key) {
         starting = null;
@@ -140,6 +168,9 @@ export async function stopVoice(): Promise<void> {
   clientKey = null;
   // A start that is still in flight must not install its client after this point.
   generation++;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  retryAttempt = 0;
   useVoiceStore.setState({ status: 'off', talking: false, muted: false, speakingPeerIds: [] });
   setLoudspeaker(false);
   const done = (async () => {

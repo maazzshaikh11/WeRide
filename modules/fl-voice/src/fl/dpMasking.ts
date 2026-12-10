@@ -5,6 +5,8 @@
  * Ported from dp_masking.dart.
  */
 
+import { Buffer } from 'buffer';
+
 export interface DpMaskingParams {
   maxNorm?: number;
   noiseStd?: number;

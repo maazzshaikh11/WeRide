@@ -46,7 +46,9 @@ export function isUsableCoord(lat: number, lng: number): boolean {
  * (camera.fitBounds): one primitive, one animation path, and no dependence on how
  * the native bounds setter interprets padding.
  */
-export function planFitCenter(points: LatLng[]): { center: LngLat; zoom: number } | null {
+export function planFitCenter(points: LatLng[], viewport?: {
+  width: number; height: number;
+}): { center: LngLat; zoom: number } | null {
   let minLat = Infinity;
   let maxLat = -Infinity;
   let minLng = Infinity;
@@ -68,6 +70,26 @@ export function planFitCenter(points: LatLng[]): { center: LngLat; zoom: number 
   const heightM = (maxLat - minLat) * M_PER_DEG_LAT;
   const widthM = (maxLng - minLng) * M_PER_DEG_LAT * Math.cos((midLat * Math.PI) / 180);
   const spanM = Math.max(heightM, widthM);
+
+  if (viewport) {
+    // MapLibre's world is 512 points at zoom zero. Reserve room for the outside
+    // edges of the rider markers as well as the controls already in the padding.
+    const mercatorY = (lat: number) => {
+      const radians = Math.max(-85.051129, Math.min(85.051129, lat)) * Math.PI / 180;
+      return Math.asinh(Math.tan(radians));
+    };
+    const minY = mercatorY(minLat);
+    const maxY = mercatorY(maxLat);
+    const widthFraction = (maxLng - minLng) / 360;
+    const heightFraction = (maxY - minY) / (2 * Math.PI);
+    const xScale = widthFraction ? Math.max(32, viewport.width - 44) / (512 * widthFraction) : Infinity;
+    const yScale = heightFraction ? Math.max(32, viewport.height - 44) / (512 * heightFraction) : Infinity;
+    const centerLat = Math.atan(Math.sinh((minY + maxY) / 2)) * 180 / Math.PI;
+    return {
+      center: [midLng, centerLat],
+      zoom: Math.max(0, Math.min(POINT_FIT_ZOOM, Math.log2(Math.min(xScale, yScale)))),
+    };
+  }
 
   if (spanM < MIN_FIT_SPAN_M) {
     return { center: [midLng, midLat], zoom: POINT_FIT_ZOOM };

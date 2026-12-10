@@ -1499,6 +1499,21 @@ describe('Phase 4: Offline-Resilient Storage & Sync - Component 2: SyncWorker', 
   });
 
   describe('startSyncWorker', () => {
+    test('startup sync waits offline, then sends a queued SOS on reconnect', async () => {
+      queueEnqueue(SOS_QUEUE, {
+        id: 'startup-sos', type: 'sos_event',
+        data: { sos_id: 'startup-sos', rider_id: 'rider1', group_id: 'group1', lat: 37, lng: -122, created_at_hlc: '1000-0' },
+        created_at_hlc: '1000-0', retry_count: 0,
+      });
+      const done = new Promise<void>(resolve => {
+        const unsubscribe = startSyncWorker('group1', () => { unsubscribe(); resolve(); }, true);
+        NetInfo._triggerStateChange({ isConnected: false });
+        expect(queuePeek(SOS_QUEUE)).toHaveLength(1);
+        NetInfo._triggerStateChange({ isConnected: true });
+      });
+      await done;
+      expect(queuePeek(SOS_QUEUE)).toHaveLength(0);
+    });
     test('triggers sync on offline to online transition', async () => {
       // Queue some operations
       queueEnqueue(HAZARD_QUEUE, {

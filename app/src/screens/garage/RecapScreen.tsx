@@ -87,7 +87,7 @@ function RecapBody({ log, onRate, onShare, rating }: { log: RideLog; onRate: () 
     hero: { height: 230, marginTop: 16, borderRadius: 24, overflow: 'hidden', backgroundColor: c.bg2 },
     heroRim: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: 24, borderWidth: 1.5, borderColor: c.line },
     replay: { position: 'absolute', left: 12, right: 12, bottom: 12, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.card, borderRadius: 16, paddingVertical: 4, paddingHorizontal: 10, borderWidth: 1.5, borderColor: c.line },
-    play: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: c.card, borderWidth: 1.5, borderColor: c.line },
+    play: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: c.card, borderWidth: 1.5, borderColor: c.line },
   }));
 
   const together = hasTogetherData(log);
@@ -113,7 +113,6 @@ function RecapBody({ log, onRate, onShare, rating }: { log: RideLog; onRate: () 
             <PressableScale
               onPress={replay.toggle}
               haptic="tap"
-              hitSlop={{ top: 3, bottom: 3, left: 3, right: 3 }}
               style={s.play}
               accessibilityRole="button"
               accessibilityLabel={replay.playing ? 'Pause replay' : 'Play replay'}
@@ -181,6 +180,7 @@ function RecapBody({ log, onRate, onShare, rating }: { log: RideLog; onRate: () 
       ) : (
         <Text style={type.sm} testID="recap-no-events">No moments were recorded for this ride.</Text>
       )}
+
 
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 16 }}>
         <Button

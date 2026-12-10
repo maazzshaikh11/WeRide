@@ -40,6 +40,7 @@ jest.mock('@hazard/services/hazardService', () => ({
 const mockFetchWeather = jest.fn();
 jest.mock('../src/utils/weather', () => ({ ...jest.requireActual('../src/utils/weather'), fetchWeather: (...a: any[]) => mockFetchWeather(...a) }));
 jest.mock('../src/utils/myPosition', () => ({ ...jest.requireActual('../src/utils/myPosition'), getMyPosition: jest.fn(() => Promise.resolve({ lat: 19.07, lng: 72.87 })) }));
+jest.mock('../src/utils/geocode', () => ({ ...jest.requireActual('../src/utils/geocode'), reverseGeocode: jest.fn(() => Promise.resolve('Goregaon')) }));
 const mockReset = jest.fn();
 jest.mock('../src/store/rideSession', () => ({ resetRideSession: () => mockReset() }));
 
@@ -132,11 +133,27 @@ beforeEach(() => {
 });
 
 describe('header', () => {
+  it('labels the current location from a fresh position lookup', async () => {
+    setup([]);
+    const { t } = await mount();
+    expect(has(t, 'Goregaon')).toBe(true);
+    const reverse = jest.requireMock('../src/utils/geocode').reverseGeocode;
+    expect(reverse).toHaveBeenCalledWith(19.07, 72.87);
+  });
+
+  it('keeps a long location label compact and exposes its full name to accessibility', async () => {
+    const reverse = jest.requireMock('../src/utils/geocode').reverseGeocode;
+    reverse.mockResolvedValueOnce('Goregaon West Metro Station, Goregaon Link Road, Mumbai');
+    setup([]);
+    const { t } = await mount();
+    expect(has(t, 'Goregaon West Metro Station')).toBe(true);
+    expect(t.root.findAll((n) => n.props.accessibilityLabel === 'Current location: Goregaon West Metro Station, Goregaon Link Road, Mumbai. Refresh location').length).toBeGreaterThan(0);
+  });
   it('shows the real date/time, a greeting by hour and the rider\'s avatar (-> Me)', async () => {
     setup([]);
     const { t, navigation } = await mount();
     expect(has(t, 'SAT 11 OCT ∙ 5:41 AM')).toBe(true);
-    expect(has(t, 'Early start.')).toBe(true);
+    expect(has(t, 'Early start, Arjun.')).toBe(true);
     expect(has(t, 'AR')).toBe(true);
     press(t, 'Me');
     expect(navigation.navigate).toHaveBeenCalledWith('Me');
@@ -144,7 +161,7 @@ describe('header', () => {
   it('greets by the hour', async () => {
     jest.setSystemTime(new Date(2025, 9, 11, 19, 0).getTime());
     setup([]);
-    expect(has((await mount()).t, 'Good evening.')).toBe(true);
+    expect(has((await mount()).t, 'Good evening, Arjun.')).toBe(true);
   });
 });
 
@@ -287,6 +304,20 @@ describe('meetup / live / finished', () => {
 });
 
 describe('empty / loading / error', () => {
+  it('welcomes a first-time rider with working actions and no sample ride', async () => {
+    setup([]);
+    useCrewsStore.setState({ crews: [], loaded: true, error: false });
+    usePrefsStore.setState({ contacts: [] });
+    const { t, navigation } = await mount();
+    expect(has(t, 'Welcome, Arjun.')).toBe(true);
+    expect(has(t, 'Plan your first ride')).toBe(true);
+    expect(has(t, /sample ride/i)).toBe(false);
+    pressId(t, 'home-add-contact');
+    expect(navigation.navigate).toHaveBeenCalledWith('Safety');
+    pressId(t, 'empty-plan');
+    expect(navigation.navigate).toHaveBeenCalledWith('PlanWhere');
+  });
+
   it('no rides: honest empty hero with Plan a ride (fresh draft) and Join with a code', async () => {
     usePlanDraftStore.getState().setPace('Spirited');
     setup([]);
@@ -317,19 +348,21 @@ describe('empty / loading / error', () => {
 
 describe('weather', () => {
   const FINE = { tempC: 21.4, code: 1, sky: 'Mostly clear', fair: true, windKmh: 9.2, precipMm: 0, sunrise: '6:24 AM' };
-  it('shows real weather for the next ride\'s start', async () => {
+  it('shows weather once in the header for the next ride start', async () => {
     mockFetchWeather.mockResolvedValue(FINE);
     setup([ride()]);
     const { t } = await mount();
     expect(mockFetchWeather).toHaveBeenCalledWith(19.04, 72.82);
-    expect(has(t, '21° ∙ Mostly clear')).toBe(true);
-    expect(has(t, 'wind 9 km/h ∙ sunrise 6:24 AM')).toBe(true);
+    expect(has(t, '21° · Mostly clear')).toBe(true);
+    expect(has(t, 'wind 9 km/h')).toBe(true);
+    expect(texts(t).filter((s) => s === '21° · Mostly clear')).toHaveLength(1);
   });
   it('falls back to the rider\'s position when there is no ride', async () => {
     mockFetchWeather.mockResolvedValue(FINE);
     setup([]);
-    await mount();
+    const { t } = await mount();
     expect(mockFetchWeather).toHaveBeenCalledWith(19.07, 72.87);
+    expect(has(t, '21° · Mostly clear')).toBe(true);
   });
   it('is hidden when the request fails', async () => {
     mockFetchWeather.mockResolvedValue(null);
@@ -341,7 +374,7 @@ describe('weather', () => {
     usePrefsStore.setState({ prefs: { ...usePrefsStore.getState().prefs, units: 'mi' } });
     mockFetchWeather.mockResolvedValue(FINE);
     setup([ride()]);
-    expect(has((await mount()).t, 'wind 6 mph ∙ sunrise 6:24 AM')).toBe(true);
+    expect(has((await mount()).t, 'wind 6 mph')).toBe(true);
   });
 });
 
@@ -405,6 +438,8 @@ describe('also coming up / where next / crew pulse', () => {
     pressId(t, 'chip-Karjat');
     expect(usePlanDraftStore.getState().destination).toEqual({ label: 'Karjat, Maharashtra', lat: 18.9, lng: 73.32 });
     expect(navigation.navigate).toHaveBeenCalledWith('PlanRoute');
+    pressId(t, 'home-see-all-rides');
+    expect(navigation.navigate).toHaveBeenCalledWith('Log');
   });
   it('no chips without past rides, and Plan a ride starts fresh', async () => {
     usePlanDraftStore.getState().setPace('Relaxed');

@@ -96,7 +96,7 @@ export default function JoinScreen({ navigation, route }: Props) {
   const { colors, type } = useTheme();
   const reduced = useReducedMotion();
   const [codeState, setCode] = useState(() => sanitizeCode(route.params?.code));
-  const [scanOpen, setScanOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(route.params?.scan === true);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [joined, setJoined] = useState<Joined | null>(null);

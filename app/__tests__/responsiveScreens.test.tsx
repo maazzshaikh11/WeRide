@@ -143,6 +143,20 @@ describe('Garage tab bar', () => {
     expect(labels).toHaveLength(4);
     labels.forEach((l) => expect(l.props.maxFontSizeMultiplier).toBe(CAP.fixed));
   });
+  it('renders a translucent capsule with one sliding indicator and working tabs', () => {
+    setDevice(...DEVICES.phone);
+    const dispatch = jest.fn();
+    const p = props();
+    p.navigation.dispatch = dispatch;
+    const t = mount(<GarageTabBar {...p} />);
+    const capsule = t.root.findByProps({ testID: 'garage-tab-capsule' });
+    expect(flat(capsule)).toMatchObject({ borderRadius: 28, backgroundColor: 'rgba(250, 247, 241, 0.78)' });
+    act(() => capsule.props.onLayout({ nativeEvent: { layout: { width: 360 } } }));
+    expect(t.root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'tab-active-well')).toHaveLength(1);
+    const crews = t.root.findAll((n) => n.props.accessibilityRole === 'tab' && n.props.accessibilityLabel === 'Crews tab')[0];
+    act(() => crews.props.onPress());
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ name: 'Crews', target: 'tab' }));
+  });
 });
 
 

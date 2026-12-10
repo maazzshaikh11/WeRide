@@ -86,9 +86,9 @@ export interface Pose extends LatLng {
  * Along the route when the rider is on it, otherwise along the rider's heading (only while moving);
  * null when neither is possible.
  */
-export function aheadOf(line: RouteLine | null, own: Pose, target: LatLng): { aheadM: number; lateralM: number } | null {
+export function aheadOf(line: RouteLine | null, own: Pose, target: LatLng, ownProjection?: { alongM: number; offM: number }): { aheadM: number; lateralM: number } | null {
   if (line) {
-    const o = projectOnRoute(line, own);
+    const o = ownProjection ?? projectOnRoute(line, own);
     if (o.offM <= OWN_ON_ROUTE_M) {
       const t = projectOnRoute(line, target);
       return { aheadM: t.alongM - o.alongM, lateralM: t.offM };
@@ -122,10 +122,11 @@ export interface HazardPosition<H extends HazardLike = HazardLike> {
 /** Every active cluster that is within the corridor around the route/heading, with its signed distance ahead. */
 export function hazardPositions<H extends HazardLike>(line: RouteLine | null, own: Pose, clusters: readonly H[]): HazardPosition<H>[] {
   const out: HazardPosition<H>[] = [];
+  const ownProjection = line && clusters.length ? projectOnRoute(line, own) : undefined;
   for (const c of clusters) {
     if (c.status && c.status !== 'active') continue;
     if (!Number.isFinite(c.centroid_lat) || !Number.isFinite(c.centroid_lng)) continue;
-    const a = aheadOf(line, own, { lat: c.centroid_lat, lng: c.centroid_lng });
+    const a = aheadOf(line, own, { lat: c.centroid_lat, lng: c.centroid_lng }, ownProjection);
     if (!a || a.lateralM > ROUTE_LATERAL_M) continue;
     out.push({ cluster: c, aheadM: a.aheadM });
   }
@@ -134,8 +135,12 @@ export function hazardPositions<H extends HazardLike>(line: RouteLine | null, ow
 
 /** The nearest active hazard 0..maxM ahead of the rider, or null. */
 export function hazardAhead<H extends HazardLike>(line: RouteLine | null, own: Pose, clusters: readonly H[], maxM = HAZARD_AHEAD_M): HazardPosition<H> | null {
+  return nearestHazard(hazardPositions(line, own, clusters), maxM);
+}
+
+export function nearestHazard<H extends HazardLike>(positions: readonly HazardPosition<H>[], maxM = HAZARD_AHEAD_M): HazardPosition<H> | null {
   let best: HazardPosition<H> | null = null;
-  for (const h of hazardPositions(line, own, clusters)) {
+  for (const h of positions) {
     if (h.aheadM < 0 || h.aheadM > maxM) continue;
     if (!best || h.aheadM < best.aheadM) best = h;
   }

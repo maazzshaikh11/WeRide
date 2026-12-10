@@ -14,7 +14,7 @@ function render(scheme: 'light' | 'dark') {
   act(() => {
     t = create(
       <ThemeContext.Provider value={buildTheme('demo', palette, scheme)}>
-        <RiderStrip entries={[entry]} overflow={0} nameOf={() => 'Meera'} onFocus={() => undefined} />
+        <RiderStrip entries={[entry]} nameOf={() => 'Meera'} onFocus={() => undefined} />
       </ThemeContext.Provider>,
     );
   });

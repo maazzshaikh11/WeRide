@@ -22,6 +22,19 @@ export interface RouteProgress {
   remainingMin: number | null;
 }
 
+// Route responses replace their path array on reroute. Reuse the immutable
+// geometry across GPS updates, as the turn-guide cache below already does.
+const progressPathCache = new WeakMap<number[][], { path: LatLng[]; totalKm: number }>();
+
+function progressPath(pathPairs: number[][]): { path: LatLng[]; totalKm: number } {
+  const cached = progressPathCache.get(pathPairs);
+  if (cached) return cached;
+  const path = pairsToPoints(pathPairs);
+  const prepared = { path, totalKm: pathLengthM(path) / 1000 };
+  progressPathCache.set(pathPairs, prepared);
+  return prepared;
+}
+
 /**
  * Progress along a contract-order [[lat,lng],…] path from `pos`. Returns null
  * when there is no usable path or no position — callers show dashes, never a
@@ -51,9 +64,8 @@ export function routeProgress(
   steps?: readonly TurnStep[] | null,
 ): RouteProgress | null {
   if (!pathPairs || !pos) return null;
-  const path = pairsToPoints(pathPairs);
+  const { path, totalKm } = progressPath(pathPairs);
   if (path.length < 2) return null;
-  const totalKm = pathLengthM(path) / 1000;
   if (!(totalKm > 0)) return null;
   const along = distanceAlongPathKm(path, pos);
   const coveredKm = along == null || !Number.isFinite(along) ? 0 : Math.max(0, Math.min(totalKm, along));
@@ -90,6 +102,30 @@ export interface TurnGuide {
 }
 
 const TURN_NOW_M = 30;
+type PreparedTurn = { step: TurnStep; alongM: number; angleDeg: number | null; incoming: number | null; outgoing: number | null };
+const turnCache = new WeakMap<number[][], WeakMap<readonly TurnStep[], { path: LatLng[]; turns: PreparedTurn[] }>>();
+
+/** Maneuver geometry changes only when the route or its steps change, not per GPS fix. */
+function prepareTurns(pathPairs: number[][], steps: readonly TurnStep[]): { path: LatLng[]; turns: PreparedTurn[] } {
+  let bySteps = turnCache.get(pathPairs);
+  if (!bySteps) { bySteps = new WeakMap(); turnCache.set(pathPairs, bySteps); }
+  const cached = bySteps.get(steps);
+  if (cached) return cached;
+  const path = pairsToPoints(pathPairs);
+  const turns: PreparedTurn[] = [];
+  for (const step of steps) {
+    if (step.maneuverType === 'depart') continue;
+    const alongKm = distanceAlongPathKm(path, { lat: step.lat, lng: step.lng });
+    if (alongKm == null) continue;
+    const angleDeg = turnAngleAt(path, { lat: step.lat, lng: step.lng });
+    const joint = angleDeg == null ? -1 : nearestSegment(path, { lat: step.lat, lng: step.lng }) + 1;
+    const valid = joint >= 1 && joint <= path.length - 2;
+    turns.push({ step, alongM: alongKm * 1000, angleDeg, incoming: valid ? bearingOf(path[joint - 1], path[joint]) : null, outgoing: valid ? bearingOf(path[joint], path[joint + 1]) : null });
+  }
+  const prepared = { path, turns };
+  bySteps.set(steps, prepared);
+  return prepared;
+}
 
 /** The icon a turn angle deserves. Pure data so it can be unit-tested. */
 export type TurnIcon = 'aleft' | 'aright' | 'aup' | 'auturn';
@@ -179,28 +215,20 @@ export function nextTurn(
   headingDeg?: number | null,
 ): TurnGuide | null {
   if (!pathPairs || pathPairs.length < 2 || !pos || !steps || steps.length === 0) return null;
-  const path = pairsToPoints(pathPairs);
+  const { path, turns } = prepareTurns(pathPairs, steps);
   const coveredKm = distanceAlongPathKm(path, pos);
   if (coveredKm == null) return null;
   const coveredM = coveredKm * 1000;
   const heading = headingDeg != null && Number.isFinite(headingDeg) ? ((headingDeg % 360) + 360) % 360 : null;
 
   let best: TurnGuide | null = null;
-  for (const s of steps) {
-    if (s.maneuverType === 'depart') continue; // the ride already started
-    const alongKm = distanceAlongPathKm(path, { lat: s.lat, lng: s.lng });
-    if (alongKm == null) continue;
-    const alongM = alongKm * 1000;
+  for (const turn of turns) {
+    const { step: s, alongM, angleDeg, incoming, outgoing } = turn;
     if (alongM + TURN_NOW_M <= coveredM) continue; // already behind
 
     // Geometry of the turn in the drawn route.
-    const angleDeg = turnAngleAt(path, { lat: s.lat, lng: s.lng });
     if (heading != null && angleDeg != null) {
-      const joint = nearestSegment(path, { lat: s.lat, lng: s.lng }) + 1;
-      // The joint needs an incoming AND an outgoing segment (the path's last joint has none).
-      if (joint >= 1 && joint <= path.length - 2) {
-        const incoming = bearingOf(path[joint - 1], path[joint]);
-        const outgoing = bearingOf(path[joint], path[joint + 1]);
+      if (incoming != null && outgoing != null) {
         const toIncoming = Math.abs(angleBetween(heading, incoming));
         const toOutgoing = Math.abs(angleBetween(heading, outgoing));
         // The rider is not heading towards this maneuver's approach → it is another branch.

@@ -182,16 +182,16 @@ describe('AvatarStack', () => {
 
   it('shifts the initials of every covered avatar (all but the last) so they stay readable', () => {
     const t = render(<AvatarStack names={['alice', 'bob', 'carol']} />);
-    const pads = t.root
+    const shifts = t.root
       .findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel && ['AL', 'BO', 'CA'].includes(n.props.accessibilityLabel))
-      .map((n) => StyleSheet.flatten(n.props.style).paddingRight);
-    expect(pads).toEqual([9, 9, undefined]);
+      .map((n) => StyleSheet.flatten(n.findByType(Text).props.style).transform[0].translateX);
+    expect(shifts).toEqual([-4.5, -4.5, 0]);
     // with a +N chip after them, the last avatar is covered too
     const more = render(<AvatarStack names={['alice', 'bob', 'carol']} max={2} />);
-    const padsMore = more.root
+    const shiftsMore = more.root
       .findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel && ['AL', 'BO'].includes(n.props.accessibilityLabel))
-      .map((n) => StyleSheet.flatten(n.props.style).paddingRight);
-    expect(padsMore).toEqual([9, 9]);
+      .map((n) => StyleSheet.flatten(n.findByType(Text).props.style).transform[0].translateX);
+    expect(shiftsMore).toEqual([-4.5, -4.5]);
   });
 
   it('a rider who joins later is added without disturbing the others', () => {

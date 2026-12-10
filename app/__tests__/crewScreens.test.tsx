@@ -150,8 +150,8 @@ describe('CrewsScreen', () => {
     expect(txt).toMatch(/RIDE (TODAY|TOMORROW)/);
     expect(txt).toContain('Sunrise Ghat Run');
     expect(txt).toContain('No ride planned');
-    expect(txt).toContain('Join with code');
-    expect(txt).toContain('Start a crew');
+    expect(hostById(t, 'crews-join').length).toBeGreaterThan(0);
+    expect(txt).toContain('+');
     expect(hostById(t, 'crew-card-c1').length).toBeGreaterThan(0);
   });
 
@@ -173,8 +173,8 @@ describe('CrewsScreen', () => {
     useCrewsStore.setState({ crews: [], loaded: true });
     const t = mount(<CrewsScreen navigation={nav()} />);
     expect(flat(t)).toContain('No crews yet');
-    expect(flat(t)).toContain('Join with code');
-    expect(flat(t)).toContain('Start a crew');
+    expect(hostById(t, 'crews-join').length).toBeGreaterThan(0);
+    expect(flat(t)).toContain('+');
   });
 
   it('error with nothing cached: honest message, buttons remain', () => {
@@ -182,7 +182,7 @@ describe('CrewsScreen', () => {
     const t = mount(<CrewsScreen navigation={nav()} />);
     expect(flat(t)).toContain("Can't load your crews");
     expect(flat(t)).not.toContain('No crews yet');
-    expect(flat(t)).toContain('Start a crew');
+    expect(flat(t)).toContain('+');
   });
 
   it('error with cached crews keeps showing them', () => {
@@ -198,7 +198,7 @@ describe('CrewsScreen', () => {
     await press(t, { id: 'crew-card-c1' });
     expect(n.navigate).toHaveBeenCalledWith('Crew', { crewId: 'c1' });
     await press(t, { id: 'crews-join' });
-    expect(n.navigate).toHaveBeenCalledWith('Join');
+    expect(n.navigate).toHaveBeenCalledWith('Join', { scan: true });
   });
 
   it('Start a crew opens the sheet; creating then continuing opens the new crew', async () => {

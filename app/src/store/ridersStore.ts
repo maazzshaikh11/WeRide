@@ -85,6 +85,8 @@ export const useRidersStore = create<RidersState>((set, get) => ({
     }
 
     const location = verifiedLocationFromJson(rawPayload);
+    const activeGroup = get().groupId;
+    if (activeGroup && location.group_id !== activeGroup) return;
     const now = Date.now();
     const markerState = getMarkerState(location.spoof_flag, location.timestamp_hlc, now);
 

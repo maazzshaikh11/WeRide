@@ -14,7 +14,7 @@ import React, { forwardRef, useCallback, useImperativeHandle, useRef, useState }
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GARAGE_COLUMN, useResponsive } from '../theme/responsive';
 import { useStyles } from '../theme/ThemeProvider';
-import { Motion } from '../ui/motion';
+import { Motion, useReducedMotion } from '../ui/motion';
 
 export const ROUTE_SHEET_HANDLE_H = 26;
 
@@ -42,6 +42,9 @@ const RouteBottomSheet = forwardRef<RouteBottomSheetHandle, RouteBottomSheetProp
 ) {
   const { height } = useWindowDimensions();
   const { isTablet, gutter } = useResponsive();
+  const reduced = useReducedMotion();
+  const reducedRef = useRef(reduced);
+  reducedRef.current = reduced;
 
   const bottomPad = bottomPadProp ?? 12;
   const peekH = ROUTE_SHEET_HANDLE_H + headerHeight + bottomPad;
@@ -61,7 +64,7 @@ const RouteBottomSheet = forwardRef<RouteBottomSheetHandle, RouteBottomSheetProp
       const ds = detentsRef.current;
       idx.current = clamp(i, 0, ds.length - 1);
       setDetentIdx(idx.current);
-      Animated.spring(y, { toValue: ds[idx.current], ...Motion.spring, useNativeDriver: false }).start();
+      Animated.timing(y, { toValue: ds[idx.current], duration: reducedRef.current ? 0 : Motion.sheet.settleMs, easing: Motion.navigation.easing, useNativeDriver: true }).start();
     },
     [y],
   );
@@ -72,8 +75,10 @@ const RouteBottomSheet = forwardRef<RouteBottomSheetHandle, RouteBottomSheetProp
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+      onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
       onPanResponderGrant: () => {
         dragBase.current = detentsRef.current[idx.current];
+        y.stopAnimation((position) => { dragBase.current = position; });
       },
       onPanResponderMove: (_e, g) => {
         y.setValue(clamp(dragBase.current + g.dy, 0, detentsRef.current[0]));

@@ -35,4 +35,14 @@ describe('olaStyle', () => {
     const already = s.sources.already as Record<string, unknown>;
     expect(already.tiles).toEqual(['https://tiles/{z}/{x}/{y}.pbf?api_key=old']);
   });
+
+  it('loads a saved style without network after a restart', async () => {
+    const { getLocalMMKV } = require('../src/services/secureStorage');
+    const cached = { version: 8, sources: {}, layers: [] };
+    getLocalMMKV('ola_map_styles_v1').set('offline-style:KEY', JSON.stringify(cached));
+    (global.fetch as jest.Mock).mockClear();
+    const { loadOlaStyle } = jest.requireActual('../src/services/olaStyle');
+    expect(await loadOlaStyle('offline-style', 'KEY')).toEqual(cached);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
 });

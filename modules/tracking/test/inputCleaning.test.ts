@@ -56,4 +56,18 @@ describe('input cleaning (M2.6b-2)', () => {
     expect(update).toHaveBeenCalledTimes(1); // the earlier one is now "old"
     await svc.stop();
   });
+
+  it('rejects cached and out-of-order platform fixes before they reach the filter', async () => {
+    const { svc, sensors, update } = make();
+    await svc.start(false);
+    const onFix = (sensors as any).onFix;
+    const now = Date.now();
+    onFix(18.52, 73.85, { accuracyM: 8, timestampMs: now });
+    onFix(18.5201, 73.85, { accuracyM: 8, speedMps: 10, timestampMs: now - 31_000 });
+    onFix(18.5201, 73.85, { accuracyM: 8, speedMps: 10, timestampMs: now - 1 });
+    expect(update).not.toHaveBeenCalled();
+    onFix(18.5201, 73.85, { accuracyM: 8, speedMps: 10, timestampMs: now });
+    expect(update).toHaveBeenCalledTimes(1);
+    await svc.stop();
+  });
 });

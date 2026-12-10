@@ -101,7 +101,7 @@ export function Toggle({ value, onChange, accessibilityLabel, testID }: {
   const x = useRef(new Animated.Value(value ? 22 : 0)).current;
   useEffect(() => {
     if (reduced) x.setValue(value ? 22 : 0);
-    else Animated.spring(x, { toValue: value ? 22 : 0, ...Motion.spring, useNativeDriver: true }).start();
+    else Animated.timing(x, { toValue: value ? 22 : 0, duration: 160, easing: Motion.navigation.easing, useNativeDriver: true }).start();
   }, [value, reduced, x]);
   return (
     <PressableScale
@@ -138,11 +138,10 @@ export function Avatar({ initials, color, size = 36, me, ring = true, covered = 
       style={[
         { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: me ? colors.pri : color ?? colors.card2 },
         ring && { borderWidth: 2.5, borderColor: colors.bg },
-        covered > 0 && { paddingRight: covered },
         style,
       ]}
     >
-      <Text maxFontSizeMultiplier={CAP.fixed} style={{ fontFamily: WeRideFonts.extraBold, fontSize, lineHeight: fontSize + 6, letterSpacing: fontSize * 0.02, color: me ? colors.priInk : '#10110E' }}>
+      <Text numberOfLines={1} maxFontSizeMultiplier={CAP.fixed} style={{ fontFamily: WeRideFonts.extraBold, fontSize, lineHeight: fontSize + 6, letterSpacing: fontSize * 0.02, color: me ? colors.priInk : '#10110E', transform: [{ translateX: covered ? -covered / 2 : 0 }] }}>
         {initials.slice(0, 2).toUpperCase()}
       </Text>
     </View>

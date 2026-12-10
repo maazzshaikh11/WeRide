@@ -1,4 +1,4 @@
-/** The weather card under the Ride tab header (demo: sun well + "21° ∙ clear" + wind / sunrise line). */
+/** Current conditions under the Ride tab greeting. */
 import React from 'react';
 import { Text, View } from 'react-native';
 import type { Units } from '../../../models/domain';
@@ -23,22 +23,25 @@ export function weatherLines(w: Weather, units: Units): { title: string; sub: st
 }
 
 export default function WeatherCard({ weather, units }: { weather: Weather; units: Units }) {
-  const styles = useStyles(({ type: t }) => ({
-    card: { paddingVertical: 12, paddingHorizontal: 14 },
-    row: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  const styles = useStyles(({ colors: c, type: t }) => ({
+    card: { backgroundColor: c.card, borderRadius: 18, paddingVertical: 9, paddingHorizontal: 12 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     text: { flex: 1, minWidth: 0 },
-    title: { ...t.h3 },
-    sub: { ...t.sm, marginTop: 3 },
+    condition: { ...t.smStrong },
+    sub: { ...t.sm, marginTop: 2 },
+    temperature: { ...t.num, fontSize: 23, lineHeight: 30 },
   }));
-  const { title, sub } = weatherLines(weather, units);
+  const { sub } = weatherLines(weather, units);
+  const temperature = Math.round(weather.tempC);
   return (
     <Card pad={false} style={styles.card} testID="weather-card">
-      <View style={styles.row} accessible accessibilityLabel={`Weather: ${title}. ${sub}`}>
-        <IconWell icon={iconFor(weather)} accent />
+      <View style={styles.row} accessible accessibilityLabel={`Weather: ${temperature} degrees Celsius. ${weather.sky}. ${sub}`}>
+        <IconWell icon={iconFor(weather)} size={36} />
         <View style={styles.text}>
-          <Text style={styles.title} numberOfLines={1}>{title}</Text>
+          <Text style={styles.condition} numberOfLines={2}>{weather.sky}</Text>
           <Text style={styles.sub} numberOfLines={2}>{sub}</Text>
         </View>
+        <Text style={styles.temperature}>{`${temperature}°C`}</Text>
       </View>
     </Card>
   );

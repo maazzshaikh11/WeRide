@@ -91,6 +91,18 @@ describe('useGroupRideSocket', () => {
     expect(FakeWebSocket.instances[0].url).toBe('ws://localhost:8080/ws?ride_id=ride-1&user_id=u1');
   });
 
+  it('keeps rider snapshots without starting a second painter when painting is disabled', () => {
+    const onRiders = jest.fn();
+    const harness = setup('ride-1', { paintMarkers: false, onRiders });
+    const ws = FakeWebSocket.instances[0];
+    const riders = [{ user_id: 'u2', lat: 1, lng: 2, bearing: 90 }];
+    act(() => { ws.open(); ws.emit({ ride_id: 'ride-1', timestamp: 'now', riders }); });
+    expect(harness.api.riders).toEqual(riders);
+    expect(onRiders).toHaveBeenCalledWith(riders);
+    expect(harness.shapeCalls).toHaveLength(0);
+    act(() => harness.renderer().unmount());
+  });
+
   it('carries the live auth token in the handshake', () => {
     setup('ride-1', { authToken: 'tok en/1' });
     expect(FakeWebSocket.instances[0].url).toBe(

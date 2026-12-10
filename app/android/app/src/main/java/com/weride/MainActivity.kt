@@ -30,7 +30,9 @@ class MainActivity : ReactActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     applyOrientationPolicy()
-    super.onCreate(savedInstanceState)
+    // react-native-screens must rebuild its fragments from the JS navigator;
+    // Android restoring them after process death crashes before JS starts.
+    super.onCreate(null)
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {

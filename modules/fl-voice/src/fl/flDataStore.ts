@@ -7,6 +7,7 @@
  */
 
 import { MMKV } from 'react-native-mmkv';
+import { Buffer } from 'buffer';
 
 export interface FlSample {
   features: Float32Array;

@@ -28,7 +28,7 @@ import { createOriginGuard } from '../../../utils/recalcGuard';
 import { createOffRouteWatcher, offRouteThresholdM } from '../../../utils/routeProgress';
 import { useToastStore } from '../../../store/toastStore';
 import { buildRidePins, routeLatLngs } from '../rideGeometry';
-import { drawableAlternates, alternateLabel } from '../../../utils/routeOptions';
+import { drawableAlternates, alternateLabel, selectAlternative } from '../../../utils/routeOptions';
 import { useTheme } from '../../../theme/ThemeProvider';
 
 interface Props {
@@ -71,8 +71,6 @@ export default function RouteOverlay({ groupId }: Props) {
   const PIN_DARK = ROUTE_CASING_COLOR;
   // Store subscriptions
   const route = useRouteStore((state) => state.route);
-  /** B4: locally previewed alternative (never written to the route store). */
-  const [previewAltId, setPreviewAltId] = React.useState<string | null>(null);
   const lastValidLocation = useRouteStore((state) => state.lastValidLocation);
   const activeClusters = useRouteStore((state) => state.activeClusters);
   const avoidHazardTypes = useRouteStore((state) => state.avoidHazardTypes);
@@ -349,13 +347,17 @@ export default function RouteOverlay({ groupId }: Props) {
     registerToggleAvoidHazards(handleToggleAvoidHazards);
   });
 
-  // Route line GeoJSON — re-compute when recalculated_at_hlc changes
-  const routeGeoJson = useMemo(() => {
+  // Build cumulative geometry once per route, not for every GPS fix.
+  const routeLine = useMemo(() => {
     if (!route) return null;
-    const lats = routeLatLngs(route);
-    if (lats.length < 2) return null;
-    const line = buildRouteLine(lats.map((p) => [p.lat, p.lng]));
-    if (!line) return null;
+    const points = routeLatLngs(route);
+    return buildRouteLine(points.map((p) => [p.lat, p.lng]));
+  }, [route]);
+
+  // Trim the line as the rider progresses without rebuilding its geometry.
+  const routeGeoJson = useMemo(() => {
+    if (!route || !routeLine) return null;
+    const line = routeLine;
     // While riding, draw only the planned line ahead of the rider: the travelled
     // prefix behind the avatar is a trailing line, not navigation.
     const fromAlongM = lastValidLocation
@@ -369,7 +371,7 @@ export default function RouteOverlay({ groupId }: Props) {
       properties: { recalculated_at_hlc: route.recalculated_at_hlc },
       geometry: { type: 'LineString' as const, coordinates: pts.map((p) => [p.lng, p.lat]) as [number, number][] },
     };
-  }, [route, lastValidLocation]);
+  }, [route, routeLine, lastValidLocation]);
 
   // Start / numbered stops / destination from the ride's saved plan (real data
   // only). Falls back to the plan draft only when the ride itself is missing.
@@ -386,12 +388,11 @@ export default function RouteOverlay({ groupId }: Props) {
     [pinPlan, route],
   );
 
-  // B4: alternates — grey, below the main line, each with its label chip. The
-  // local preview highlights one in the accent colour; the route store (and so the
-  // group route, progress and reroute) is never touched.
-  const alternates = route ? drawableAlternates(route) : [];
-  const altGeoJson = alternates.length
-    ? {
+  // Alternatives are grey; tapping one promotes it to the active local route.
+  const altGeoJson = useMemo(() => {
+    const alternates = route ? drawableAlternates(route) : [];
+    return alternates.length
+      ? {
         type: 'FeatureCollection' as const,
         features: alternates.map((a) => ({
           type: 'Feature' as const,
@@ -399,15 +400,15 @@ export default function RouteOverlay({ groupId }: Props) {
           properties: {
             route_id: a.route_id,
             label: alternateLabel(a),
-            preview: previewAltId === a.route_id,
           },
           geometry: {
             type: 'LineString' as const,
             coordinates: a.path_points.map(([lat, lng]) => [lng, lat]),
           },
         })),
-      }
-    : null;
+        }
+      : null;
+  }, [route]);
 
   // Draw order = z-order: casing < route < pins < labels.
   return (
@@ -418,7 +419,7 @@ export default function RouteOverlay({ groupId }: Props) {
           shape={altGeoJson as any}
           onPress={(e) => {
             const id = (e?.features?.[0]?.properties as { route_id?: string } | undefined)?.route_id;
-            if (id) setPreviewAltId((cur) => (cur === id ? null : id));
+            if (id && route) setRoute(selectAlternative(route, id));
           }}
         >
           <MapLibreGL.LineLayer
@@ -429,11 +430,11 @@ export default function RouteOverlay({ groupId }: Props) {
             id="altLine"
             aboveLayerID="altCasing"
             style={{
-              lineColor: ['case', ['get', 'preview'], ROUTE_COLOR, '#9AA0A6'] as any,
+              lineColor: '#9AA0A6',
               lineWidth: ['interpolate', ['linear'], ['zoom'], 6, 2, 12, 4, 17, 7],
               lineCap: 'round',
               lineJoin: 'round',
-              lineOpacity: ['case', ['get', 'preview'], 1, 0.85] as any,
+              lineOpacity: 0.85,
             }}
           />
           <MapLibreGL.SymbolLayer

@@ -51,6 +51,8 @@
 	<string>WeRide keeps sharing your position with your ride group, and can send it if you trigger SOS, while the screen is off or the app is in the background during a ride.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>WeRide needs microphone access for the group voice intercom.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>WeRide uses your camera to scan a crew invitation QR code.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>WeRide uses motion sensors to detect a crash (so it can offer to alert your emergency contacts) and to improve location accuracy.</string>
 	<!-- Only what the app really needs: location = ride tracking with the screen off; remote-notification = SOS / crew pushes. -->

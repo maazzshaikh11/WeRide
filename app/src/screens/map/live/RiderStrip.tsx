@@ -1,57 +1,39 @@
 /**
  * B3.2 — the rider strip (spec M6.2).
  *
- * A collapsible row of crew avatars, ordered leader-first by progress along the
- * route. SOS riders are pinned first and drawn red. Tapping an avatar focuses that
- * rider (B3.3). A solo ride shows nothing. Beyond 8 riders the overflow collapses
- * into a "+N" chip.
+ * A scrollable crew roster independent of map-pin overlap. SOS riders are pinned
+ * first. A fresh rider can be focused from the roster even if their pin is covered.
  */
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { StripEntry } from './liveGeometry';
-import { avatarColor } from '../../../theme/palettes';
+import { riderColor } from './riderColor';
 import { MARKER_INK_DARK } from '../overlays/riderMarkerState';
 import { useTheme } from '../../../theme/ThemeProvider';
+import { PressableScale } from '../../../ui';
+import { formatShortDistance } from '../../../utils/units';
+import type { Units } from '../../../models/domain';
 
 export function RiderStrip({
   entries,
-  overflow,
   nameOf,
   onFocus,
+  memberIds,
+  units = 'km',
   testID = 'rider-strip',
 }: {
   entries: StripEntry[];
-  overflow: number;
   nameOf: (riderId: string) => string;
   onFocus: (riderId: string) => void;
+  memberIds?: readonly string[] | null;
+  units?: Units;
   testID?: string;
 }): React.ReactElement | null {
-  const [expanded, setExpanded] = useState(false);
   const { colors } = useTheme();
-  // Stable colour per rider: alphabetical key, not list position (the order moves).
-  const colorOf = useMemo(() => {
-    const ids = [...entries.map((e) => e.riderId)].sort();
-    const map = new Map(ids.map((id, i) => [id, avatarColor(i)]));
-    return (id: string) => map.get(id) ?? avatarColor(0);
-  }, [entries]);
-
-  if (entries.length === 0) return null; // solo: no strip
-  const shown = expanded ? entries : entries.slice(0, 3);
-  const hidden = entries.length - shown.length + overflow;
-
+  if (entries.length === 0) return null;
   return (
-    <View style={styles.root} testID={testID}>
-      <Pressable
-        onPress={() => setExpanded((v) => !v)}
-        accessibilityRole="button"
-        accessibilityLabel={expanded ? 'Collapse the rider strip' : 'Expand the rider strip'}
-        accessibilityState={{ expanded }}
-        testID={`${testID}-toggle`}
-        style={styles.toggle}
-      >
-        <Text style={[styles.toggleText, { color: colors.ink }]}>{expanded ? '▾' : '▸'}</Text>
-      </Pressable>
-      {shown.map((e) => {
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.root} testID={testID}>
+      {entries.map((e) => {
         const name = nameOf(e.riderId);
         const initials = name
           .split(/\s+/)
@@ -59,50 +41,43 @@ export function RiderStrip({
           .join('')
           .slice(0, 2)
           .toUpperCase();
-        const gap = e.gapM >= 1000 ? `${(e.gapM / 1000).toFixed(1)} km` : `${Math.round(e.gapM)} m`;
+        const gap = e.gapM == null ? (e.status ?? 'Waiting') : formatShortDistance(e.gapM, units);
+        const canFocus = e.gapM != null || e.status === 'Live';
+        const fill = e.sos ? '#D7263D' : canFocus ? riderColor(e.riderId, memberIds) : colors.card2;
+        const ink = e.sos ? '#FFFFFF' : canFocus ? MARKER_INK_DARK : colors.ink;
+        const label = `${name}${e.sos ? ', SOS' : ''}, ${e.gapM == null ? gap : `${gap} away`}`;
+        const contents = (
+          <>
+            <View style={[styles.avatar, { backgroundColor: fill }]}>
+              <Text style={[styles.initials, { color: ink }]} maxFontSizeMultiplier={1.4}>{initials || '·'}</Text>
+            </View>
+            <Text style={[styles.gap, { color: colors.ink }]} maxFontSizeMultiplier={1.4} numberOfLines={1}>{gap}</Text>
+          </>
+        );
+        if (!canFocus) {
+          return <View key={e.riderId} accessible accessibilityLabel={label} testID={`${testID}-${e.riderId}`} style={styles.item}>{contents}</View>;
+        }
         return (
-          <Pressable
+          <PressableScale
             key={e.riderId}
             onPress={() => onFocus(e.riderId)}
             accessibilityRole="button"
-            accessibilityLabel={`Focus ${name}${e.sos ? ', SOS' : ''}, ${gap} away`}
+            accessibilityLabel={`Focus ${label}`}
             testID={`${testID}-${e.riderId}`}
             style={styles.item}
           >
-            <View style={[styles.avatar, { backgroundColor: e.sos ? '#D7263D' : colorOf(e.riderId) }]}>
-              <Text style={[styles.initials, { color: e.sos ? '#FFFFFF' : MARKER_INK_DARK }]} maxFontSizeMultiplier={1.4}>
-                {initials || '·'}
-              </Text>
-            </View>
-            <Text style={[styles.gap, { color: colors.ink }]} maxFontSizeMultiplier={1.4} numberOfLines={1}>
-              {gap}
-            </Text>
-          </Pressable>
+            {contents}
+          </PressableScale>
         );
       })}
-      {hidden > 0 ? (
-        <Pressable
-          onPress={() => setExpanded(true)}
-          accessibilityRole="button"
-          accessibilityLabel={`${hidden} more riders`}
-          testID={`${testID}-overflow`}
-          style={[styles.avatar, styles.overflow, { backgroundColor: colors.card2, borderColor: colors.line2 }]}
-        >
-          <Text style={[styles.overflowText, { color: colors.ink }]} maxFontSizeMultiplier={1.4}>{`+${hidden}`}</Text>
-        </Pressable>
-      ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10 },
-  toggle: { width: 22, height: 34, alignItems: 'center', justifyContent: 'center' },
-  toggleText: { fontSize: 14 },
-  item: { alignItems: 'center', gap: 2 },
+  item: { minWidth: 48, minHeight: 44, alignItems: 'center', gap: 2 },
   avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   initials: { fontSize: 12, fontWeight: '800' },
-  gap: { fontSize: 9, fontWeight: '600', maxWidth: 44, textAlign: 'center' },
-  overflow: { borderWidth: 1 },
-  overflowText: { fontSize: 12, fontWeight: '800' },
+  gap: { fontSize: 11, fontWeight: '600', maxWidth: 70, textAlign: 'center' },
 });

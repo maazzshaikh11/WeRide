@@ -38,6 +38,14 @@ const ZOOM_FLOOR = 8;
 const ZOOM_CEILING = 17;
 
 describe('planFitCenter', () => {
+  it('widens the view when the rider HUD leaves a smaller map viewport', () => {
+    const points = [PUNE, LONAVALA];
+    const clear = planFitCenter(points, { width: 360, height: 500 });
+    const reduced = planFitCenter(points, { width: 270, height: 220 });
+    expect(reduced?.center).toEqual(clear?.center);
+    expect(reduced!.zoom).toBeLessThan(clear!.zoom);
+  });
+
   it('returns null with no usable points', () => {
     expect(planFitCenter([])).toBeNull();
     expect(planFitCenter([{ lat: 0, lng: 0 }, { lat: NaN, lng: 1 }])).toBeNull();

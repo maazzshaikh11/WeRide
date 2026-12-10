@@ -11,6 +11,7 @@
  */
 
 import { mark } from '@tracking/debugTrace';
+import { getLocalMMKV } from './secureStorage';
 
 const OLA_BASE = 'https://api.olamaps.io/tiles/vector/v1/styles';
 /** Recursively append the api_key to every URL string in the style JSON. */
@@ -35,6 +36,17 @@ export function injectApiKeyIntoStyle(node: unknown, apiKey: string): unknown {
 }
 
 const cache = new Map<string, Record<string, unknown>>();
+const STYLE_CACHE = 'ola_map_styles_v1';
+
+function readSavedStyle(key: string): Record<string, unknown> | null {
+  try {
+    const raw = getLocalMMKV(STYLE_CACHE).getString(key);
+    if (!raw) return null;
+    const style: unknown = JSON.parse(raw);
+    return style && typeof style === 'object' && !Array.isArray(style) && (style as Record<string, unknown>).version === 8
+      ? style as Record<string, unknown> : null;
+  } catch { return null; }
+}
 
 /** Append the api_key to a URL unless it is already present. */
 function keyifyUrl(url: string, apiKey: string): string {
@@ -100,6 +112,13 @@ export async function loadOlaStyle(
   const cacheKey = `${styleName}:${apiKey}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
+  // Keep the resolved style across app restarts, so offline reopening does not
+  // wait for style.json and TileJSON. Tiles themselves still need a map cache.
+  const saved = readSavedStyle(cacheKey);
+  if (saved) {
+    cache.set(cacheKey, saved);
+    return saved;
+  }
 
   const url = `${OLA_BASE}/${styleName}/style.json?api_key=${apiKey}`;
   const res = await fetch(url);
@@ -113,5 +132,6 @@ export async function loadOlaStyle(
   await resolveVectorSources(style, apiKey);
   mark('style-vectors-end');
   cache.set(cacheKey, style);
+  try { getLocalMMKV(STYLE_CACHE).set(cacheKey, JSON.stringify(style)); } catch { /* map can still use the in-memory style */ }
   return style;
 }

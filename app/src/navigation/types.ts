@@ -21,7 +21,7 @@ export type RootStackParamList = {
   Contact: undefined;
   Drill: { fromSettings?: boolean } | undefined;
   CrewStart: undefined;
-  Join: { code?: string } | undefined;
+  Join: { code?: string; scan?: boolean } | undefined;
   // garage
   GarageTabs: NavigatorScreenParams<GarageTabParamList> | undefined;
   PlanWhere: undefined;

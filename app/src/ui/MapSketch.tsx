@@ -29,8 +29,8 @@ export function pointsFromFlat(flat: number[]): LatLng[] {
 
 const OUTLINE = '#14140F';
 
-export function MapSketch({ points, height = 150, pad = 28, progress, markers, style, testID }: {
-  points: LatLng[]; height?: number; pad?: number; progress?: number; markers?: SketchMarker[]; style?: StyleProp<ViewStyle>; testID?: string;
+export function MapSketch({ points, height = 150, pad = 28, progress, markers, backgroundColor, style, testID }: {
+  points: LatLng[]; height?: number; pad?: number; progress?: number; markers?: SketchMarker[]; backgroundColor?: string; style?: StyleProp<ViewStyle>; testID?: string;
 }) {
   const { colors } = useTheme();
   const [w, setW] = useState(335);
@@ -76,8 +76,8 @@ export function MapSketch({ points, height = 150, pad = 28, progress, markers, s
         {/* Map-style ground: a soft diagonal wash instead of the graph-paper grid. */}
         <Defs>
           <LinearGradient id="mapGround" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor={colors.bg2} />
-            <Stop offset="1" stopColor={colors.card2} />
+            <Stop offset="0" stopColor={backgroundColor ?? colors.bg2} />
+            <Stop offset="1" stopColor={backgroundColor ?? colors.card2} />
           </LinearGradient>
         </Defs>
         <Rect x={0} y={0} width={w} height={height} fill="url(#mapGround)" />

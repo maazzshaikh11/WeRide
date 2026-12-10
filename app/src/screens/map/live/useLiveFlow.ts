@@ -13,7 +13,7 @@ import { confirmStillThere, voteGone } from '../../../services/hazardConfirmServ
 import type { PlateHazard, PlateSignal, PlateStop } from './liveGeometry';
 import {
   ArriveState, CONFIRM_WINDOW_MS, DwellState, EMPTY_DWELL, EMPTY_TRACKER, HazardTracker, SIGNAL_PLATE_MS, StopLike,
-  buildRouteLine, hazardAhead, hazardName, hazardPositions, stepArrive, stepDwell, stepHazardTracker, stopAhead, stopInZone,
+  buildRouteLine, nearestHazard, hazardName, hazardPositions, stepArrive, stepDwell, stepHazardTracker, stopAhead, stopInZone,
 } from './liveRide';
 import { warn } from '../../../utils/log';
 import { formatShortDistance } from '../../../utils/units';
@@ -89,7 +89,8 @@ export function useLiveFlow(input: LiveFlowInput): LiveFlow {
   }, [groupId, userId]);
 
   // ---- hazard ahead (plate) ----
-  const hazardNow = useMemo(() => (pose ? hazardAhead(line, pose, clusters) : null), [line, pose, clusters]);
+  const positions = useMemo(() => (pose ? hazardPositions(line, pose, clusters) : []), [line, pose, clusters]);
+  const hazardNow = useMemo(() => nearestHazard(positions), [positions]);
   const hazard: PlateHazard | null = hazardNow
     ? { id: hazardNow.cluster.cluster_id, name: hazardName(hazardNow.cluster.hazard_type), distanceM: hazardNow.aheadM, reportCount: hazardNow.cluster.report_count }
     : null;
@@ -97,10 +98,10 @@ export function useLiveFlow(input: LiveFlowInput): LiveFlow {
   // ---- hazard passed -> confirm window (~4 min) ----
   useEffect(() => {
     if (!pose) return;
-    const step = stepHazardTracker(tracker.current, hazardPositions(line, pose, clusters));
+    const step = stepHazardTracker(tracker.current, positions);
     tracker.current = step.state;
     if (step.passed) setConfirm({ cluster: step.passed, until: Date.now() + CONFIRM_WINDOW_MS });
-  }, [line, pose, clusters]);
+  }, [pose, positions]);
   useEffect(() => {
     if (!confirm) return;
     const t = setTimeout(() => setConfirm(null), Math.max(0, confirm.until - Date.now()));

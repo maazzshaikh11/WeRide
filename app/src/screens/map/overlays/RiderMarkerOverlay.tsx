@@ -32,7 +32,7 @@ import { useProfileStore, riderInitials, riderName } from '../../../store/profil
 import { useRidersStore } from '../../../store/ridersStore';
 import { useRidesStore } from '../../../store/ridesStore';
 import { useTheme } from '../../../theme/ThemeProvider';
-import { avatarColor } from '../../../theme/palettes';
+import { riderColor } from '../live/riderColor';
 import { haversineMeters } from '../../../utils/geoUtils';
 import type { VerifiedLocation } from '../../../models/verifiedLocation';
 import { GAP_THRESHOLD_M } from '../live/liveGeometry';
@@ -54,16 +54,9 @@ const STALE_SWEEP_INTERVAL_MS = 1000;
  */
 const TOKEN_REFRESH_MS = 45 * 60 * 1000;
 
-const CIRCLE_RADIUS = 18; // demo .av is 36px
+const CIRCLE_RADIUS = 15;
 const RING_WIDTH = 2.5; // demo .av ring: 2.5px in the page background
 const RENDER_INTERVAL_MS = Math.max(16, Math.round(1000 / T.CREW_RENDER_HZ));
-
-/** A stable colour for a rider who is not in the ride's crew order (should not happen; never random). */
-function hashedColor(id: string): string {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return avatarColor(h);
-}
 
 function formatSpeed(mps: number): string {
   if (!Number.isFinite(mps)) return '--';
@@ -120,8 +113,8 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
   const shapeSourceRef = useRef<ShapeSourceRef | null>(null);
   const tracks = useRef(new Map<string, MotionTrack>());
   const lastSampleHlc = useRef(new Map<string, string>());
-  const paintRef = useRef<() => void>(() => {});
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const paintRef = useRef<() => boolean>(() => false);
+  const lastPaintedSource = useRef<ShapeSourceRef | null>(null);
   // The gateway hook manages its own connection; it must not paint this source.
   const hookPaintRef = useRef({ setNativeProps: () => {} } as unknown as ShapeSourceRef);
   const [authToken, setAuthToken] = useState<string | null>(null);
@@ -160,9 +153,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
     (riderId: string, rider: GroupRider) => {
       const entry = riders.get(riderId);
       const profile = profiles[riderId];
-      const idx = memberIds ? memberIds.indexOf(riderId) : -1;
-      // Crew colour = position in the ride's member order.
-      const avatar = idx >= 0 ? avatarColor(idx) : hashedColor(riderId);
+      const avatar = riderColor(riderId, memberIds);
       const sos = sosRiderIds?.includes(riderId) ?? false;
       const distM =
         own && entry
@@ -208,6 +199,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
     userId: userId ?? '',
     authToken: authToken ?? undefined,
     mapSourceRef: hookPaintRef as unknown as React.RefObject<ShapeSourceRef | null>,
+    paintMarkers: false,
     // The gateway only accepts an authenticated handshake.
     enabled: !!userId && !!groupId && !!authToken,
     enrich,
@@ -298,7 +290,8 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
     const seen = new Set<string>();
     riders.forEach((entry, riderId) => {
       const loc = entry.location;
-      if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return;
+      if (loc.group_id !== groupId || riderId === userId || loc.rider_id === userId ||
+        !Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return;
       seen.add(riderId);
       const track = tracks.current.get(riderId) ?? new MotionTrack();
       if (!tracks.current.has(riderId)) tracks.current.set(riderId, track);
@@ -317,7 +310,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
           // rider's heading, so on a bend it cut the corner and the avatar drifted
           // off the line (reported from the ride). With no prediction the avatar
           // only ever travels between two on-line points.
-          { intervalMs: 1000, predMaxM: 0 },
+          { predMaxM: 0 },
         );
       }
     });
@@ -328,25 +321,29 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
         lastSampleHlc.current.delete(id);
       }
     });
-  }, [riders]);
+  }, [riders, groupId, userId]);
 
   useEffect(() => {
-    const source = shapeSourceRef.current as unknown as
-      | { setNativeProps?: (props: { shape?: unknown }) => void }
-      | null;
+    let needsPaint = true;
     paintRef.current = () => {
-      const s = shapeSourceRef.current as unknown as
+      const source = shapeSourceRef.current;
+      const s = source as unknown as
         | { setNativeProps?: (props: { shape?: unknown }) => void }
         | null;
-      if (!s || typeof s.setNativeProps !== 'function') return;
+      if (!s || typeof s.setNativeProps !== 'function') return false;
       const now = Date.now();
+      const moving = Array.from(tracks.current.values()).some((track) => track.moving(now));
+      if (!needsPaint && !moving && lastPaintedSource.current === source) return false;
+      // Paint once after the last moving frame so markers settle at the sample.
+      needsPaint = moving;
+      lastPaintedSource.current = source;
       const speaking = speakingPeerIds;
       const features = Array.from(riders.entries())
         // A3: the rider's OWN marker is drawn by MapScreen (one avatar, one look).
         // The store echoes our own fix back, which painted a second "MA" dot on top.
         // Two filters: the store key AND the payload's own rider_id. A seed or echo
         // of ourselves under a different key used to paint a second, stale "me".
-        .filter(([riderId, entry]) => riderId !== userId && entry.location.rider_id !== userId)
+        .filter(([riderId, entry]) => entry.location.group_id === groupId && riderId !== userId && entry.location.rider_id !== userId)
         .map(([riderId, entry]) => {
           const loc = entry.location;
           if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return null;
@@ -386,22 +383,19 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       s.setNativeProps({ shape: { type: 'FeatureCollection', features } });
       noteCrewPaint();
       mark('riders-paint-end');
+      return moving;
     };
-  }, [riders, enrich, speakingPeerIds, userId]);
+  }, [riders, enrich, speakingPeerIds, groupId, userId]);
 
   useEffect(() => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      paintRef.current();
+    // Paint changed data once, then schedule frames only while a marker is
+    // interpolating. The last frame settles exactly on the latest position.
+    if (!paintRef.current()) return undefined;
+    const timer = setInterval(() => {
+      if (!paintRef.current()) clearInterval(timer);
     }, RENDER_INTERVAL_MS);
-    paintRef.current();
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, []);
+    return () => clearInterval(timer);
+  }, [riders, enrich, speakingPeerIds, groupId, userId]);
 
   const onPress = useCallback(
     (event: { features?: Array<{ properties?: unknown }> }) => {
@@ -471,7 +465,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
             textSize: 10,
             textColor: ['get', 'initialsColor'] as any,
             textRotate: ['get', 'heading_deg'] as any,
-            textOffset: [0, -2.4],
+            textOffset: [0, -2.1],
             textAnchor: 'center',
             textAllowOverlap: true,
             textIgnorePlacement: true,
@@ -480,16 +474,17 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
         />
         <MapLibreGL.SymbolLayer
           id="rider-names"
+          minZoomLevel={15}
           filter={['!=', ['get', 'name'], '']}
           style={{
             textField: ['get', 'name'] as any,
             textSize: 12,
             textAnchor: 'left',
-            textOffset: [1.9, 0],
+            textOffset: [1.6, 0],
             textColor: colors.ink,
             textHaloColor: colors.bg,
             textHaloWidth: 2,
-            textAllowOverlap: true,
+            textAllowOverlap: false,
             symbolSortKey: ['get', 'z'] as any,
           }}
         />

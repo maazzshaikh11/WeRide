@@ -103,6 +103,17 @@ describe('FlDataStore (F1.1 Local Data Buffer)', () => {
     expect(store.size()).toBe(2);
   });
 
+  test('stores and reads samples without a global Buffer', () => {
+    const original = global.Buffer;
+    try {
+      (global as { Buffer?: typeof Buffer }).Buffer = undefined;
+      store.append({ features: Float32Array.from([1, 2, 3]), label: 1 });
+      expect(Array.from(store.getBatch(1)[0].features)).toEqual([1, 2, 3]);
+    } finally {
+      global.Buffer = original;
+    }
+  });
+
   test('getBatch retrieves samples in insertion order', () => {
     const samples = [
       { features: Float32Array.from([1.0, 2.0]), label: 0 },

@@ -4,11 +4,10 @@
  * and its tabs sit in a centred column of at most 560 pt on tablets. Kept apart from GarageTabs so it can be rendered
  * (screenshot harness, tests) without importing the four screens.
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { CommonActions } from '@react-navigation/native';
-import { View, Animated, Text, StyleSheet } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { View, Animated, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GARAGE_COLUMN } from '../theme/responsive';
@@ -30,34 +29,13 @@ export const GARAGE_TAB_META = [
 
 function TabItem({ label, icon, focused }: { label: string; icon: IconName; focused: boolean }) {
   const { colors, type } = useTheme();
-  const styles = useStyles(({ colors: c }) => ({
+  const styles = useStyles(() => ({
     wrap: { alignItems: 'center', gap: 3 },
-    well: { width: 52, height: 32, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    fill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 12, backgroundColor: c.pri },
+    well: { width: 72, height: 32, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   }));
-  const t = useRef(new Animated.Value(focused ? 1 : 0)).current;
-  const first = useRef(true);
-  const reduced = useReducedMotion();
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    if (reduced) {
-      t.setValue(focused ? 1 : 0);
-      return;
-    }
-    const anim = Animated.spring(t, { toValue: focused ? 1 : 0, ...Motion.spring, useNativeDriver: true });
-    anim.start();
-    return () => anim.stop();
-  }, [focused, reduced, t]);
   return (
     <View style={styles.wrap}>
       <View style={styles.well}>
-        <Animated.View
-          testID={focused ? 'tab-active-well' : undefined}
-          style={[styles.fill, { opacity: t, transform: [{ scale: t.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }] }]}
-        />
         <Icon name={icon} size={22} color={focused ? colors.priInk : colors.ink3} />
       </View>
       <Text style={[type.tab, { color: focused ? colors.ink : colors.ink3 }]} numberOfLines={1} maxFontSizeMultiplier={CAP.fixed}>{label.toUpperCase()}</Text>
@@ -67,32 +45,36 @@ function TabItem({ label, icon, focused }: { label: string; icon: IconName; focu
 
 export function GarageTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
+  const reduced = useReducedMotion();
+  const activeIndex = useRef(new Animated.Value(state.index)).current;
+  const [rowWidth, setRowWidth] = useState(0);
+  useEffect(() => {
+    if (reduced) {
+      activeIndex.setValue(state.index);
+      return;
+    }
+    const animation = Animated.timing(activeIndex, { toValue: state.index, duration: Motion.navigation.tabMs, easing: Motion.navigation.easing, useNativeDriver: true, isInteraction: false });
+    animation.start();
+    return () => animation.stop();
+  }, [activeIndex, reduced, state.index]);
   // Sheets render inside their screen; this bar floats above the screens, so it
   // would cover them. Step aside while any sheet is on screen.
   const sheetOpen = useSheetStore((st) => st.open > 0);
   const styles = useStyles(() => ({
     // Floating overlay (demo .tabbar): pinned to the bottom, content scrolls behind it.
-    bar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 8, alignItems: 'center' },
-    row: { flexDirection: 'row', width: '100%', maxWidth: GARAGE_COLUMN, paddingHorizontal: 14, gap: 6, flex: 1 },
+    bar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 4, alignItems: 'center' },
+    row: { flexDirection: 'row', width: '92%', maxWidth: GARAGE_COLUMN, paddingHorizontal: 4, paddingTop: 4, height: 56, borderRadius: 28, borderWidth: 1, overflow: 'hidden' },
     tab: { flex: 1, minWidth: 44, alignItems: 'center', justifyContent: 'flex-start' },
   }));
   const height = TAB_BAR_HEIGHT + insets.bottom;
+  const slotWidth = Math.max(0, (rowWidth - 8) / Math.max(state.routes.length, 1));
+  const indicatorWidth = Math.min(72, slotWidth);
   if (sheetOpen) return null;
   return (
     <View testID="garage-tab-bar" pointerEvents="box-none" style={[styles.bar, { height, paddingBottom: insets.bottom }]}>
-      {/* demo .tabbar gradient: the page colour fades up out of the tabs, so it overlays rather than looking like a bar */}
-      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" pointerEvents="none">
-        <Defs>
-          <LinearGradient id="tabfade" x1="0" y1="1" x2="0" y2="0">
-            <Stop offset="0" stopColor={colors.bg} stopOpacity={1} />
-            <Stop offset="0.62" stopColor={colors.bg} stopOpacity={1} />
-            <Stop offset="1" stopColor={colors.bg} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" fill="url(#tabfade)" />
-      </Svg>
-      <View style={styles.row}>
+      <View testID="garage-tab-capsule" onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)} style={[styles.row, { backgroundColor: scheme === 'dark' ? 'rgba(28, 25, 23, 0.78)' : 'rgba(250, 247, 241, 0.78)', borderColor: colors.line }]}>
+        {rowWidth > 0 ? <Animated.View pointerEvents="none" testID="tab-active-well" style={{ position: 'absolute', top: 4, left: 4 + (slotWidth - indicatorWidth) / 2, width: indicatorWidth, height: 32, borderRadius: 16, backgroundColor: colors.pri, transform: [{ translateX: Animated.multiply(activeIndex, slotWidth) }] }} /> : null}
         {state.routes.map((route, index) => {
           const { options } = descriptors[route.key];
           const focused = state.index === index;
@@ -110,7 +92,7 @@ export function GarageTabBar({ state, descriptors, navigation }: BottomTabBarPro
               key={route.key}
               onPress={onPress}
               haptic={false}
-              scaleTo={0.92}
+              scaleTo={Motion.scale.control}
               accessibilityRole="tab"
               accessibilityLabel={options.tabBarAccessibilityLabel ?? `${label} tab`}
               accessibilityState={{ selected: focused }}

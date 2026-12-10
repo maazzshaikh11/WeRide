@@ -93,6 +93,8 @@ const IMU_DEGRADED_TICKS = 5;
 
 /** M2.6b-2: a fix worse than this is dropped (the first fix is exempt). */
 const MAX_ACCEPT_ACCURACY_M = 35;
+/** Cached or out-of-order measurements must not be mistaken for live GPS. */
+const MAX_GPS_FIX_AGE_MS = 30_000;
 
 /** Item 1: after this long without an accepted fix, rescue with the best recent one. */
 const GPS_RESCUE_AFTER_MS = 5000;
@@ -274,7 +276,9 @@ export class TrackingService {
           // a spoof, and a filter that has lost the track is re-acquired here
           // rather than staying frozen for the rest of the ride.
           // M2.6b-2 input cleaning: a hopeless fix is not a measurement.
-          const stamp = Date.now();
+          const now = Date.now();
+          const stamp = Number.isFinite(meta?.timestampMs) ? meta!.timestampMs! : now;
+          if (this._cleanInput && (now - stamp > MAX_GPS_FIX_AGE_MS || stamp < this._lastFixStampMs)) return;
           // The consensus judges the fix as the platform reported it; the rescue
           // only inflates R for the filter, never the fix's own honesty.
           const consensusAccuracyM = meta?.accuracyM;
@@ -287,7 +291,7 @@ export class TrackingService {
               // A rejection streak must not freeze the puck: after 5 s without an
               // accepted fix — or while an already-weak streak continues — fuse the
               // BEST recent fix with an inflated R instead of returning forever.
-              const starved = stamp - this._lastAcceptedAtMs >= GPS_RESCUE_AFTER_MS;
+              const starved = now - this._lastAcceptedAtMs >= GPS_RESCUE_AFTER_MS;
               if (!starved && !this._gpsWeak) return;
               const best = this._hopeless.reduce((a, b) => (b.accuracyM < a.accuracyM ? b : a));
               lat = best.lat;
@@ -310,7 +314,7 @@ export class TrackingService {
           }
           this._outlierFix = false;
           this._hasInitialFix = true;
-          this._lastAcceptedAtMs = stamp;
+          this._lastAcceptedAtMs = now;
           if (!rescued) {
             this._gpsWeak = false;
             this._hopeless.length = 0;

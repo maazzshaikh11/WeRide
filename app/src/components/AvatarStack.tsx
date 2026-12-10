@@ -36,7 +36,7 @@ function PopAvatar({ pop, style, children }: { pop: boolean; style: object | nul
       scale.setValue(1);
       return;
     }
-    const anim = Animated.spring(scale, { toValue: 1, ...Motion.spring, useNativeDriver: true });
+    const anim = Animated.timing(scale, { toValue: 1, duration: Motion.enter.durationMs, easing: Motion.navigation.easing, useNativeDriver: true });
     anim.start();
     return () => anim.stop();
     // Mount-only: `pop` is read once when the avatar first appears.

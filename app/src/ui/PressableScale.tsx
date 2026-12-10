@@ -1,7 +1,7 @@
 /**
  * PressableScale — the base of every tappable thing in the app.
- * Press-in: quick scale-down (+ slight dim). Release: eases back with a small
- * spring. Optional haptic on press. Disabled: dimmed, no feedback.
+ * Press-in: quick scale-down (+ slight dim). Release: eases back without bounce.
+ * Optional haptic on press. Disabled: dimmed, no feedback.
  *
  * The Pressable itself is animated, so layout styles (flex, margins, width…)
  * passed in `style` behave exactly as they would on a plain Pressable.
@@ -39,11 +39,13 @@ export default function PressableScale({
 
   const animateTo = useCallback(
     (to: 0 | 1) => {
-      if (to === 1) {
-        Animated.timing(pressed, { toValue: 1, duration: Motion.press.inMs, useNativeDriver: true }).start();
-      } else {
-        Animated.spring(pressed, { toValue: 0, ...Motion.spring, useNativeDriver: true }).start();
-      }
+      Animated.timing(pressed, {
+        toValue: to,
+        duration: to === 1 ? Motion.press.inMs : Motion.press.outMs,
+        easing: Motion.navigation.easing,
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
     },
     [pressed],
   );

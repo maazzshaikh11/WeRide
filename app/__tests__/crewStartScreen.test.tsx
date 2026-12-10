@@ -88,6 +88,15 @@ describe('CrewStartScreen', () => {
     expect(mockSetOnboarded).toHaveBeenCalledWith(true, undefined);
   });
 
+  it('lets a solo rider reach Home while the onboarding flag syncs', () => {
+    mockSetOnboarded.mockReturnValue(new Promise(() => {}));
+    const n = nav();
+    const t = mount(<CrewStartScreen navigation={n} />);
+    act(() => byLabel(t, 'Continue on my own').props.onPress({}));
+    expect(mockSetOnboarded).toHaveBeenCalledWith(true, '+919876543210');
+    expect(n.dispatch.mock.calls[0][0].payload.routes).toEqual([{ name: 'GarageTabs' }]);
+  });
+
   it('still opens the Garage when saving the flag fails (the device copy is already set)', async () => {
     mockSetOnboarded.mockRejectedValue(new Error('offline'));
     const n = nav();

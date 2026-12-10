@@ -3,14 +3,14 @@
  * Finished, or the honest "nothing planned" card. Presentational: RideHomeScreen owns the data and actions.
  */
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import TicketMap from './TicketMap';
 import { useRoadPath } from './useRoadPath';
 import type { Crew, Ride, RideLog, RsvpStatus } from '../../../models/domain';
 import { routeStatsOf } from '../../../services/rideService';
 import { riderName, useProfileStore } from '../../../store/profileStore';
 import { useStyles, useTheme } from '../../../theme/ThemeProvider';
-import { Button, Card, Icon, KV, Pill, Segmented, Ticket } from '../../../ui';
+import { Button, Card, KV, Pill, Segmented, Ticket } from '../../../ui';
 import { countdownLabel } from '../../../utils/rideHero';
 import { shortPlace } from '../../../utils/rides';
 import { ticketWhen } from '../../../utils/planWhen';
@@ -194,19 +194,40 @@ export default function RideHero(p: RideHeroProps) {
 }
 
 /** "Nothing planned" — shown when the rider has no upcoming, live or just-finished ride. */
-export function EmptyHero({ onPlan, onJoin, error }: { onPlan: () => void; onJoin: () => void; error?: boolean }) {
-  const { type, colors } = useTheme();
+export function EmptyHero({ onPlan, firstRide, error }: {
+  onPlan: () => void; firstRide: boolean; error?: boolean;
+}) {
+  const { type } = useTheme();
+  if (error) {
+    return (
+      <Card testID="hero-empty">
+        <Text style={type.h2} accessibilityLiveRegion="polite">Can’t load your rides</Text>
+        <Text style={[type.sm, { marginTop: 8 }]}>Check your connection. Your rides will appear once you’re back online.</Text>
+        <HeroButton label="Plan a ride" onPress={onPlan} testID="empty-plan" style={{ marginTop: 16 }} />
+      </Card>
+    );
+  }
   return (
-    <Card testID="hero-empty">
-      <Icon name="route" size={26} color={colors.ink} />
-      <Text style={[type.h2, { marginTop: 12 }]}>{error ? 'Can’t load your rides' : 'Nothing planned'}</Text>
-      <Text style={[type.sm, { marginTop: 8 }]} accessibilityLiveRegion={error ? 'polite' : 'none'}>
-        {error ? 'Check your connection. Your rides will appear as soon as you are back online.' : 'Plan a ride for your crew, or join one with a code.'}
-      </Text>
-      <View style={{ marginTop: 16, gap: 8 }}>
-        <HeroButton label="Plan a ride" onPress={onPlan} testID="empty-plan" />
-        <Button label="Join with a code" variant="ghost" onPress={onJoin} testID="empty-join" />
+    <View style={emptyStyles.hero} testID="hero-empty">
+      <View style={StyleSheet.absoluteFill} pointerEvents="none" importantForAccessibility="no-hide-descendants">
+        {/* eslint-disable-next-line @typescript-eslint/no-require-imports -- Metro static image asset */}
+        <Image source={require('../../../../assets/images/home-basemap.jpg')} style={emptyStyles.image} fadeDuration={0} />
+        <View style={emptyStyles.scrim} />
       </View>
-    </Card>
+      <Text style={[type.h2, emptyStyles.heading]}>{firstRide ? 'Plan your first ride' : 'Nothing planned'}</Text>
+      <Text style={[type.sm, emptyStyles.description]}>
+        {firstRide ? 'Choose a destination and ride solo or with a crew.' : 'Start a new ride or revisit a favorite destination.'}
+      </Text>
+      <HeroButton label="Plan a ride" onPress={onPlan} testID="empty-plan" style={emptyStyles.action} />
+    </View>
   );
 }
+
+const emptyStyles = StyleSheet.create({
+  hero: { minHeight: 172, justifyContent: 'flex-end', borderRadius: 28, padding: 18, backgroundColor: '#211B17', overflow: 'hidden' },
+  image: { width: '100%', height: '100%', resizeMode: 'cover' },
+  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(25, 18, 14, 0.26)' },
+  heading: { color: '#FFF8EE' },
+  description: { color: '#F7EDE4', marginTop: 6 },
+  action: { marginTop: 14 },
+});

@@ -130,6 +130,13 @@ describe('getMyPosition', () => {
     expect(pos).toEqual({ lat: 19.5, lng: 72.5 });
   });
 
+  it('tries a recent network-assisted fix when fresh GPS is unavailable', async () => {
+    getCurrentPosition.mockImplementationOnce((_ok: unknown, err: (e: unknown) => void) => err({ code: 3 }));
+    getCurrentPosition.mockImplementationOnce((ok: (p: unknown) => void) => ok({ coords: { latitude: 19.5, longitude: 72.5, accuracy: 15 } }));
+    expect(await getMyPosition()).toEqual({ lat: 19.5, lng: 72.5 });
+    expect(getCurrentPosition.mock.calls[1][2]).toMatchObject({ enableHighAccuracy: false, maximumAge: 30_000 });
+  });
+
   it('asks the OS when the location permission is missing (a rider who joined with a code)', async () => {
     mockStatus.mockResolvedValue('undetermined');
     mockRequest.mockResolvedValue('granted');

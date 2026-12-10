@@ -38,6 +38,8 @@ export interface SensorDataCallbacks {
 /** Raw GPS fix quality, straight from the platform (never fabricated). */
 export interface GpsFixMeta {
   accuracyM?: number;
+  /** Time the platform measured the fix, in Unix milliseconds. */
+  timestampMs?: number;
   speedMps?: number;
   headingDeg?: number;
   /** Android: the platform says this fix came from a mock provider. */
@@ -128,6 +130,7 @@ export class SensorStream {
       (pos: any) => {
         this._handleGpsFix(pos.coords.latitude, pos.coords.longitude, callbacks, {
           accuracyM: pos.coords.accuracy ?? undefined,
+          timestampMs: typeof pos.timestamp === 'number' ? pos.timestamp : undefined,
           speedMps: pos.coords.speed ?? undefined,
           headingDeg: pos.coords.heading ?? undefined,
           // react-native-geolocation-service surfaces the platform flag here.

@@ -5,12 +5,13 @@ const mockCalls: { op: string; path: string; data?: any }[] = [];
 const mockListeners: { path: string; where?: any[]; next: (snap: any) => void; error: (e: unknown) => void }[] = [];
 let mockCodeTaken: string[] = [];
 let mockUid: string | null = 'me';
+let mockDeleteRideCode: string | undefined;
 
 function mockDoc(path: string) {
   return {
     path,
     // join_codes/{CODE}: "exists" when the test marked the code as taken
-    get: jest.fn(async () => ({ exists: path.startsWith('join_codes/') && mockCodeTaken.includes(path.split('/')[1]), data: () => undefined })),
+    get: jest.fn(async () => ({ exists: path.startsWith('groups/') || (path.startsWith('join_codes/') && mockCodeTaken.includes(path.split('/')[1])), data: () => path.startsWith('groups/') && mockDeleteRideCode ? { join_code: mockDeleteRideCode } : undefined })),
     set: jest.fn(async (data: any) => { mockCalls.push({ op: 'set', path, data }); }),
     update: jest.fn(async (data: any) => { mockCalls.push({ op: 'update', path, data }); }),
     onSnapshot: jest.fn((next: any, error: any) => { mockListeners.push({ path, next, error }); return jest.fn(); }),
@@ -34,10 +35,11 @@ jest.mock('../src/utils/joinCode', () => {
 
 jest.mock('@react-native-firebase/firestore', () => {
   const mockBatch = () => {
-    const ops: { path: string; data: any }[] = [];
+    const ops: { path: string; data: any; op?: string }[] = [];
     return {
       set: (ref: { path: string }, data: any) => { ops.push({ path: ref.path, data }); },
-      commit: jest.fn(async () => { ops.forEach((o) => mockCalls.push({ op: 'set', path: o.path, data: o.data })); mockCalls.push({ op: 'commit', path: `${ops.length} writes` }); }),
+      delete: (ref: { path: string }) => { ops.push({ path: ref.path, data: undefined, op: 'delete' }); },
+      commit: jest.fn(async () => { ops.forEach((o) => mockCalls.push({ op: o.op ?? 'set', path: o.path, data: o.data })); mockCalls.push({ op: 'commit', path: `${ops.length} writes` }); }),
     };
   };
   const firestore: any = jest.fn(() => ({ doc: (p: string) => mockDoc(p), collection: (p: string) => mockCollection(p), batch: mockBatch }));
@@ -47,7 +49,7 @@ jest.mock('@react-native-firebase/firestore', () => {
 jest.mock('@react-native-firebase/auth', () => ({ __esModule: true, default: jest.fn(() => ({ get currentUser() { return mockUid ? { uid: mockUid } : null; } })) }));
 
 import {
-  createRide, presenceFromDoc, rideFromDoc, rollCallFromDoc, routeStatsOf, rsvpFromDoc, setPresence, setRideStatus, setRollCall,
+  createRide, deleteRide, presenceFromDoc, rideFromDoc, rollCallFromDoc, routeStatsOf, rsvpFromDoc, setPresence, setRideStatus, setRollCall,
   setRsvp, sortRides, subscribeMyRides, subscribePresence, subscribeRide, subscribeRollCall, subscribeRsvp, toMs,
 } from '../src/services/rideService';
 
@@ -57,6 +59,22 @@ beforeEach(() => {
   mockCodeTaken = [];
   mockCodes.length = 0;
   mockUid = 'me';
+  mockDeleteRideCode = undefined;
+});
+
+describe('deleteRide', () => {
+  it('deletes an existing code and ride atomically', async () => {
+    mockDeleteRideCode = 'ABCDEF';
+    mockCodeTaken = ['ABCDEF'];
+    await deleteRide('g1');
+    expect(mockCalls.map((c) => [c.op, c.path])).toEqual([['delete', 'groups/g1'], ['delete', 'join_codes/ABCDEF'], ['commit', '2 writes']]);
+  });
+
+  it('does not try to delete a missing legacy join-code document', async () => {
+    mockDeleteRideCode = 'ABCDEF';
+    await deleteRide('g1');
+    expect(mockCalls.map((c) => [c.op, c.path])).toEqual([['delete', 'groups/g1'], ['commit', '1 writes']]);
+  });
 });
 
 describe('rideFromDoc', () => {

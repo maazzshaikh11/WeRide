@@ -234,6 +234,7 @@ test('attack: a ride member (not the creator) rewrites the ride plan, name, join
 test('attack: deleting a crew or a ride', async () => {
   await assertFails(deleteDoc(doc(as('a'), 'crews/c1')));
   await assertFails(deleteDoc(doc(as('a'), 'groups/g1')));
+  await assertFails(deleteDoc(doc(as('b'), 'groups/g1')));
 });
 
 // ===================================================================== ride status

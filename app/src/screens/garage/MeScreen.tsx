@@ -5,7 +5,7 @@
  */
 import React, { useCallback, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
-import { List, ListItem, Screen, SectionLabel } from '../../ui';
+import { Button, Icon, List, ListItem, Screen, SectionLabel, Toggle } from '../../ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import { usePrefsStore } from '../../store/prefsStore';
 import { useProfileStore } from '../../store/profileStore';
@@ -18,6 +18,10 @@ import PermsSheet from '../../sheets/PermsSheet';
 import RiderPlate from './parts/RiderPlate';
 import usePermissionStatuses from './parts/usePermissionStatuses';
 import { APP_VERSION } from './parts/appVersion';
+import { useRideLogsStore } from '../../store/rideLogsStore';
+import { useCrewsStore } from '../../store/crewsStore';
+import { logTotals } from '../../utils/logStats';
+import { formatDistance } from '../../utils/units';
 import type { NavLike } from './parts/SubScreen';
 
 const ROAD_LABEL = { night: 'Night', day: 'Day', auto: 'Sunset auto' } as const;
@@ -33,6 +37,10 @@ export default function MeScreen({ navigation }: { navigation?: NavLike }) {
   const me = useProfileStore((s) => s.me);
   const prefs = usePrefsStore((s) => s.prefs);
   const contacts = usePrefsStore((s) => s.contacts);
+  const setPref = usePrefsStore((s) => s.setPref);
+  const logs = useRideLogsStore((s) => s.logs);
+  const crews = useCrewsStore((s) => s.crews);
+  const totals = logTotals(logs);
   const push = useToastStore((s) => s.push);
   const [sheet, setSheet] = useState<Sheet>(null);
   const { statuses, loaded, refresh } = usePermissionStatuses(true);
@@ -71,7 +79,7 @@ export default function MeScreen({ navigation }: { navigation?: NavLike }) {
 
   const permsOk = statuses.location === 'granted' && statuses.notifications === 'granted';
   const permsSub = !loaded ? 'Checking…' : permsOk ? 'All set' : 'Needs attention';
-  const detail = me ? [me.bike, me.style].filter(Boolean).join(' ∙ ') : undefined;
+  const detail = me?.bike || undefined;
 
   return (
     <Screen
@@ -88,19 +96,21 @@ export default function MeScreen({ navigation }: { navigation?: NavLike }) {
       <Text style={type.label}>ACCOUNT</Text>
       <Text style={[type.h1, { marginTop: 8 }]} accessibilityRole="header">Me</Text>
       <View style={{ marginTop: 24 }}>
-        <RiderPlate name={me?.name ?? 'Rider'} detail={detail} />
+        <RiderPlate name={me?.name ?? 'Rider'} detail={detail} ridingStyle={me?.style} onScan={() => go('Join', { scan: true })} stats={[`${totals.rides} rides`, formatDistance(totals.km, prefs.units), `${crews.length} crews`]} />
       </View>
 
-      <SectionLabel>Safety</SectionLabel>
+      <View style={{ marginTop: 16, backgroundColor: '#ffb000', borderRadius: 20, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Icon name="shield" size={26} color="#171310" />
+        <View style={{ flex: 1 }}><Text style={[type.h3, { color: '#171310' }]}>SOS & emergency</Text><Text style={[type.sm, { color: '#171310' }]}>{contactsSubtitle(contacts.length, prefs.crash)}</Text></View>
+        <Button label="Manage" accessibilityLabel="SOS & emergency" variant="dark" size="sm" onPress={() => go('Safety')} testID="me-safety" />
+      </View>
+      <SectionLabel>Ride settings</SectionLabel>
       <List>
-        <ListItem first icon="shield" accentIcon title="SOS & emergency" subtitle={contactsSubtitle(contacts.length, prefs.crash)} onPress={() => go('Safety')} testID="me-safety" />
-        <ListItem icon="eye" title="Family sharing" subtitle="Send family where you are right now" onPress={() => setSheet('family')} testID="me-family" />
-      </List>
-
-      <SectionLabel>Riding</SectionLabel>
-      <List>
-        <ListItem first icon="map" title="Road screen & controls" subtitle={`${ROAD_LABEL[prefs.road]} theme ∙ glove mode ${prefs.glove ? 'on' : 'off'}`} onPress={() => go('Display')} testID="me-display" />
+        <ListItem first icon="haz" title="Crash detection" subtitle="Alerts your contact after a hard stop" right={<View style={{ width: 62, alignItems: 'center' }}><Toggle value={prefs.crash} onChange={(v) => void setPref('crash', v)} accessibilityLabel="Crash detection" /></View>} />
+        <ListItem icon="signal" title="Glove mode" subtitle="Larger buttons while riding" right={<View style={{ width: 62, alignItems: 'center', transform: [{ translateX: 14 }] }}><Toggle value={prefs.glove} onChange={(v) => void setPref('glove', v)} accessibilityLabel="Glove mode" /></View>} />
         <ListItem icon="mic" title="Voice & signals" subtitle="Push-to-talk, crew signals" onPress={() => setSheet('voice')} testID="me-voice" />
+        <ListItem icon="eye" title="Family sharing" subtitle="Send family where you are right now" onPress={() => setSheet('family')} testID="me-family" />
+        <ListItem icon="map" title="Road screen & controls" subtitle={`${ROAD_LABEL[prefs.road]} theme ∙ glove mode ${prefs.glove ? 'on' : 'off'}`} onPress={() => go('Display')} testID="me-display" />
       </List>
 
       <SectionLabel>Privacy</SectionLabel>

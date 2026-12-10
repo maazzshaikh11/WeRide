@@ -16,6 +16,7 @@ export interface SavedPlace extends Place {
 
 const SAVED_KEY = 'saved_places_v1';
 const RECENTS_KEY = 'recent_destinations_v1';
+const meetupKey = (uid: string) => `meetup_spot_v1:${uid}`;
 export const MAX_RECENTS = 10;
 
 function store(): { getString?: (k: string) => string | undefined; set: (k: string, v: string) => void } | null {
@@ -53,6 +54,22 @@ export function getSavedPlaces(): SavedPlace[] {
     const kind = s.kind === 'home' || s.kind === 'work' || s.kind === 'favourite' ? s.kind : 'favourite';
     return { ...p, id: s.id, kind };
   });
+}
+
+export function getMeetupSpot(uid: string): Place | null {
+  return readJson(meetupKey(uid), cleanPlace)[0] ?? null;
+}
+
+export function saveMeetupSpot(uid: string, place: Place): boolean {
+  const storage = store();
+  const clean = cleanPlace(place);
+  if (!storage || !clean) return false;
+  try {
+    storage.set(meetupKey(uid), JSON.stringify([clean]));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function writeSaved(list: SavedPlace[]): void {

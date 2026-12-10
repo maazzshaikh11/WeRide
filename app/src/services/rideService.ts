@@ -303,7 +303,13 @@ export async function deleteRide(rideId: string): Promise<void> {
   const code = (snap.data() as { join_code?: unknown } | undefined)?.join_code;
   const batch = db().batch();
   batch.delete(ref);
-  if (typeof code === 'string' && code) batch.delete(db().doc(codePath(code)));
+  if (typeof code === 'string' && code) {
+    const codeRef = db().doc(codePath(code));
+    const codeSnap = await codeRef.get();
+    // Legacy rides can outlive their join-code document; deleting a missing
+    // code is denied by Firestore rules, so only include it if it exists.
+    if (codeSnap.exists) batch.delete(codeRef);
+  }
   await batch.commit();
 }
 

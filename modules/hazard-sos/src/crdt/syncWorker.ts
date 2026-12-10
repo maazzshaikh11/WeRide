@@ -60,8 +60,12 @@ function getFirestore(): any {
  * @returns Promise<boolean> - true if connected, false otherwise
  */
 export async function isOnline(): Promise<boolean> {
-  const state = await NetInfo.fetch();
-  return state.isConnected === true;
+  try {
+    const state = await NetInfo.fetch();
+    return state.isConnected === true && state.isInternetReachable !== false;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -337,18 +341,22 @@ export async function mergeSosOnSync(groupId: string): Promise<void> {
  */
 export function startSyncWorker(
   groupId: string,
-  onSyncComplete?: () => void
+  onSyncComplete?: () => void,
+  syncOnInitialOnline = false,
 ): () => void {
   let syncInProgress = false;
   let previouslyConnected: boolean | null = null;
 
   const handleStateChange = async (state: any) => {
-    const currentlyConnected = state.isConnected === true;
+    const currentlyConnected = state.isConnected === true && state.isInternetReachable !== false;
 
     // Initialize on first event
     if (previouslyConnected === null) {
-      previouslyConnected = currentlyConnected;
-      return;
+      if (!currentlyConnected || !syncOnInitialOnline) {
+        previouslyConnected = currentlyConnected;
+        return;
+      }
+      previouslyConnected = false;
     }
 
     // Only sync on actual offline ? online transition
@@ -363,8 +371,8 @@ export function startSyncWorker(
       _syncCallCount++;
       try {
         // Execute all three sync operations
-        await syncHazardReports(groupId);
         await syncSosEvents(groupId);
+        await syncHazardReports(groupId);
         await mergeSosOnSync(groupId);
       } catch (error) {
         console.error('[syncWorker] Sync failed:', error);

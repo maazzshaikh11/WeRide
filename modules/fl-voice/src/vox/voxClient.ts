@@ -97,6 +97,8 @@ export interface VoxClientParams {
   riderId: string;
   socket: VoxSocket;
   ice?: VoxIceConfig;
+  /** Re-fetch short-lived relay credentials without interrupting the ride. */
+  refreshIce?: () => Promise<VoxIceConfig | undefined>;
   maxPeers?: number;
   listener?: VoxClientListener;
   /** When true, local mic frames fed via feedAudioFrame() drive voice_active. */
@@ -156,7 +158,11 @@ export class VoxClient {
   readonly socket: VoxSocket;
   readonly maxPeers: number;
 
-  private readonly _ice: VoxIceConfig;
+  private _ice: VoxIceConfig;
+  private readonly _refreshIceProvider?: () => Promise<VoxIceConfig | undefined>;
+  private _iceRefresh?: Promise<void>;
+  private _iceRefreshTimer?: ReturnType<typeof setInterval>;
+  private _pendingIce = new Map<string, Array<{ candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null }>>();
   private readonly _listener?: VoxClientListener;
   private readonly _vad?: Vad;
   private readonly _audioSource?: AudioFrameSource;
@@ -167,8 +173,12 @@ export class VoxClient {
   private _muted = true; // push-to-talk: the mic stays closed until the talk button is held
   private _sessionState: VoxSessionState = 'idle';
   private _started = false;
+  private _signalingDisconnected = false;
+  private _rejoinTimer?: ReturnType<typeof setTimeout>;
+  private _rejoining = false;
   private _statsTimer?: ReturnType<typeof setInterval>;
-  /** The peer watchdog (a dead or silent peer connection). */
+  private _pollingSpeaking = false;
+  /** The peer watchdog (failed or persistently disconnected connections). */
   private _watchTimer?: ReturnType<typeof setInterval>;
 
   /** Dev diagnostics: report this client's WebRTC lifecycle to the server log. */
@@ -182,6 +192,7 @@ export class VoxClient {
     this.socket = params.socket;
     this.maxPeers = params.maxPeers ?? MAX_PEERS;
     this._ice = params.ice ?? {};
+    this._refreshIceProvider = params.refreshIce;
     this._listener = params.listener;
     this._vad = params.vad;
     this._audioSource = params.audioSource;
@@ -249,6 +260,11 @@ export class VoxClient {
     this.socket.on('voice_active', this._onVoiceActive);
     this._dbg(`start: mic=${this._localStream ? this._localStream.getAudioTracks().length : -1} tracks, watching peers`);
     this.socket.on('reconnect', this._onReconnect);
+    this.socket.on('disconnect', this._onDisconnect);
+    this.socket.on('connect', this._onConnect);
+    if (this._refreshIceProvider) {
+      this._iceRefreshTimer = setInterval(() => { void this._refreshIce(); }, 60_000);
+    }
 
     // Push-to-talk mode: the mic is closed until setMuted(false).
     if (!this._audioSource) {
@@ -306,20 +322,27 @@ export class VoxClient {
   }
 
   private async _pollSpeaking(): Promise<void> {
-    if (!this._started) return;
+    if (!this._started || this._pollingSpeaking) return;
     if (this._muted) { this.setVoiceActive(false); return; }
-    let level = 0;
-    for (const entry of this._peers.values()) {
-      try {
-        (await (entry.pc as any).getStats())?.forEach?.((s: Record<string, unknown>) => {
-          const inbound = s.type === 'inbound-rtp' || s.type === 'remote-inbound-rtp' || s.type === 'track' || s.isRemote === true;
-          const a = s.audioLevel;
-          if (!inbound && typeof a === 'number' && Number.isFinite(a) && a > level) level = a;
-        });
-      } catch { /* peer closed mid-poll */ }
+    this._pollingSpeaking = true;
+    try {
+      let level = 0;
+      for (const entry of this._peers.values()) {
+        if (!this._started || this._muted) return;
+        try {
+          (await (entry.pc as any).getStats())?.forEach?.((s: Record<string, unknown>) => {
+            const inbound = s.type === 'inbound-rtp' || s.type === 'remote-inbound-rtp' || s.type === 'track' || s.isRemote === true;
+            const a = s.audioLevel;
+            if (!inbound && typeof a === 'number' && Number.isFinite(a) && a > level) level = a;
+          });
+        } catch { /* peer closed mid-poll */ }
+      }
+      if (!this._started || this._muted) return;
+      const active = this._voiceActive ? level > 0.03 : level > 0.05;
+      this.setVoiceActive(active);
+    } finally {
+      this._pollingSpeaking = false;
     }
-    const active = this._voiceActive ? level > 0.03 : level > 0.05;
-    this.setVoiceActive(active);
   }
 
   /**
@@ -330,23 +353,43 @@ export class VoxClient {
    * emits 'reconnect' (the client also listens for it automatically).
    */
   async reconnect(): Promise<void> {
-    if (!this._started) return;
+    if (!this._started || this._rejoining) return;
+    this._rejoining = true;
+    if (this._rejoinTimer) clearTimeout(this._rejoinTimer);
+    this._rejoinTimer = undefined;
     this._setSessionState('joining');
-    for (const entry of this._peers.values()) {
+    const stalePeers = [...this._peers.values()];
+    this._peers.clear();
+    for (const entry of stalePeers) {
       try {
         entry.pc.close();
       } catch {
         /* already closed */
       }
     }
-    this._peers.clear();
+    this._pendingIce.clear();
     this._voiceActive = false;
     this._emitPeers();
-    this.socket.emit('join', this.groupId);
-    this._setSessionState('active');
+    await this._refreshIce();
+    if (!this._started || this._signalingDisconnected) { this._rejoining = false; return; }
+    const joined = await this._joinRoom();
+    this._rejoining = false;
+    if (!this._started) return;
+    if (joined && !this._signalingDisconnected) {
+      this._setSessionState('active');
+    } else {
+      this._setSessionState('joining');
+      if (!this._signalingDisconnected) this._rejoinTimer = setTimeout(() => void this.reconnect(), 3000);
+    }
   }
 
   async stop(): Promise<void> {
+    this._started = false;
+    if (this._iceRefreshTimer) clearInterval(this._iceRefreshTimer);
+    this._iceRefreshTimer = undefined;
+    if (this._rejoinTimer) clearTimeout(this._rejoinTimer);
+    this._rejoinTimer = undefined;
+    this._signalingDisconnected = false;
     if (this._watchTimer) {
       clearInterval(this._watchTimer);
       this._watchTimer = undefined;
@@ -363,6 +406,8 @@ export class VoxClient {
     this.socket.off('ice', this._onRemoteIce);
     this.socket.off('voice_active', this._onVoiceActive);
     this.socket.off('reconnect', this._onReconnect);
+    this.socket.off('disconnect', this._onDisconnect);
+    this.socket.off('connect', this._onConnect);
     try {
       await this._audioSource?.stop();
     } catch {
@@ -376,6 +421,7 @@ export class VoxClient {
       }
     }
     this._peers.clear();
+    this._pendingIce.clear();
     try {
       this._localStream?.getTracks().forEach((t) => t.stop());
       this._localStream?.release();
@@ -410,16 +456,19 @@ export class VoxClient {
     // module compiling against both (run-time API surface is the same).
     const anyPc = pc as any;
     anyPc.onicecandidate = (event: { candidate: RTCIceCandidate | null }) => {
+      if (this._peers.get(socketId) !== entry) return;
       if (event.candidate) {
         this.socket.emit('ice', { targetId: socketId, candidate: event.candidate.toJSON() });
       }
     };
     anyPc.ontrack = (event: { streams: { length: number }[] }) => {
+      if (this._peers.get(socketId) !== entry) return;
       entry.hasAudio = event.streams.length > 0;
       entry.lastMediaAt = Date.now();
       this._emitPeers();
     };
     (pc as any).onconnectionstatechange = () => {
+      if (this._peers.get(socketId) !== entry) return;
       entry.connected = pc.connectionState === 'connected';
       entry.stateSince = Date.now();
       this._dbg(`peer ${socketId.slice(0, 6)} connectionState=${pc.connectionState}`);
@@ -458,40 +507,41 @@ export class VoxClient {
       void this._makeOffer(socketId).catch((err) => {
         this._dbg(`peer ${socketId.slice(0, 6)} recovery offer failed: ${err instanceof Error ? err.message : String(err)}`);
       });
+    } else {
+      // Only the offerer can renegotiate this connection. Rejoining asks the
+      // room for a fresh roster so this side can initiate a new connection.
+      void this.reconnect();
     }
   }
 
   /**
-   * The watchdog: a peer that is "connected" but delivers no audio (or has been
-   * disconnected for a while) is rescued with a fresh ICE round. This is the
-   * case the ride test hit: the channel stayed "live" while nobody could be
-   * heard.
+   * Recover failed or persistently disconnected connections. A track event
+   * does not indicate ongoing audio traffic, so it must not be used as a
+   * silence timer: muted or quiet riders can remain connected indefinitely.
    */
   private _watchPeers(): void {
     if (!this._started) return;
     const now = Date.now();
     for (const [socketId, entry] of this._peers) {
       const state = entry.pc.connectionState;
-      const silentMs = now - Math.max(entry.lastMediaAt, entry.stateSince);
       if (state === 'failed') {
         this._recoverPeer(socketId);
       } else if (state === 'disconnected' && now - entry.stateSince > DISCONNECTED_RECOVERY_MS) {
-        this._recoverPeer(socketId);
-      } else if (state === 'connected' && entry.lastMediaAt > 0 && silentMs > SILENT_PEER_MS) {
         this._recoverPeer(socketId);
       }
     }
   }
 
   private _closePeer(socketId: string): void {
+    this._pendingIce.delete(socketId);
     const entry = this._peers.get(socketId);
     if (!entry) return;
+    this._peers.delete(socketId);
     try {
       entry.pc.close();
     } catch {
       /* already closed */
     }
-    this._peers.delete(socketId);
     this._emitPeers();
   }
 
@@ -579,13 +629,27 @@ export class VoxClient {
     void this.reconnect().catch(() => this._setSessionState('error'));
   };
 
-  private _onRemoteSdp = async (payload: { fromId: string; riderId?: string; sdp: { type: string; sdp?: string } }): Promise<void> => {
+  private _onDisconnect = (): void => {
+    if (!this._started) return;
+    this._signalingDisconnected = true;
+    if (this._rejoinTimer) clearTimeout(this._rejoinTimer);
+    this._rejoinTimer = undefined;
+    this._setSessionState('joining');
+  };
+
+  private _onConnect = (): void => {
+    if (!this._started || !this._signalingDisconnected) return;
+    this._signalingDisconnected = false;
+    void this.reconnect().catch(() => this._setSessionState('error'));
+  };
+
+  private _onRemoteSdp = async (payload: { fromId: string; uid?: string; riderId?: string; sdp: { type: string; sdp?: string } }): Promise<void> => {
     if (!payload || !payload.sdp) return;
     try {
       let entry = this._peers.get(payload.fromId);
       if (!entry) {
         try {
-          this._createPeer(payload.fromId, payload.riderId ?? payload.fromId);
+          this._createPeer(payload.fromId, payload.uid ?? payload.riderId ?? payload.fromId);
         } catch {
           return; // group full
         }
@@ -597,6 +661,12 @@ export class VoxClient {
       });
       const offerPc = entry.pc as any;
       await offerPc.setRemoteDescription(remote);
+      if (this._peers.get(payload.fromId) !== entry) return;
+      const queued = this._pendingIce.get(payload.fromId) ?? [];
+      this._pendingIce.delete(payload.fromId);
+      for (const candidate of queued) {
+        try { await offerPc.addIceCandidate(new RTCIceCandidate(candidate)); } catch { /* stale candidate */ }
+      }
       if (payload.sdp.type === 'offer') {
         const answer = await offerPc.createAnswer();
         await offerPc.setLocalDescription(answer);
@@ -609,14 +679,45 @@ export class VoxClient {
   };
 
   private _onRemoteIce = async (payload: { fromId: string; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } }): Promise<void> => {
-    const entry = this._peers.get(payload?.fromId);
-    if (!entry || !payload?.candidate) return;
+    if (!payload?.fromId || !payload.candidate || typeof payload.candidate.candidate !== 'string') return;
+    const entry = this._peers.get(payload.fromId);
+    if (!entry || !(entry.pc as any).remoteDescription) {
+      if (!this._pendingIce.has(payload.fromId) && this._pendingIce.size >= this.maxPeers) return;
+      const pending = this._pendingIce.get(payload.fromId) ?? [];
+      if (pending.length < 64) pending.push(payload.candidate);
+      this._pendingIce.set(payload.fromId, pending);
+      return;
+    }
     try {
       await (entry.pc as any).addIceCandidate(new RTCIceCandidate(payload.candidate));
     } catch {
       // stale candidate after close — safe to ignore
     }
   };
+
+  /** Refresh expired TURN credentials for future peer connections and ICE restarts. */
+  private _refreshIce(): Promise<void> {
+    if (!this._refreshIceProvider) return Promise.resolve();
+    if (this._iceRefresh) return this._iceRefresh;
+    const task = (async () => {
+      try {
+        const fresh = await this._refreshIceProvider!();
+        if (!this._started || !fresh || fresh === this._ice) return;
+        const previous = JSON.stringify(this._ice);
+        this._ice = fresh;
+        if (JSON.stringify(fresh) === previous) return;
+        for (const [id, entry] of this._peers) {
+          try {
+            (entry.pc as any).setConfiguration({ iceServers: buildIceServers(fresh), ...(fresh.iceTransportPolicy ? { iceTransportPolicy: fresh.iceTransportPolicy } : {}) });
+            if (entry.offered) this._recoverPeer(id);
+          } catch { /* recovery on a later network change can rebuild this peer */ }
+        }
+      } catch { /* retain the last known relay and retry on the next tick */ }
+    })();
+    this._iceRefresh = task;
+    void task.finally(() => { if (this._iceRefresh === task) this._iceRefresh = undefined; });
+    return task;
+  }
 
   private _onVoiceActive = (payload: { riderId: string; active: boolean }): void => {
     if (!payload || typeof payload.riderId !== 'string') return;

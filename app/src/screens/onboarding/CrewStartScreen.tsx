@@ -1,12 +1,12 @@
 /**
  * CrewStart — the last first-launch step (demo `crew-start`): "Join with a code" opens Join, "Start a crew" opens
- * the NewCrewSheet (creates a real crew + code). Creating a crew marks the rider onboarded and opens the Garage.
+ * the NewCrewSheet (creates a real crew + code). Creating a crew or continuing solo opens the Garage.
  * (The demo's GHOST7 shortcut is not shipped.)
  */
 import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { CommonActions } from '@react-navigation/native';
-import { Card, Icon, IconWell, PressableScale, Screen, TopBar } from '../../ui';
+import { Button, Card, Icon, IconWell, PressableScale, Screen, TopBar } from '../../ui';
 import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import NewCrewSheet from '../../sheets/NewCrewSheet';
 import { currentPhoneNumber } from '../../services/authService';
@@ -23,13 +23,10 @@ export default function CrewStartScreen({ navigation }: any) {
 
   const toGarage = () => navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'GarageTabs' }] }));
 
-  const onCreated = async (_crewId: string) => {
+  const finishOnboarding = () => {
     setSheet(false);
-    try {
-      await setOnboarded(true, currentPhoneNumber() ?? undefined);
-    } catch {
-      // The flag is already set on this device; Firestore catches up when the connection returns.
-    }
+    // The flag is set locally before the Firestore write, so Home can open immediately.
+    void setOnboarded(true, currentPhoneNumber() ?? undefined).catch(() => undefined);
     toGarage();
   };
 
@@ -70,8 +67,9 @@ export default function CrewStartScreen({ navigation }: any) {
             </Card>
           </PressableScale>
         </View>
+        <Button label="Continue on my own" variant="ghost" style={{ marginTop: 12 }} onPress={finishOnboarding} />
       </Screen>
-      <NewCrewSheet visible={sheet} onClose={() => setSheet(false)} onCreated={onCreated} />
+      <NewCrewSheet visible={sheet} onClose={() => setSheet(false)} onCreated={finishOnboarding} />
     </View>
   );
 }

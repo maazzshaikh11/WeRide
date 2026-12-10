@@ -28,8 +28,6 @@ export interface SheetProps {
   halfHeight?: boolean;
 }
 
-const CLOSE_MS = 180;
-
 export default function Sheet({ visible, onClose, children, testID, accessibilityLabel, halfHeight = false }: SheetProps) {
   // Context (not the hook): works without a SafeAreaProvider, e.g. in isolated tests.
   const insets = useContext(SafeAreaInsetsContext);
@@ -50,8 +48,8 @@ export default function Sheet({ visible, onClose, children, testID, accessibilit
   dragEnabled.current = halfHeight && visible;
   const fullH = Math.round(height * 0.88);
   const halfH = Math.round(height * 0.5);
-  const dragRef = useRef({ halfHeight, onClose, halfH });
-  dragRef.current = { halfHeight, onClose, halfH };
+  const dragRef = useRef({ halfHeight, onClose, halfH, reduced });
+  dragRef.current = { halfHeight, onClose, halfH, reduced };
   const pan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
@@ -61,7 +59,7 @@ export default function Sheet({ visible, onClose, children, testID, accessibilit
       onPanResponderTerminate: () => dragY.setValue(0),
       onPanResponderRelease: (_e, g) => {
         if (!dragEnabled.current) return;
-        const { onClose: close, halfH: dragHalf, halfHeight: enabled } = dragRef.current;
+        const { onClose: close, halfH: dragHalf, halfHeight: enabled, reduced: reduce } = dragRef.current;
         dragY.setValue(0);
         if (!enabled) return;
         const dy = g.dy;
@@ -70,11 +68,11 @@ export default function Sheet({ visible, onClose, children, testID, accessibilit
         if (!wasExpanded && (dy < -(dragHalf * 0.18) || vy < -0.7)) {
           expandedRef.current = true;
           setExpanded(true);
-          Animated.spring(grow, { toValue: 1, ...Motion.spring, useNativeDriver: false }).start();
+          Animated.timing(grow, { toValue: 1, duration: reduce ? 0 : Motion.sheet.settleMs, easing: Motion.navigation.easing, useNativeDriver: false }).start();
         } else if (wasExpanded && (dy > dragHalf * 0.18 || vy > 0.7)) {
           expandedRef.current = false;
           setExpanded(false);
-          Animated.spring(grow, { toValue: 0, ...Motion.spring, useNativeDriver: false }).start();
+          Animated.timing(grow, { toValue: 0, duration: reduce ? 0 : Motion.sheet.settleMs, easing: Motion.navigation.easing, useNativeDriver: false }).start();
         } else if (dy > dragHalf * 0.35 || vy > 1.1) {
           close();
         }
@@ -135,13 +133,11 @@ export default function Sheet({ visible, onClose, children, testID, accessibilit
         grow.setValue(0);
         dragY.setValue(0);
       }
-      const a = reduced
-        ? Animated.timing(t, { toValue: 1, duration: 100, useNativeDriver: driver })
-        : Animated.spring(t, { toValue: 1, ...Motion.spring, useNativeDriver: driver });
+      const a = Animated.timing(t, { toValue: 1, duration: reduced ? 0 : Motion.sheet.openMs, easing: Motion.navigation.easing, useNativeDriver: driver });
       a.start();
       return () => a.stop();
     }
-    const out = Animated.timing(t, { toValue: 0, duration: CLOSE_MS, useNativeDriver: driver });
+    const out = Animated.timing(t, { toValue: 0, duration: reduced ? 0 : Motion.sheet.closeMs, easing: Motion.navigation.easing, useNativeDriver: driver });
     out.start(({ finished }) => {
       if (finished && alive.current) setMounted(false);
     });

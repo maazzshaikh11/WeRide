@@ -3,9 +3,12 @@
  * first-launch flow, the Garage (four tabs + their sub-screens) and the Road (live ride) screens.
  */
 import React from 'react';
-import { createStackNavigator, TransitionPresets } from '@react-navigation/stack';
+import { Animated } from 'react-native';
+import { CardStyleInterpolators, createStackNavigator } from '@react-navigation/stack';
+import type { StackCardStyleInterpolator, StackNavigationOptions } from '@react-navigation/stack';
 
 import { useTheme } from '../theme/ThemeProvider';
+import { Motion, useReducedMotion } from '../ui/motion';
 import type { RootStackParamList } from './types';
 import GarageTabs from './GarageTabs';
 
@@ -39,21 +42,38 @@ import ArriveScreen from '../screens/road/ArriveScreen';
 
 const Stack = createStackNavigator<RootStackParamList>();
 
+const { openMs, closeMs, offset, easing } = Motion.navigation;
+const timing = (duration: number) => ({ animation: 'timing' as const, config: { duration, easing } });
+const transitionSpec = { open: timing(openMs), close: timing(closeMs) };
+const forPage: StackCardStyleInterpolator = ({ current, inverted }) => ({
+  cardStyle: {
+    opacity: current.progress.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
+    transform: [{ translateX: Animated.multiply(
+      current.progress.interpolate({ inputRange: [0, 1], outputRange: [offset, 0] }),
+      inverted,
+    ) }],
+  },
+});
+const crossfade: StackNavigationOptions = { cardStyleInterpolator: CardStyleInterpolators.forFadeFromCenter, gestureEnabled: false };
+
 export default function RootNavigator() {
   const { colors } = useTheme();
+  const reduceMotion = useReducedMotion();
   return (
     <Stack.Navigator
       initialRouteName="Boot"
       screenOptions={{
-        ...TransitionPresets.SlideFromRightIOS,
+        transitionSpec,
+        cardStyleInterpolator: forPage,
+        animationEnabled: !reduceMotion,
         headerShown: false,
-        gestureEnabled: true,
+        gestureEnabled: !reduceMotion,
         cardStyle: { backgroundColor: colors.bg },
       }}
     >
       <Stack.Screen name="Boot" component={BootScreen} options={{ animationEnabled: false, gestureEnabled: false }} />
       <Stack.Screen name="Splash" component={SplashScreen} options={{ animationEnabled: false, gestureEnabled: false }} />
-      <Stack.Screen name="Promise" component={PromiseScreen} options={{ ...TransitionPresets.ModalFadeTransition, gestureEnabled: false }} />
+      <Stack.Screen name="Promise" component={PromiseScreen} options={crossfade} />
       <Stack.Screen name="AuthPhone" component={AuthPhoneScreen} />
       <Stack.Screen name="AuthOtp" component={AuthOtpScreen} />
       <Stack.Screen name="AuthEmail" component={AuthEmailScreen} />
@@ -64,7 +84,7 @@ export default function RootNavigator() {
       <Stack.Screen name="CrewStart" component={CrewStartScreen} options={{ gestureEnabled: false }} />
       <Stack.Screen name="Join" component={JoinScreen} />
 
-      <Stack.Screen name="GarageTabs" component={GarageTabs} options={{ ...TransitionPresets.ModalFadeTransition, gestureEnabled: false }} />
+      <Stack.Screen name="GarageTabs" component={GarageTabs} options={crossfade} />
       <Stack.Screen name="PlanWhere" component={PlanWhereScreen} />
       <Stack.Screen name="PlanRoute" component={PlanRouteScreen} />
       <Stack.Screen name="PlanWhen" component={PlanWhenScreen} />
@@ -77,10 +97,10 @@ export default function RootNavigator() {
       <Stack.Screen name="Privacy" component={PrivacyScreen} />
 
       <Stack.Screen name="Meetup" component={MeetupScreen} />
-      <Stack.Screen name="Live" component={MapScreen} options={{ ...TransitionPresets.ModalFadeTransition, gestureEnabled: false }} />
+      <Stack.Screen name="Live" component={MapScreen} options={crossfade} />
       <Stack.Screen name="Diagnostics" component={DiagnosticsScreen} options={{ title: 'Diagnostics' }} />
-      <Stack.Screen name="Stop" component={StopScreen} options={{ ...TransitionPresets.ModalFadeTransition, gestureEnabled: false }} />
-      <Stack.Screen name="Arrive" component={ArriveScreen} options={{ ...TransitionPresets.ModalFadeTransition, gestureEnabled: false }} />
+      <Stack.Screen name="Stop" component={StopScreen} options={crossfade} />
+      <Stack.Screen name="Arrive" component={ArriveScreen} options={crossfade} />
     </Stack.Navigator>
   );
 }

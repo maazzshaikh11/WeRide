@@ -17,6 +17,7 @@ import { MovingDashes } from './parts/DashedLine';
 import LogoTile from './parts/LogoTile';
 
 export const SPLASH_MS = 2300;
+export const RETURNING_SPLASH_MS = 700;
 
 type NextScreen = 'Promise' | 'GarageTabs' | 'Profile';
 
@@ -26,12 +27,15 @@ function SplashBody({ navigation }: { navigation: { replace: (name: NextScreen) 
   const sz = useScaleBy();
 
   useEffect(() => {
+    // Cached onboarding state is available before this screen mounts. Returning
+    // riders don't need to wait through the entire first-launch animation.
+    const returning = !!useSessionStore.getState().uid && usePrefsStore.getState().onboarded;
     const t = setTimeout(() => {
       // read at the handover: the settings snapshot has had the length of the plate to arrive
       const { uid } = useSessionStore.getState();
       const { onboarded } = usePrefsStore.getState();
       navigation.replace(!uid ? 'Promise' : onboarded ? 'GarageTabs' : 'Profile');
-    }, SPLASH_MS);
+    }, returning ? RETURNING_SPLASH_MS : SPLASH_MS);
     return () => clearTimeout(t);
   }, [navigation]);
 

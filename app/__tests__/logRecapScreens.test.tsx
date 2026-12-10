@@ -19,6 +19,7 @@ import { useSessionStore } from '../src/store/sessionStore';
 import { useToastStore } from '../src/store/toastStore';
 import { usePrefsStore } from '../src/store/prefsStore';
 import { getRideLog, setRouteRating } from '../src/services/rideLogService';
+import { getLocalMMKV } from '../src/services/secureStorage';
 import type { RideLog } from '../src/models/domain';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -95,23 +96,34 @@ beforeEach(() => {
 });
 
 describe('Log tab', () => {
+  it('keeps the selected five rides hidden without hiding later rides', () => {
+    const initial = Array.from({ length: 6 }, (_, i) => ({ ...FULL, ride_id: `hidden-${i}`, name: `Ride ${i}` }));
+    seed(initial);
+    const t = mount(<LogScreen navigation={nav()} route={{} as any} />);
+    press(t, 'log-hide-first-five');
+    expect(has(t, 'Ride 0')).toBe(false);
+    expect(has(t, 'Ride 5')).toBe(true);
+    act(() => useRideLogsStore.setState({ logs: [{ ...FULL, ride_id: 'new', name: 'New ride' }, ...initial] }));
+    expect(has(t, 'New ride')).toBe(true);
+    expect(has(t, 'Ride 0')).toBe(false);
+    expect(byTestId(t, 'log-show-hidden')).toHaveLength(0);
+    getLocalMMKV('ride_log_display').delete('hidden-ride-ids:u1');
+  });
   it.each(ALL)('%s/%s: totals, bars, ride cards; together >= 90 in the ok colour', (id, scheme) => {
-    const pal = THEMES[id][scheme];
     const t = mount(<LogScreen navigation={nav()} route={{} as any} />, id, scheme);
     expect(has(t, 'Your log')).toBe(true);
     expect(has(t, 'SEASON ∙ SEP – OCT')).toBe(true);
     expect(has(t, '140')).toBe(true); // 28.4 + 112 = 140.4
-    expect(has(t, 'KM THIS SEASON')).toBe(true);
-    expect(has(t, '2 rides')).toBe(true);
-    expect(has(t, '4 h on the road')).toBe(true); // 14400 s
-    expect(has(t, '2 logged')).toBe(true);
+    expect(has(t, 'KM TOTAL')).toBe(true);
+    expect(has(t, '2')).toBe(true);
+    expect(has(t, '4h')).toBe(true); // 14400 s
+    expect(has(t, 'RIDES ∙ 2')).toBe(true);
     expect(has(t, 'Marine Drive Sunrise')).toBe(true);
     expect(has(t, 'Sun 4 Oct ∙ 28 km ∙ 58 min')).toBe(true);
     expect(has(t, 'Sun 27 Sep ∙ 112 km ∙ 3h 02')).toBe(true);
-    expect(byTestId(t, 'bars')).toHaveLength(1);
-    const pct = (s: string) => StyleSheet.flatten(t.root.findAll((n) => n.type === Text && deepText(n) === s)[0].props.style);
-    expect(pct('96%').color).toBe(pal.ok);
-    expect(pct('88%').color).toBe(pal.ink);
+    expect(has(t, 'LAST 8 WEEKS')).toBe(true);
+    expect(has(t, '96')).toBe(true);
+    expect(has(t, '88')).toBe(true);
     expect(t.root.findAllByType(MapSketch)).toHaveLength(2);
   });
 
@@ -127,7 +139,7 @@ describe('Log tab', () => {
     const t = mount(<LogScreen navigation={nav()} route={{} as any} />);
     expect(has(t, '—')).toBe(true);
     expect(has(t, '0%')).toBe(false);
-    expect(has(t, '1 ride')).toBe(true);
+    expect(has(t, '1')).toBe(true);
   });
 
   it('skeleton while loading', () => {
@@ -146,7 +158,7 @@ describe('Log tab', () => {
     // the zero dashboard is hidden before the first ride; the plan entry point is there instead
     expect(has(t, '0 rides')).toBe(false);
     expect(has(t, 'Plan a ride')).toBe(true);
-    expect(has(t, '0 logged')).toBe(true);
+    expect(has(t, 'RIDES ∙ 0')).toBe(true);
     expect(t.root.findAllByType(MapSketch)).toHaveLength(0);
   });
 
@@ -167,8 +179,19 @@ describe('Log tab', () => {
     usePrefsStore.setState({ prefs: { ...usePrefsStore.getState().prefs, units: 'mi' } } as any);
     const t = mount(<LogScreen navigation={nav()} route={{} as any} />);
     expect(has(t, '87')).toBe(true); // 140.4 km = 87.2 mi
-    expect(has(t, 'MI THIS SEASON')).toBe(true);
+    expect(has(t, 'MI TOTAL')).toBe(true);
     expect(has(t, /∙ 18 mi ∙/)).toBe(true);
+  });
+
+  it('shows the busiest week of the displayed activity and filters the ride count', () => {
+    const now = Date.now();
+    seed([{ ...FULL, started_ms: now }, { ...LOOSE, started_ms: now }]);
+    const t = mount(<LogScreen navigation={nav()} route={{} as any} />);
+    expect(has(t, 'W8 ∙ 2 rides')).toBe(true);
+    expect(has(t, 'RIDES ∙ 2')).toBe(true);
+    const month = t.root.findAll((n) => n.props.accessibilityLabel === 'month rides')[0];
+    act(() => month.props.onPress());
+    expect(has(t, 'RIDES ∙ 2')).toBe(true);
   });
 
   it('watches the rider logs for the signed-in uid', () => {

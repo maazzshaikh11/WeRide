@@ -209,7 +209,8 @@ export default function MeetupScreen({ navigation, route }: Props) {
       leaveRoadToGarage();
     } catch (e) {
       warn('[Meetup] deleting the ride failed:', e);
-      push('Could not delete the ride. Check your signal', 'error');
+      const code = typeof e === 'object' && e !== null && 'code' in e ? String(e.code) : '';
+      push(code.includes('permission-denied') ? 'Ride deletion was denied. Only the creator can delete an unstarted ride.' : 'Could not delete the ride. Check your connection and try again.', 'error');
       setDeleting(false);
     }
   }, [deleting, groupId, push]);

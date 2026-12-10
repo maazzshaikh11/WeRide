@@ -310,9 +310,13 @@ service cloud.firestore {
             && changed().hasOnly(['name', 'join_code', 'ride_plan', 'ride_type', 'pace', 'start_time_ms', 'meetup', 'invited_ids', 'active_ride_id'])
             && validGroup(request.resource.data))
       );
-      // Rides are never deleted from a client (the app has no such flow): a delete would orphan the
-      // join code and the ride's history. End the ride instead.
-      allow delete: if false;
+      // Only the creator may delete an unstarted ride, and its join code must
+      // be removed in the same batch. Completed rides remain historical data.
+      allow delete: if signedIn()
+        && resource.data.created_by == me()
+        && resource.data.get('status', 'planned') in ['planned', 'meetup']
+        && (!('join_code' in resource.data) || resource.data.join_code == null
+            || !existsAfter(/databases/$(database)/documents/join_codes/$(resource.data.join_code)));
 
       // RSVP, roll call and presence: members read; a rider writes only their own doc
       match /rsvp/{riderId} {

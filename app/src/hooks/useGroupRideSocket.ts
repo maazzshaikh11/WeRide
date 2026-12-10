@@ -77,6 +77,8 @@ export type UseGroupRideSocketOptions = {
   enabled?: boolean;
   /** How long a rider takes to glide to its new position. */
   lerpMs?: number;
+  /** Disable map animation when another renderer owns the source. */
+  paintMarkers?: boolean;
   /**
    * Live per-rider metadata merged into the painted feature (avatar icon id,
    * initials, marker colours). Called on every painted frame, so it must be
@@ -109,6 +111,7 @@ export function useGroupRideSocket({
   authToken,
   enabled = true,
   lerpMs = 600,
+  paintMarkers = true,
   enrich,
   onRiders,
 }: UseGroupRideSocketOptions): UseGroupRideSocketResult {
@@ -185,6 +188,15 @@ export function useGroupRideSocket({
   const applyUpdate = useCallback(
     (update: GroupLocationUpdate) => {
       mark('snapshot-start');
+      if (!paintMarkers) {
+        // A separate renderer owns the map source: keep the roster and callbacks
+        // but do not duplicate interpolation state for every incoming rider.
+        const snapshot = update.riders ?? [];
+        setRiders(snapshot);
+        onRidersRef.current?.(snapshot);
+        mark('snapshot-end');
+        return;
+      }
       const tracked = trackedRef.current;
       const seen = new Set<string>();
 
@@ -216,15 +228,17 @@ export function useGroupRideSocket({
         if (!seen.has(id)) tracked.delete(id);
       });
 
-      ensureAnimating();
-      pushShape();
+      if (paintMarkers) {
+        ensureAnimating();
+        pushShape();
+      }
 
       const snapshot = update.riders ?? [];
       setRiders(snapshot);
       onRidersRef.current?.(snapshot);
       mark('snapshot-end');
     },
-    [ensureAnimating, pushShape],
+    [ensureAnimating, pushShape, paintMarkers],
   );
 
   // ---- socket lifecycle -------------------------------------------------

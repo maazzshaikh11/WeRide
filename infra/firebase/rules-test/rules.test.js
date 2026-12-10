@@ -223,6 +223,40 @@ test('ride: the creator edits the plan', async () => {
   await assertSucceeds(updateDoc(doc(as('a'), 'groups/g1'), { name: 'Renamed', pace: 'Relaxed', start_time_ms: 5 }));
 });
 
+test('ride: only the creator can delete an unstarted ride with its join code', async () => {
+  await world(h);
+  const db = as('a');
+  const b = writeBatch(db);
+  b.delete(doc(db, 'groups/g1'));
+  b.delete(doc(db, `join_codes/${CODE2}`));
+  await assertSucceeds(b.commit());
+});
+
+test('ride: creator can delete a legacy ride whose join code no longer exists', async () => {
+  await world(h);
+  await seed((db) => deleteDoc(doc(db, `join_codes/${CODE2}`)));
+  await assertSucceeds(deleteDoc(doc(as('a'), 'groups/g1')));
+});
+
+test('ride: creator cannot delete a live ride even with its join code', async () => {
+  await world(h);
+  await seed((db) => updateDoc(doc(db, 'groups/g1'), { status: 'live' }));
+  const db = as('a');
+  const b = writeBatch(db);
+  b.delete(doc(db, 'groups/g1'));
+  b.delete(doc(db, `join_codes/${CODE2}`));
+  await assertFails(b.commit());
+});
+
+test('ride: another member cannot delete the ride and join code as a batch', async () => {
+  await world(h);
+  const db = as('b');
+  const b = writeBatch(db);
+  b.delete(doc(db, 'groups/g1'));
+  b.delete(doc(db, `join_codes/${CODE2}`));
+  await assertFails(b.commit());
+});
+
 test('ride status: any member steps planned -> meetup -> live -> finished (roll-call flow), stamping the times', async () => {
   await world(h);
   await assertSucceeds(updateDoc(doc(as('b'), 'groups/g1'), { status: 'meetup' }));

@@ -96,6 +96,39 @@ describe('RiderMarkerOverlay', () => {
     });
   });
 
+  it('does not start the high-frequency animation timer when riders are stationary', async () => {
+    const intervals = jest.spyOn(global, 'setInterval');
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<RiderMarkerOverlay groupId="group-1" />); });
+    await settle();
+    expect(intervals.mock.calls.some(([, delay]) => delay === 33)).toBe(false);
+    act(() => tree.unmount());
+    intervals.mockRestore();
+  });
+
+  it('animates a new rider fix and settles at the latest position', async () => {
+    jest.useFakeTimers();
+    const now = Date.now();
+    const fix = (lat: number, ts: number) => ({
+      rider_id: 'rider-moving', group_id: 'group-1', timestamp_hlc: `${ts}:0`,
+      lat, lng: 73.8, speed_mps: 5, heading_deg: 0, spoof_flag: false, nis_score: 1, accuracy_m: 5,
+    });
+    act(() => useRidersStore.getState().upsertRider(fix(18.5, now)));
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<RiderMarkerOverlay groupId="group-1" />); });
+    await settle();
+    act(() => { jest.advanceTimersByTime(1000); useRidersStore.getState().upsertRider(fix(18.5001, now + 1000)); });
+    act(() => { jest.advanceTimersByTime(1600); });
+    const calls = (global as any).__shapeSourceCalls;
+    const feature = calls[calls.length - 1].props.shape.features[0];
+    expect(feature.geometry.coordinates[1]).toBeCloseTo(18.5001, 6);
+    const count = calls.length;
+    act(() => { jest.advanceTimersByTime(200); });
+    expect(calls.length).toBe(count);
+    act(() => tree.unmount());
+    jest.useRealTimers();
+  });
+
   it('paints a GREY marker for a rider older than 10 seconds (stale_marker_grey)', async () => {
     const NOW = Date.now();
     const staleTime = NOW - 11000; // 11 seconds ago

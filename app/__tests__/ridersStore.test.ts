@@ -91,6 +91,11 @@ describe('isValidLocation', () => {
     expect(isValidLocation({ ...validPayload, lng: NaN })).toBe(false);
   });
 
+  test('rejects coordinates outside the earth', () => {
+    expect(isValidLocation({ ...validPayload, lat: 91 })).toBe(false);
+    expect(isValidLocation({ ...validPayload, lng: -181 })).toBe(false);
+  });
+
   test('rejects missing spoof_flag', () => {
     const { spoof_flag, ...noSpoof } = validPayload;
     expect(isValidLocation(noSpoof)).toBe(false);
@@ -315,10 +320,15 @@ describe('ridersStore', () => {
 
   beforeEach(() => {
     useRidersStore.getState().clear();
-    useRidersStore.setState({ connected: false, subscribed: false });
+    useRidersStore.setState({ connected: false, subscribed: false, groupId: null });
   });
 
   describe('upsertRider', () => {
+    test('ignores a late location from a different ride', () => {
+      useRidersStore.setState({ groupId: 'group-1' });
+      useRidersStore.getState().upsertRider(makePayload({ group_id: 'previous-ride' }));
+      expect(useRidersStore.getState().riders.size).toBe(0);
+    });
     test('adds a valid rider to the store', () => {
       const payload = makePayload();
       useRidersStore.getState().upsertRider(payload);
@@ -652,7 +662,7 @@ describe('ridersStore', () => {
       });
 
       test("switching groups drops the previous group's riders", () => {
-        useRidersStore.getState().upsertRider(makePayload());
+        useRidersStore.getState().upsertRider(makePayload({ group_id: 'grace-group' }));
         expect(useRidersStore.getState().riders.size).toBe(1);
 
         useRidersStore.getState().subscribe('other-group');

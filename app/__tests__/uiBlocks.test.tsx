@@ -31,12 +31,13 @@ const hostStyles = (t: ReactTestRenderer) =>
 const texts = (t: ReactTestRenderer) => t.root.findAllByType(Text).map((n) => [n.props.children].flat(3).join(''));
 
 describe('Avatar in an overlapping stack', () => {
-  const padRight = (t: ReactTestRenderer) => hostStyles(t).map((s) => s.paddingRight).find((v) => v !== undefined);
-  it('shifts the initials left by half the covered width (demo .avs .av:not(:last-child){padding-right:9px})', () => {
+  const shift = (t: ReactTestRenderer) => StyleSheet.flatten(t.root.findByType(Text).props.style).transform[0].translateX;
+  it('shifts initials without narrowing the text area', () => {
     const covered = mount(<Avatar initials="ME" size={28} covered={9} />);
-    expect(padRight(covered)).toBe(9);
+    expect(shift(covered)).toBe(-4.5);
+    expect(covered.root.findByType(Text).props.numberOfLines).toBe(1);
     const last = mount(<Avatar initials="ME" size={28} />);
-    expect(padRight(last)).toBeUndefined();
+    expect(shift(last)).toBe(0);
   });
 });
 

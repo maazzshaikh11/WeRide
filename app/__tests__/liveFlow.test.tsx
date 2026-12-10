@@ -500,23 +500,20 @@ describe('camera writers', () => {
     expect(writes('follow')).toHaveLength(0);
   });
 
-  it('the intro owns the camera: a fix during it writes nothing and no two stops overlap', async () => {
+  it('enters live follow immediately and never overlaps animated camera stops', async () => {
     setOwn(north(0));
     useRouteStore.setState({ route: ROUTE });
     const t = mount();
     ready(t);
 
-    // Fixes keep arriving while the cinematic intro runs. The intro awaits between
-    // beats, so the microtasks have to be flushed after each tick.
+    expect(triggers()).toEqual(['follow-resume']);
     for (let i = 1; i <= 6; i++) {
       await act(async () => { jest.advanceTimersByTime(1000); });
       setOwn(north(i * 40));
     }
 
-    const list = triggers();
-    expect(list.slice(0, 2)).toEqual(['intro-hold', 'intro-overview']);
-    expect(writes('follow')).toHaveLength(0);
-    expect(writes('follow-resume')).toHaveLength(0);
+    expect(writes('follow').length).toBeGreaterThan(0);
+    expect(writes('follow-resume')).toHaveLength(1);
 
     const animated = mockCameraLog.filter((c) => c.stop && c.stop.animationDuration > 0);
     for (let i = 1; i < animated.length; i++) {
@@ -524,7 +521,7 @@ describe('camera writers', () => {
     }
   });
 
-  it('unmounting mid-intro issues no further camera writes', () => {
+  it('unmounting during the first follow move issues no further camera writes', () => {
     setOwn(north(0));
     useRouteStore.setState({ route: ROUTE });
     const t = mount();
@@ -613,22 +610,13 @@ describe('camera writers', () => {
     expect(follow[0].stop.heading).toBe(1);
   });
 
-  it('M1.5: tapping skips the intro and no intro beat follows the tap', async () => {
+  it('opening a ride with a stationary fix does not schedule extra camera moves', async () => {
     setOwn(north(0));
     useRouteStore.setState({ route: ROUTE });
     const t = mount();
     ready(t);
-    await act(async () => { jest.advanceTimersByTime(300); });
-    expect(mockCameraLog.filter((c) => c.trigger === 'intro-hold')).toHaveLength(1);
-
-    const skip = t.root.findAll((n) => n.props.testID === 'intro-skip' && typeof n.props.onPress === 'function')[0];
-    act(() => skip.props.onPress({}));
-    const after = mockCameraLog.length;
-
     await act(async () => { jest.advanceTimersByTime(10_000); });
-    // The remaining beats (overview / swoop) never run after the skip.
-    expect(mockCameraLog.length).toBe(after);
-    expect(mockCameraLog.filter((c) => c.trigger === 'intro-overview')).toHaveLength(0);
+    expect(triggers()).toEqual(['follow-resume']);
   });
 
   it('a pan keeps the rider\'s view until FOLLOW is tapped (no timer re-follow)', () => {

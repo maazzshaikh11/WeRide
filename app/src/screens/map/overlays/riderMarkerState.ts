@@ -33,9 +33,9 @@ export function isValidLocation(j: unknown): j is Record<string, any> {
   const obj = j as Record<string, any>;
   return (
     typeof obj.rider_id === 'string' && obj.rider_id.length > 0 &&
-    typeof obj.group_id === 'string' &&
-    typeof obj.lat === 'number' && Number.isFinite(obj.lat) &&
-    typeof obj.lng === 'number' && Number.isFinite(obj.lng) &&
+    typeof obj.group_id === 'string' && obj.group_id.length > 0 &&
+    typeof obj.lat === 'number' && Number.isFinite(obj.lat) && obj.lat >= -90 && obj.lat <= 90 &&
+    typeof obj.lng === 'number' && Number.isFinite(obj.lng) && obj.lng >= -180 && obj.lng <= 180 &&
     typeof obj.spoof_flag === 'boolean' &&
     typeof obj.timestamp_hlc === 'string'
   );

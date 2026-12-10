@@ -14,10 +14,11 @@ jest.mock('@flvoice/vox/micPermission', () => ({
 
 const mockVoxStart = jest.fn().mockResolvedValue(undefined);
 const mockVoxStop = jest.fn().mockResolvedValue(undefined);
-const mockVoxInstances: { start: jest.Mock; stop: jest.Mock }[] = [];
+const mockVoxReconnect = jest.fn().mockResolvedValue(undefined);
+const mockVoxInstances: { start: jest.Mock; stop: jest.Mock; sessionState: string }[] = [];
 jest.mock('@flvoice/vox/voxClient', () => ({
   VoxClient: jest.fn().mockImplementation(() => {
-    const inst = { start: mockVoxStart, stop: mockVoxStop, isMuted: false, setMuted: jest.fn() };
+    const inst = { start: mockVoxStart, stop: mockVoxStop, reconnect: mockVoxReconnect, sessionState: 'active', isMuted: false, setMuted: jest.fn() };
     mockVoxInstances.push(inst);
     return inst;
   }),
@@ -42,6 +43,7 @@ describe('crew voice channel', () => {
     mockVoxInstances.length = 0;
     mockVoxStart.mockClear();
     mockVoxStop.mockClear();
+    mockVoxReconnect.mockClear();
     mockVoxClient.mockClear();
     mockFetchTurnIce.mockReset().mockResolvedValue(mockIce);
     useVoiceStore.setState({ status: 'off', talking: false, muted: false, speakingPeerIds: [] });
@@ -66,6 +68,25 @@ describe('crew voice channel', () => {
     const b = startVoice('g1', 'me');
     await Promise.all([a, b]);
     expect(mockVoxInstances.length).toBe(1);
+  });
+
+  it('reconnects an errored channel without ending the ride or reacquiring the mic', async () => {
+    await startVoice('g1', 'me');
+    mockVoxInstances[0].sessionState = 'error';
+    await startVoice('g1', 'me');
+    expect(mockVoxReconnect).toHaveBeenCalledTimes(1);
+    expect(mockVoxInstances).toHaveLength(1);
+    expect(useVoiceStore.getState().status).toBe('connecting');
+  });
+
+  it('ignores late events from a channel that has already stopped', async () => {
+    await startVoice('g1', 'me');
+    const listener = mockVoxClient.mock.calls[0][0].listener;
+    await stopVoice();
+    listener.onSessionState('joining');
+    listener.onLocalSpeaking(true);
+    listener.onPeersChanged([{ riderId: 'other', speaking: true }]);
+    expect(useVoiceStore.getState()).toMatchObject({ status: 'off', talking: false, speakingPeerIds: [] });
   });
 
   it('a start that is superseded by a stop leaves no client behind (the rejoin bug)', async () => {
@@ -108,5 +129,38 @@ describe('crew voice channel', () => {
 
     expect(mockVoxStart).toHaveBeenCalledTimes(2);
     expect(useVoiceStore.getState().status).toBe('live');
+  });
+
+  it('retries a failed voice join without requiring the ride to end', async () => {
+    jest.useFakeTimers();
+    try {
+      mockVoxStart.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+      const first = startVoice('g1', 'me');
+      await jest.advanceTimersByTimeAsync(1500);
+      await first;
+      expect(useVoiceStore.getState().status).toBe('connecting');
+      await jest.advanceTimersByTimeAsync(3000);
+      expect(useVoiceStore.getState().status).toBe('live');
+      expect(mockVoxInstances.length).toBe(2);
+      await stopVoice();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('cancels voice rejoin retries after the rider leaves', async () => {
+    jest.useFakeTimers();
+    try {
+      mockVoxStart.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+      const first = startVoice('g1', 'me');
+      await jest.advanceTimersByTimeAsync(1500);
+      await first;
+      await stopVoice();
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(mockVoxInstances.length).toBe(1);
+      expect(useVoiceStore.getState().status).toBe('off');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

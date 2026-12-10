@@ -24,7 +24,7 @@
  *  - The screen stays mounted underneath Stop / Arrive (they are pushed on top), so tracking never restarts
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { View, Text, Linking, ScrollView, Animated, Dimensions, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Linking, ScrollView, Animated, Dimensions, Pressable, useWindowDimensions } from 'react-native';
 import MapLibreGL, { type CameraRef, type CameraStop } from '@maplibre/maplibre-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -69,7 +69,7 @@ import { useStopsStore } from '../../store/stopsStore';
 import { Button, Icon, PressableScale, Sheet } from '../../ui';
 import { fitPadding, planFitCenter } from '../../utils/mapFit';
 import { isStraightLineEstimate, nextTurn, routeProgress } from '../../utils/routeProgress';
-import { offScreenChips, riderStrip } from './live/liveGeometry';
+import { offScreenChips, riderStrip, StripEntry } from './live/liveGeometry';
 import { RiderStrip } from './live/RiderStrip';
 import { pushBatch, recordSnap, recordSnapFailure, requestSnap, resetSnapSession, snapDue, snapOffset, snapOffsetAt } from '../../utils/freeSnap';
 import { ROUTING_BASE_URL } from '../../services/endpoints';
@@ -121,10 +121,6 @@ const NETWORK_BANNER_H = 64;                          // reserved height of the 
 const FOLLOW_ZOOM = T.FOLLOW_ZOOM_FALLBACK; // M1 replaces this with the speed-adaptive table
 const FOLLOW_PITCH = T.FOLLOW_PITCH;
 
-/** Awaits `ms` — the pacing gap between the intro's camera moves. */
-function intro_wait(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(() => resolve(), ms));
-}
 const GROUP_VIEW_MS = T.GROUP_VIEW_MS;                // GROUP button: fit everyone, then follow again
 const PRESENCE_MS = 15000;                            // own presence (riding) is refreshed this often while live
 const GAP_EVENT_M = 500;                              // the recorded "gap" event starts past this spread
@@ -177,6 +173,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const insets = useSafeAreaInsets();
   const { road, scheme, roadType } = useTheme();
   const layout = useLiveLayout(glove);
+  const { width, height } = useWindowDimensions();
   const hudX = layout.sideMargin + layout.gutter;
   // Height of the header + plate block as laid out (it grows if the plate wraps); the side column, banner and toasts hang off it.
   const [topH, setTopH] = useState(0);
@@ -302,11 +299,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       },
     });
   }
-  /** The intro owns the camera; the follow writer must stay out while it does. */
-  const introActive = useRef(false);
-  /** Tap-to-skip (M1.5): the sequence bails at its next beat. */
-  const [introRunning, setIntroRunning] = useState(false);
-  const introSkip = useRef(false);
   /** Camera bearing, for the compass button (null = north-up). */
   const [mapHeading, setMapHeading] = useState(0);
   /** Auto-return after a gesture (M1.4): 8 s of no interaction → FOLLOW. */
@@ -477,16 +469,18 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   );
   const fitPoints = useMemo(() => fitPointsFor(route, plan), [route, plan]);
   const signature = useMemo(() => fitSignature(plan, route != null), [plan, route]);
+  const start = lastValidLocation ?? plan.start ?? ride?.meetup;
+  const initialCamera = useRef<CameraStop | undefined>(start ? {
+    centerCoordinate: [start.lng, start.lat],
+    zoomLevel: FOLLOW_ZOOM,
+    pitch: lastValidLocation ? FOLLOW_PITCH : 0,
+  } : undefined);
   // Follow the rider by default (the immersive on-route view: close zoom, tilted,
   // heading-aligned). The FIT button frames the whole route on demand. FIT used to be
   // the default whenever a route existed, which put the camera at zoom ~10 on a 30 km
   // route — the rider was a 3-pixel arrow and panning/zooming looked like the rider
   // was moving around.
   const following = followPref ?? true;
-  // Read by callbacks that must see the CURRENT follow mode (the 7 s GROUP timer
-  // would otherwise act on whatever it was when GROUP was pressed).
-  const followingRef = useRef(following);
-  followingRef.current = following;
   const padding = useMemo(
     () =>
       fitPadding({
@@ -496,54 +490,24 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       }),
     [insets.top, layout],
   );
-  const { fit, markFitted } = useRouteFit({
+  const { markFitted } = useRouteFit({
     cameraRef,
     mapReady,
-    following,
+    following: following || groupView,
     points: fitPoints,
     signature,
     padding,
-    // Non-follow write: clears the follow dead-band and is logged as 'fit'. Skipped
-    // while the intro owns the camera — the intro already frames the route, and a
-    // second animated write here would re-stop its animation (0814b8b crash).
     writeCamera: (stop) => {
-      if (introActive.current) return;
       moveCamera(stop, 'fit', 'OVERVIEW');
     },
   });
 
-  // No route to frame (yet): put the camera on the rider instead of leaving it at
-  // MapLibre's default world view.
-  useEffect(() => {
-    if (!mapReady || following) return;
-    if (fitPoints.length > 0) return; // useRouteFit frames the route
-    if (!lastValidLocation) return;
-    moveCamera({
-      centerCoordinate: [lastValidLocation.lng, lastValidLocation.lat],
-      zoomLevel: FOLLOW_ZOOM,
-      animationDuration: 600,
-    }, 'no-route', 'FOLLOW');
-  }, [mapReady, following, fitPoints.length, lastValidLocation, moveCamera]);
-
-
-  // (fly-over temporarily disabled — bisect F)
-
-  // Start of the ride: one glide out to the route overview, then the native follow
-  // camera flies back in and tracks the rider. One imperative camera call, then the
-  // platform takes over — repeated animated setCamera calls re-stop the native camera
-  // mid-animation and MapLibre RN dies with "Text strings must be rendered within a
-  // <Text> component" (crash on ride-screen open).
-
-  // C3/C4: the shared navigation state. Inert unless nav.pipeline is enabled
-  // (Safe Mode forces that off), in which case camera AND marker read the same
-  // object — one predictor, one clock.
+  // Camera and puck share the same filtered navigation state.
   const navState = useNavState(
     lastValidLocation,
     (route?.path_points as unknown as Array<[number, number]>) ?? null,
     flag('nav.pipeline'),
   );
-  // C3/C4: the ONE position the camera and the own marker use. With the pipeline
-  // off this is the raw fix (M1 behaviour); on, it is the shared NavState.
   const ownTarget = (() => {
     const base = followTarget(navState, lastValidLocation);
     if (!base || !flag('nav.freeSnap')) return base;
@@ -579,25 +543,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     // eslint-disable-next-line react-hooks/exhaustive-deps -- narrow deps: re-parsing the GL source every fix is the bug this avoids
   }, [ownTarget?.lat, ownTarget?.lng, ownTarget?.heading, ownLook.fill, ownLook.ring, ownLook.text]);
 
+  // Re-enter follow even if the rider has not moved since the last camera write.
+  useEffect(() => {
+    if (following && !focusedRiderId && !groupView) controllerRef.current?.reset();
+  }, [following, focusedRiderId, groupView]);
+
   // Follow the rider with OUR filtered fix, and only when something actually changed:
   // a parked bike must not nudge the camera (raw GPS jitters ~3 m/s at rest, which at
   // zoom 17 looks exactly like the navigator swimming). One setCamera per real move.
-  const locRef = useRef(lastValidLocation);
-  locRef.current = lastValidLocation;
-  const introPoints = useRef(fitPoints);
-  introPoints.current = fitPoints;
-  const introDone = useRef(false);
-  const introAlive = useRef(true);
-
-  // The intro owns the camera from the first commit it can run in. This is decided in
-  // RENDER, not in an effect: effects run in declaration order and the intro effect is
-  // declared after this one, so an effect-set flag would let this writer fire in the
-  // same millisecond as intro-hold (the prevInFlight=1 row camera.csv caught).
-  const introWillRun = mapReady && !introDone.current && introPoints.current.length > 0;
-  if (introWillRun) introActive.current = true;
-
   useEffect(() => {
-    if (!mapReady || !following || groupView || introActive.current) return;
+    if (!mapReady || !following || groupView || focusedRiderId) return;
     const loc = lastValidLocation;
     if (!loc) return;
     // C3: the target comes from the shared NavState when the pipeline is on; with
@@ -615,81 +570,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     }
     // The controller decides: single-flight, dead-band, re-entry vs steady.
     controllerRef.current?.follow(ownTarget);
-  }, [mapReady, following, groupView, lastValidLocation, ownTarget?.lat, ownTarget?.lng, ownTarget?.heading]);
-
-  // Any transition back to follow forces one write on the next fix, even if the
-  // rider has not moved (the dead-band reference is stale after a gesture).
-  useEffect(() => {
-    if (following) {
-      controllerRef.current?.reset();
-      if (autoReturnTimer.current) {
-        clearTimeout(autoReturnTimer.current);
-        autoReturnTimer.current = null;
-      }
-    }
-  }, [following]);
+  }, [mapReady, following, groupView, focusedRiderId, lastValidLocation, ownTarget?.lat, ownTarget?.lng, ownTarget?.heading]);
 
   useEffect(() => () => {
     controllerRef.current?.dispose();
     if (autoReturnTimer.current) clearTimeout(autoReturnTimer.current);
   }, []);
-
-  useEffect(() => () => { introAlive.current = false; introActive.current = false; }, []);
-  useEffect(() => {
-    // Once per ride-screen open. The route is read from a ref so a mid-flight
-    // recalculation cannot cancel the intro and strand the camera in manual mode.
-    if (!mapReady || introDone.current || introPoints.current.length === 0) return;
-    const pts = introPoints.current;
-    if (pts.length === 0) return;
-    const plan = planFitCenter(pts);
-    if (!plan) { introActive.current = false; return; }
-    introDone.current = true;
-    introSkip.current = false;
-    setIntroRunning(true);
-    setFollowPref(false); // the cinematic intro owns the camera
-    (async () => {
-      try {
-        const cam = cameraRef.current;
-        if (!cam) { setFollowPref(true); return; }
-        // 1 · hold behind your arrow
-        const start = locRef.current;
-        if (start) {
-          moveCamera({
-            centerCoordinate: [start.lng, start.lat],
-            zoomLevel: 17, pitch: FOLLOW_PITCH,
-            animationDuration: 900, animationMode: 'easeTo',
-          }, 'intro-hold', 'INTRO');
-        }
-        await intro_wait(1300);
-        if (!introAlive.current || introSkip.current) return;
-        // 2 · takeoff: lift to the whole route
-        moveCamera({
-          centerCoordinate: plan.center, zoomLevel: plan.zoom,
-          pitch: 0, heading: 0, // lift off to a flat overview, like Google
-          animationDuration: 1900, animationMode: 'flyTo',
-        }, 'intro-overview', 'INTRO');
-        await intro_wait(2500);
-        if (!introAlive.current || introSkip.current) return;
-        // 3 · swoop back behind your arrow
-        const loc = locRef.current;
-        if (loc) {
-          moveCamera({
-            centerCoordinate: [loc.lng, loc.lat], zoomLevel: FOLLOW_ZOOM,
-            pitch: FOLLOW_PITCH, heading: loc.heading_deg ?? 0,
-            animationDuration: 1900, animationMode: 'flyTo',
-          }, 'intro-swoop', 'INTRO');
-        }
-        await intro_wait(2500);
-        if (!introAlive.current || introSkip.current) return;
-      } finally {
-        // Every exit path releases the camera: completion, an early return, a throw.
-        introActive.current = false;
-        setIntroRunning(false);
-        controllerRef.current?.setMode('FOLLOW');
-        if (introAlive.current) setFollowPref(true); // native follow takes over
-      }
-    })();
-  }, [mapReady, introPoints.current.length, moveCamera]);
 
   // Recenter control: toggles between "frame the route" and "follow me".
   const toggleFollow = useCallback(() => {
@@ -748,10 +634,14 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     // A pending auto-return must not fire inside the group view: that "switched the
     // camera angle and dropped GROUP" 1 s after the overview ended.
     clearAutoReturn();
-    const pts: { lat: number; lng: number }[] = [];
+    const pts = freshRiders(useRidersStore.getState().riders, userId)
+      .filter(({ location }) => location.group_id === groupId)
+      .map(({ location }) => ({ lat: location.lat, lng: location.lng }));
     if (lastValidLocation) pts.push({ lat: lastValidLocation.lat, lng: lastValidLocation.lng });
-    useRidersStore.getState().riders.forEach((r) => pts.push({ lat: r.location.lat, lng: r.location.lng }));
-    const fitPlan = planFitCenter(pts);
+    const fitPlan = planFitCenter(pts, {
+      width: width - padding[1] - padding[3],
+      height: height - padding[0] - padding[2],
+    });
     if (!fitPlan) {
       push('No riders to show yet', 'warn');
       return;
@@ -762,7 +652,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       zoomLevel: fitPlan.zoom,
       pitch: 0,
       heading: 0, // flat, north-up overview
-      animationDuration: 600,
+      padding: { paddingTop: padding[0], paddingRight: padding[1], paddingBottom: padding[2], paddingLeft: padding[3] },
+      animationDuration: 450,
+      animationMode: 'easeTo',
     }, 'group', 'GROUP_FIT');
     if (groupTimer.current) clearTimeout(groupTimer.current);
     groupTimer.current = setTimeout(() => {
@@ -771,12 +663,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       // effect, and the controller clears its dead-band on the mode change, so
       // the next tick always writes.
       setGroupView(false);
-      // Read the ref: a gesture-off or FOLLOW toggle during the 7 s must win over
-      // whatever `following` was when GROUP was pressed.
-      if (!followingRef.current) fit(true);
-      else logCameraEvent('group-end');
+      logCameraEvent('group-end');
     }, GROUP_VIEW_MS);
-  }, [lastValidLocation, padding, fit, push, moveCamera, clearAutoReturn]);
+  }, [lastValidLocation, userId, groupId, width, height, padding, push, moveCamera, clearAutoReturn]);
   useEffect(() => () => {
     if (groupTimer.current) clearTimeout(groupTimer.current);
   }, []);
@@ -810,7 +699,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   }, [endingRide, userId, groupId, ride?.member_ids.length, isRideLead, push]);
 
   // ---- live values: all from real data; null/empty when there is nothing to show ----
-  const others = useMemo(() => freshRiders(riders, userId), [riders, userId]);
+  const others = useMemo(() => freshRiders(riders, userId).filter(({ location }) => location.group_id === groupId), [riders, userId, groupId]);
   const own = lastValidLocation ? { lat: lastValidLocation.lat, lng: lastValidLocation.lng } : null;
   const nearest = nearestRider(own, others);
   const sosFrom = sosEvents.find((e) => !e.resolved && !e.isSender)?.rider_id ?? null;
@@ -927,12 +816,20 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   useEffect(() => {
     if (!mapReady || groupView === undefined) return undefined;
     let alive = true;
+    let polling = false;
     const poll = async () => {
+      if (polling) return;
+      polling = true;
       try {
         const b = await mapViewRef.current?.getVisibleBounds?.();
-        if (alive && b) setChipBounds({ west: b.west, south: b.south, east: b.east, north: b.north });
+        if (alive && b) setChipBounds((previous) => {
+          if (previous && previous.west === b.west && previous.south === b.south && previous.east === b.east && previous.north === b.north) return previous;
+          return { west: b.west, south: b.south, east: b.east, north: b.north };
+        });
       } catch {
         // bounds are best-effort; chips simply do not render
+      } finally {
+        polling = false;
       }
     };
     void poll();
@@ -947,10 +844,10 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     const others = Array.from(riders.entries())
       .filter(([id]) => id !== userId)
       .map(([riderId, entry]) => ({ riderId, location: entry.location }))
-      .filter((r) => r.location && Number.isFinite(r.location.lat) && Number.isFinite(r.location.lng));
+      .filter((r) => r.location?.group_id === groupId && Number.isFinite(r.location.lat) && Number.isFinite(r.location.lng));
     const { width, height } = Dimensions.get('window');
     return offScreenChips(lastValidLocation, others, { ...chipBounds, width, height });
-  }, [chipBounds, lastValidLocation, riders, userId]);
+  }, [chipBounds, lastValidLocation, riders, userId, groupId]);
 
   const sosRiderIds = useMemo(() => sosEvents.filter((e) => !e.resolved).map((e) => e.rider_id), [sosEvents]);
 
@@ -958,8 +855,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // write; the 8 s auto-return and any gesture/FOLLOW bring the camera home.
   const focusRider = useCallback(
     (riderId: string) => {
-      const entry = riders.get(riderId);
-      if (!entry) return;
+      const entry = useRidersStore.getState().riders.get(riderId);
+      if (!entry || entry.markerState !== 'GREEN' || entry.location.group_id !== groupId) return;
+      if (groupTimer.current) clearTimeout(groupTimer.current);
+      groupTimer.current = null;
+      setGroupView(false);
+      setFollowPref(true);
       controllerRef.current?.move(
         {
           centerCoordinate: [entry.location.lng, entry.location.lat],
@@ -974,8 +875,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       setFocusedRiderId(riderId);
       armAutoReturn();
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- armAutoReturn is stable for a ride
-    [riders],
+    [groupId, armAutoReturn],
   );
   // B3.3: after the easeTo, track that rider through the same controller. Any
   // gesture (following=false), GROUP, SOS, the FOLLOW button or the 8 s
@@ -987,7 +887,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       return;
     }
     const entry = riders.get(focusedRiderId);
-    if (!entry) {
+    if (!entry || entry.markerState !== 'GREEN' || entry.location.group_id !== groupId) {
       setFocusedRiderId(null);
       return;
     }
@@ -996,23 +896,30 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       lng: entry.location.lng,
       heading: entry.location.heading_deg ?? 0,
     });
-  }, [focusedRiderId, riders, following, groupView]);
+  }, [focusedRiderId, riders, following, groupView, groupId]);
 
   const strip = useMemo(() => {
-    if (!flag('crew.strip') || !lastValidLocation) return { entries: [], overflow: 0 };
-    // The strip lists the same fresh crew the map paints: stale (GREY) and
-    // spoofed riders are not candidates for "who is ahead of me".
-    const others = freshRiders(riders, userId).map((entry) => ({
-      riderId: entry.location.rider_id,
-      location: entry.location,
-    }));
-    return riderStrip(
-      lastValidLocation,
-      others,
-      route?.path_points as unknown as Array<[number, number]> | undefined,
-      sosRiderIds,
-    );
-  }, [riders, userId, lastValidLocation, route?.path_points, sosRiderIds]);
+    if (!flag('crew.strip')) return [];
+    const live = others.map(({ location }) => ({ riderId: location.rider_id, location }));
+    const measured = riderStrip(lastValidLocation, live, route?.path_points as [number, number][] | undefined, sosRiderIds, live.length);
+    const byId = new Map(measured.entries.map((entry) => [entry.riderId, entry]));
+    const roster = new Set([...(ride?.member_ids ?? []), ...live.map(({ riderId }) => riderId)]);
+    const entries: StripEntry[] = [];
+    for (const riderId of roster) {
+      if (riderId === userId) continue;
+      const entry = byId.get(riderId);
+      if (entry) {
+        entries.push(entry);
+        continue;
+      }
+      const last = riders.get(riderId);
+      const marker = last?.location.group_id === groupId ? last?.markerState : undefined;
+      const status = marker === 'GREEN' ? 'Live' : marker === 'GREY' ? 'Stale' : marker === 'RED' ? 'Unverified' : 'Waiting';
+      entries.push({ riderId, alongM: null, gapM: null, status, sos: sosRiderIds.includes(riderId) });
+    }
+    entries.sort((a, b) => Number(b.sos) - Number(a.sos));
+    return entries;
+  }, [others, riders, userId, groupId, ride?.member_ids, lastValidLocation, route?.path_points, sosRiderIds]);
 
   const status = liveStatus({
     own,
@@ -1040,16 +947,18 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     const fitPlan = planFitCenter([
       { lat: lastValidLocation.lat, lng: lastValidLocation.lng },
       { lat: sos.lat, lng: sos.lng },
-    ]);
+    ], { width: width - padding[1] - padding[3], height: height - padding[0] - padding[2] });
     if (!fitPlan) return;
     moveCamera({
       centerCoordinate: fitPlan.center,
       zoomLevel: fitPlan.zoom,
       pitch: 0,
       heading: 0,
+      padding: { paddingTop: padding[0], paddingRight: padding[1], paddingBottom: padding[2], paddingLeft: padding[3] },
       animationDuration: 600,
+      animationMode: 'easeTo',
     }, 'sos', 'SOS_FOCUS');
-  }, [sosEvents, lastValidLocation, padding, moveCamera]);
+  }, [sosEvents, lastValidLocation, padding, width, height, moveCamera]);
   const sosActive = sosEvents.some((e) => e.isSender && !e.resolved);
   const speedKmh = lastValidLocation && Number.isFinite(lastValidLocation.speed_mps) ? Math.max(0, lastValidLocation.speed_mps * 3.6) : null;
   const etaClock = progress?.remainingMin != null ? clockAfter(progress.remainingMin) : null;
@@ -1177,17 +1086,16 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             | undefined;
           if (typeof p?.heading === 'number') setMapHeading(p.heading);
           if (p?.isUserInteraction && !p?.animated) {
-            const wasFollowing = followingRef.current;
             markFitted();
+            if (groupTimer.current) clearTimeout(groupTimer.current);
+            groupTimer.current = null;
+            clearAutoReturn();
+            setGroupView(false);
+            setFocusedRiderId(null);
             setFollowPref(false);
+            controllerRef.current?.dispose();
             controllerRef.current?.setMode('FREE');
             logCameraEvent('gesture-off');
-            // A gesture takes the camera off follow and it STAYS off: the rider set
-            // this view with their fingers, so only the FOLLOW button brings the
-            // camera back. (A timer used to re-follow after 8 s, which yanked the
-            // view away mid-pan — reported from the field.) `wasFollowing` is kept
-            // for the log below and for callers that need the previous state.
-            void wasFollowing;
           }
         }}
       >
@@ -1195,17 +1103,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
             follow is OFF, otherwise two drivers fight and the puck swims. */}
         <MapLibreGL.Camera
           ref={cameraRef}
-          // Start at the rider (when known) at the nav zoom: without this the first
-          // frames show MapLibre's default world view until the intro moves it.
-          defaultSettings={lastValidLocation ? {
-            centerCoordinate: [lastValidLocation.lng, lastValidLocation.lat],
-            zoomLevel: FOLLOW_ZOOM,
-            pitch: FOLLOW_PITCH,
-          } : undefined}
+          defaultSettings={initialCamera.current}
         />
         {/* Layer 1 — map overlays. A4 z-order (GL): crew < own; speaking > others
             is handled inside the crew layer. SOS markers are native MarkerViews. */}
         <MapErrorBoundary>
+          <RouteOverlay groupId={groupId} />
           <RiderMarkerOverlay groupId={groupId} sosRiderIds={sosRiderIds} />
           {droppedPin ? (
             <MapLibreGL.ShapeSource
@@ -1280,26 +1183,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           ) : null}
           <HazardOverlayMapLayer groupId={groupId} onHazardPress={setSelectedHazard} />
           <SosOverlayMapLayer groupId={groupId} userId={userId ?? undefined} onSosEventsChange={onSosEventsChange} />
-          <RouteOverlay groupId={groupId} />
         </MapErrorBoundary>
       </MapLibreGL.MapView>
-
-      {/* Tap anywhere that is not a control to skip the cinematic intro. */}
-      {introRunning ? (
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={() => {
-            introSkip.current = true;
-            introActive.current = false;
-            setIntroRunning(false);
-            controllerRef.current?.setMode('FOLLOW');
-            setFollowPref(true);
-          }}
-          accessibilityLabel="Skip the intro"
-          accessibilityRole="button"
-          testID="intro-skip"
-        />
-      ) : null}
 
       <MapMetricsOverlay visible={MAP_SIM_ENABLED} />
 
@@ -1463,10 +1348,10 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         </ScrollView>
       </View>
 
-      {/* B3.2: rider strip — leader first, SOS pinned, hidden on a solo ride. */}
-      {flag('crew.strip') && strip.entries.length > 0 ? (
+      {/* The roster shows each rider even when their map pins overlap. */}
+      {strip.length > 0 ? (
         <View style={{ position: 'absolute', left: layout.sideMargin, right: layout.sideMargin, bottom: controlsBottom + ctlH + ROUTE_SHEET_HANDLE_H + 96, zIndex: 21 }} pointerEvents="box-none">
-          <RiderStrip entries={strip.entries} overflow={strip.overflow} nameOf={nameOf} onFocus={focusRider} />
+          <RiderStrip entries={strip} memberIds={ride?.member_ids} nameOf={nameOf} onFocus={focusRider} units={units} />
         </View>
       ) : null}
 

@@ -5,7 +5,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { act } from 'react-test-renderer';
-import SplashScreen, { SPLASH_MS } from '../src/screens/onboarding/SplashScreen';
+import SplashScreen, { RETURNING_SPLASH_MS, SPLASH_MS } from '../src/screens/onboarding/SplashScreen';
 import PromiseScreen, { PROOFS } from '../src/screens/onboarding/PromiseScreen';
 import { Plates, THEMES } from '../src/theme/palettes';
 import { useSessionStore } from '../src/store/sessionStore';
@@ -64,7 +64,7 @@ describe('SplashScreen', () => {
     usePrefsStore.setState({ loaded: true, onboarded: true });
     const replace = jest.fn();
     mount(<SplashScreen navigation={{ replace }} />);
-    act(() => { jest.advanceTimersByTime(SPLASH_MS); });
+    act(() => { jest.advanceTimersByTime(RETURNING_SPLASH_MS); });
     expect(replace).toHaveBeenCalledWith('GarageTabs');
   });
 

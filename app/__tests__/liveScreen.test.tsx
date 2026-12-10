@@ -60,6 +60,7 @@ import { act, create, ReactTestRenderer } from 'react-test-renderer';
 import MapScreen from '../src/screens/map/MapScreen';
 import { useAppStore } from '../src/store/appStore';
 import { useRidersStore } from '../src/store/ridersStore';
+import { useRidesStore } from '../src/store/ridesStore';
 import { useRouteStore } from '@routing/client/routeStore';
 import { ThemeContext, buildTheme } from '../src/theme/ThemeProvider';
 import { THEMES } from '../src/theme/palettes';
@@ -117,6 +118,7 @@ describe('live ride screen', () => {
     useAppStore.setState({ userId: 'me', groupId: 'g1' });
     useRouteStore.setState({ route: null, lastValidLocation: null, currentLocation: null, isLoading: false });
     useRidersStore.setState({ riders: new Map(), connected: true });
+    useRidesStore.setState({ rides: [] });
   });
   afterEach(() => {
     mounted.splice(0).forEach((t) => act(() => t.unmount()));
@@ -161,6 +163,20 @@ describe('live ride screen', () => {
     const t = mount();
     expect(ownMarker(t)).toEqual([ORIGIN.lng, north(50).lat]);
     expect(stripGap(t, 'a')).toBe('200 m');
+  });
+
+  it('keeps every ride member in the strip when pins overlap or a fix has not arrived', () => {
+    const memberIds = ['me', ...Array.from({ length: 10 }, (_, i) => `rider-${i}`)];
+    useRidesStore.setState({ rides: [{ id: 'g1', member_ids: memberIds }] as any });
+    setOwn(ORIGIN);
+    setRider('rider-0', ORIGIN);
+    setRider('rider-1', ORIGIN);
+    act(() => useRidersStore.getState().upsertRider({ ...fix('old-ride-rider', ORIGIN), group_id: 'previous' }));
+    const t = mount();
+    expect(stripGap(t, 'rider-0')).toBe('0 m');
+    expect(stripGap(t, 'rider-1')).toBe('0 m');
+    expect(stripEntry(t, 'rider-9').props.accessibilityLabel).toContain('Waiting');
+    expect(stripEntry(t, 'old-ride-rider')).toBeUndefined();
   });
 
   it('ignores stale and unverified riders in the strip', () => {

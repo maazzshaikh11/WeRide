@@ -80,7 +80,9 @@ export async function bestPlatformFix(timeoutMs = 6000): Promise<Position | null
             });
           },
           () => finish(null),
-          { enableHighAccuracy: true, timeout: budget, maximumAge: 0 },
+          // A recent network-assisted fix can work indoors when a fresh GPS
+          // lock cannot. Keep the same accuracy limit and never use old fixes.
+          { enableHighAccuracy: attempt === 0, timeout: budget, maximumAge: attempt === 0 ? 0 : 30_000 },
         );
       } catch {
         finish(null);

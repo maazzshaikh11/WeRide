@@ -1,20 +1,7 @@
 /**
- * The map header of a ride ticket.
- *
- * **Satellite imagery** (Ola's raster mosaic tiles, proxied so the key stays server-side), wide
- * enough to show context around the ride, with the route drawn on top by us: dark casing + brand
- * line + green start and red end dots.
- *
- * Ola's own satellite *style* is broken for Static Maps (HTTP 500 — its style.json points at
- * `/tmp/mosaic.json`), so the tiles are placed here instead: each card asks for the 2–6 tiles its
- * bounds need, and each tile is cached by URL and reused across cards. Zoom is capped at z14, the
- * deepest native satellite Ola serves.
- *
- * The requested bounds are expanded so their Mercator aspect matches the card, so the mosaic and
- * our route projection line up with the imagery.
- *
- * Fallback: the on-device `MapSketch` while tiles load, when signed out, or if they fail — the
- * card never shows a blank.
+ * Consistent road-map preview for a ride ticket, with our route and pins drawn
+ * over it. A complete on-device sketch remains available when offline.
+ * Satellite tile geometry helpers remain available for future imagery providers.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { Image, LayoutChangeEvent, StyleSheet, View } from 'react-native';
@@ -170,11 +157,14 @@ export default function TicketMap({ points, height = 158 }: { points: LatLng[]; 
 
   const route = useMemo(() => sampleRoute(points), [points]);
   const box = useMemo(() => (width > 0 ? routeBbox(route, width / height) : null), [route, width, height]);
-  // Ask in device pixels: it picks a sharper zoom than the dp size would.
-  const tiles = useMemo(
-    () => (box && token ? satelliteTiles(box, width, height) : []),
-    [box, token, width, height],
-  );
+  const roadMapUrl = useMemo(() => {
+    if (!box || !token || width <= 0 || height <= 0) return null;
+    const scale = Math.min(2, 800 / width, 800 / height);
+    const w = Math.max(50, Math.round(width * scale));
+    const h = Math.max(50, Math.round(height * scale));
+    const bbox = [box.minLng, box.minLat, box.maxLng, box.maxLat].map((n) => n.toFixed(6)).join(',');
+    return `${ROUTING_BASE_URL}/staticmap?bbox=${encodeURIComponent(bbox)}&w=${w}&h=${h}&style=dark`;
+  }, [box, token, width, height]);
   const overlay = useMemo(
     () => (box && ready ? projectRoute(route, box, width, height) : []),
     [box, ready, route, width, height],
@@ -201,19 +191,19 @@ export default function TicketMap({ points, height = 158 }: { points: LatLng[]; 
       {/* Sits underneath: covers loading, gaps and failures. */}
       <MapSketch points={route} height={height} />
 
-      {tiles.map((t) => (
+      {roadMapUrl ? (
         <Image
-          key={t.key}
-          source={{ uri: `${ROUTING_BASE_URL}/satellite/${t.z}/${t.x}/${t.y}`, headers }}
-          style={{ position: 'absolute', left: t.left, top: t.top, width: t.size, height: t.size }}
+          source={{ uri: roadMapUrl, headers }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="stretch"
           onLoad={() => setReady(true)}
           fadeDuration={0}
-          testID="ticket-map-tile"
+          testID="ticket-map-road-preview"
         />
-      ))}
+      ) : null}
 
       {overlay.length > 1 ? (
-        <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg style={StyleSheet.absoluteFill} pointerEvents="none" testID="ticket-map-route-overlay">
           <Polyline
             points={poly}
             fill="none"

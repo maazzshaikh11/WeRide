@@ -111,8 +111,9 @@ describe('Me', () => {
     expect(hasText(t, 'ACCOUNT')).toBe(true);
     expect(hasText(t, 'Me')).toBe(true);
     expect(hasText(t, 'ARJUN RAO')).toBe(true);
-    expect(hasText(t, 'Himalayan 450 ∙ Steady')).toBe(true);
-    expect(t.root.findByProps({ testID: 'weride-logo' })).toBeTruthy();
+    expect(hasText(t, 'Himalayan 450')).toBe(true);
+    expect(hasText(t, 'STEADY')).toBe(true);
+    expect(t.root.findAllByProps({ testID: 'rider-plate-scan' }).length).toBeGreaterThan(0);
     for (const s of ['SOS & emergency', 'Family sharing', 'Road screen & controls', 'Voice & signals', 'Privacy & learning', 'Permissions', 'Sign out']) {
       expect(hasText(t, s)).toBe(true);
     }
@@ -120,7 +121,7 @@ describe('Me', () => {
     expect(hasText(t, 'Sunset auto theme ∙ glove mode off')).toBe(true);
     expect(hasText(t, 'All set')).toBe(true);
     // the plate uses the brand ember orange (not road yellow); the sign-out title uses the theme's `bad`
-    expect(hostStyles(t).some((s) => s.backgroundColor === '#FF4D00' && s.borderRadius === 18)).toBe(true);
+    expect(hostStyles(t).some((s) => s.backgroundColor === '#FF4D00' && s.borderRadius === 22)).toBe(true);
     const out = t.root.findAllByType(Text).find((n) => [n.props.children].flat().join('') === 'Sign out')!;
     expect(StyleSheet.flatten(out.props.style).color).toBe(THEMES[id][scheme].bad);
   });
@@ -173,6 +174,19 @@ describe('Me', () => {
     await pressAsync(t, 'Close sheet');
     await pressAsync(t, /^Permissions/);
     expect(sheetOpen(t, 'sheet-Perms')).toBe(true);
+  });
+
+  it('opens the crew code scanner from the rider plate', async () => {
+    const n = nav();
+    const t = await mount(<MeScreen navigation={n} />);
+    press(t, 'Scan a crew invitation code');
+    expect(n.navigate).toHaveBeenCalledWith('Join', { scan: true });
+  });
+
+  it.each(['Relaxed', 'Steady', 'Spirited'] as const)('shows the rider’s %s style on the plate', async (style) => {
+    act(() => useProfileStore.setState({ me: { ...ME, style } }));
+    const t = await mount(<MeScreen navigation={nav()} />);
+    expect(hasText(t, style.toUpperCase())).toBe(true);
   });
 
   /** Press "Sign out" (opens the Alert), then tap the destructive confirm button. */

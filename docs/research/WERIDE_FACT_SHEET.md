@@ -22,7 +22,7 @@ WeRide is a working group-ride safety app that brings live tracking, hazards, SO
 5. **Strong ETA model on real trips.** On 8,073 held-out Chicago trips, LightGBM reached 4.72 min MAE. That is 42% below the heuristic and 18% below a fitted linear model.
 6. **Learning that keeps trajectories on the phone.** Only clipped and noised weight changes are uploaded. Training error fell by 87% over 20 simulated rounds.
 7. **Hazard-aware route choice.** Live road routes are ranked by reported hazards, with up to three options for the rider.
-8. **Extensive testing.** 3,024 of 3,025 automated tests pass.
+8. **Extensive testing.** 3,026 of 3,027 automated tests pass.
 
 ## 2. Identity
 
@@ -177,6 +177,17 @@ NIS  = y^T S^-1 y
 | False path length | 644.42 | **0** |
 | RMS error | 25.88 | **0** |
 | Maximum error | 35.72 | **0** |
+
+**Moving ride, app settings [R].** Simulated 300 s urban ride, 1 Hz fixes, realistic inertial bias and noise, 30 seeds. Values are RMS error / step-to-step error in metres.
+
+| GPS noise | Latest raw fix | EKF with inertial input |
+|---|---|---|
+| Independent, σ = 5 m | 9.56 / 8.89 | **8.97 / 2.02** |
+| Independent, σ = 10 m | 15.64 / 17.77 | **13.11 / 2.66** |
+| Slow drift, σ = 5 m | **9.67** / 1.99 | 10.41 / **1.02** |
+| Slow drift, σ = 10 m | **15.83** / 3.95 | 17.44 / **1.45** |
+
+Step error falls by 49–85% in every condition. RMS error falls under independent noise and rises by 8–10% under slow drift. Parked for 300 s with the same settings, false movement falls from 5,316 m to 14 m.
 
 **Along-route lag with prediction on, no IMU [D].** 95th percentile, simulator.
 
@@ -436,13 +447,13 @@ Clean run on 2026-12-30 [R]:
 | Suite | Passed | Total |
 |---|---|---|
 | App | 2,087 | 2,088 |
-| Tracking | 183 | 183 |
+| Tracking | 185 | 185 |
 | Hazards and SOS | 136 | 136 |
 | Federated learning and voice | 233 | 233 |
 | Routing client | 56 | 56 |
 | Routing server | 316 | 316 |
 | Go gateway | 13 | 13 |
-| **Total** | **3,024** | **3,025** |
+| **Total** | **3,026** | **3,027** |
 
 - The remaining test is an iOS settings check that needs updating for the QR camera permission.
 - The app type check passes.
@@ -451,7 +462,7 @@ Clean run on 2026-12-30 [R]:
 **Commands to reproduce the main results**
 
 ```bash
-cd modules/tracking && npx jest test/ekfVsRaw.test.ts --silent=false
+cd modules/tracking && npx jest test/ekfVsRaw.test.ts test/movingShipped.test.ts --silent=false
 ```
 
 ```bash

@@ -1,0 +1,296 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\newcommand{\todo}[1]{\textcolor{red}{#1}}
+\begin{document}
+
+\title{WeRide: An Integrated Offline-First Safety and Coordination System for Group Motorcycle Rides}
+
+\author{\IEEEauthorblockN{\todo{Author One, Author Two, Author Three, Author Four}}
+\IEEEauthorblockA{\textit{\todo{Department}} \\
+\textit{\todo{Institution}}\\
+\todo{City, India} \\
+\todo{corresponding.author@example.com}}}
+
+\maketitle
+
+\begin{abstract}
+Motorcycle groups travelling together depend on phones for location, navigation and help, yet phone positioning drifts, networks drop on remote roads, and general navigation tools do not understand the group. This paper presents WeRide, a mobile and cloud system that combines live rider tracking, spoofing checks, shared hazard reports, offline-first emergency alerts, hazard-aware route ranking, arrival-time prediction, on-device learning and group voice. A four-state extended Kalman filter fuses satellite and inertial data, and a normalised-innovation test with a physical plausibility gate rejects implausible positions. Emergency alerts are stored on the phone in a conflict-free replicated set before any network call. In simulated urban rides, the filter with inertial input reduced step-to-step position error by 49--85\% compared with raw positioning, and cut false movement of a parked rider by 99.7\%. With the plausibility gate and related filter changes, false spoofing flags in a drift scenario fell from 19\% to zero, while four abrupt attack types were flagged within two updates. On 8,073 held-out taxi trips, a LightGBM model reached a mean absolute arrival-time error of 4.72~min, 18\% below a fitted linear model and 42\% below a rule-based estimate. A simulated federated version of the learning pipeline reduced error by 87\% over 20 rounds while keeping trajectories on each client. We also report where the methods do not yet help and which road trials are needed next.
+\end{abstract}
+
+\begin{IEEEkeywords}
+motorcycle safety, extended Kalman filter, GNSS spoofing, offline-first systems, conflict-free replicated data types, travel time prediction, federated learning
+\end{IEEEkeywords}
+
+\section{Introduction}
+Two-wheeler riders carry a large share of road risk in India. The national road accident report for 2023 records 172,890 road deaths, of which 77,539, or about 45\%, were two-wheeler users \cite{morth2023}. Many riders travel in groups for leisure, commuting and touring. A group adds safety through mutual support, but it also adds coordination work: riders must stay together, warn each other about hazards, agree on stops, and notice quickly when someone is missing or hurt.
+
+Riders usually combine a navigation app, a messaging app and phone calls. This combination has four weaknesses. First, phone positions drift, especially at rest, and can be falsified by mock-location tools. Second, emergency messages that need a live connection can fail on the remote roads where help is hardest to find. Third, hazard knowledge held by one rider does not reach the others in a structured form. Fourth, central collection of location traces creates a privacy cost for any system that learns from rides.
+
+WeRide addresses these weaknesses in one system. The contributions of this paper are:
+\begin{itemize}
+\item an integrated architecture for group rides that covers the full ride, from planning and roll call to live riding and review;
+\item a tracking pipeline that adds a physical plausibility gate to the usual innovation test, which removes false spoofing flags in ordinary motion;
+\item an offline-first emergency flow that commits each alert locally in a replicated set with hybrid logical timestamps before any network use;
+\item a hazard-aware route ranking method and an arrival-time model evaluated on 53,814 real trips; and
+\item a reproducible component evaluation that reports both gains and present limits.
+\end{itemize}
+
+\section{Related Work}
+\subsection{Positioning and Spoofing Detection}
+Kalman filtering \cite{kalman1960} and its extended form are standard tools for fusing satellite and inertial data, and the normalised innovation squared is a common consistency test \cite{barshalom2001}. Ceccato \emph{et al.} \cite{ceccato2021} compare satellite and inertial measurements with a generalised likelihood ratio test for spoofing detection. A recent survey \cite{argo2026} reviews spoofing impact and countermeasures on mobile devices. Our gate targets a practical problem in this setting: an innovation test on its own can mistake ordinary phone drift for an attack.
+
+\subsection{Crash Detection and Emergency Messaging}
+Strada \emph{et al.} \cite{strada2021} propose a crash detection algorithm for two-wheeled vehicles that uses satellite and inertial data. Gelmini \emph{et al.} \cite{gelmini2019} treat motorcycle crash detection as an anomaly detection problem. For data exchange under weak connectivity, conflict-free replicated data types (CRDTs) let replicas accept updates independently and still converge \cite{shapiro2011}, and hybrid logical clocks combine physical time with causal order \cite{kulkarni2014}. Hanssen \cite{hanssen2025} applies replicated sets to distributed emergency management. WeRide brings a replicated set to the personal emergency alert of a rider.
+
+\subsection{Hazards, Routing and Arrival Time}
+Phone-based road anomaly detection has been studied with crowdsensed vibration data \cite{li2019}. WeRide instead uses explicit rider reports and groups them with DBSCAN \cite{ester1996}. Krumm and Horvitz \cite{krumm2017} plan safer driving routes from estimated crash probability. Tree-based ensembles perform well for taxi travel time \cite{huang2020}, which motivates our use of LightGBM \cite{ke2017}.
+
+\subsection{Federated Learning}
+Federated averaging trains a shared model without collecting raw data \cite{mcmahan2017}. FedProx adds a proximal term for clients with differing data \cite{li2020}, and adaptive server optimisers have also been proposed \cite{reddi2021}. Zhang \emph{et al.} \cite{zhang2022} apply federated learning to travel time estimation. Clipping and noise are the basic operations of differentially private training \cite{abadi2016}.
+
+\section{System Architecture}
+Fig.~\ref{fig:arch} shows the system. The rider's phone runs a React Native application with four modules: tracking, safety, routing, and learning with voice. A Node.js server ranks routes, serves arrival times, relays voice signalling and accepts model updates. A Go gateway broadcasts rider positions at 1~Hz over WebSocket. Firebase provides identity, shared storage with access rules, and push messages. A separate Python service hosts the arrival-time model, and an external provider supplies road routes and map tiles.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{architecture}
+\caption{WeRide architecture. Safety-critical functions start on the phone and use the network when it is available.}
+\label{fig:arch}
+\end{figure}
+
+Three principles guided the design. \emph{Local first}: tracking, crash detection and alert creation run on the phone. \emph{Contract first}: seven JSON schemas define the data exchanged between modules, so each module was developed and tested against fixed interfaces. \emph{Fail safe}: membership checks deny access when they cannot be completed, and the interface shows a queued alert as queued rather than sent.
+
+A ride moves through planned, meetup, live and finished states. Riders can plan stops, invite a crew, complete a roll call, share position and quick signals during the ride, and review a recap afterwards. Fig.~\ref{fig:screens} shows four stages of the interface.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{screens}
+\caption{Application interface with sample data: (a) hazard warning, (b) route choice, (c) crash countdown, (d) ride recap. Screens are rendered from the application code, with a placeholder map.}
+\label{fig:screens}
+\end{figure}
+
+\section{Methods}
+\subsection{Rider Tracking}
+The filter state is $\mathbf{x}=[\phi,\lambda,v,\theta]^{T}$: latitude, longitude, speed and heading. Forward acceleration $a$ and yaw rate $\omega$ from the phone sensors drive the prediction over a time step $\Delta t$:
+\begin{equation}
+\begin{aligned}
+\phi_{k+1} &= \phi_k + \bar{v}\,\Delta t \cos\theta_k / c, \\
+\lambda_{k+1} &= \lambda_k + \bar{v}\,\Delta t \sin\theta_k / (c\cos\phi_k), \\
+v_{k+1} &= v_k + a\,\Delta t, \quad \theta_{k+1} = \theta_k + \omega\,\Delta t,
+\end{aligned}
+\label{eq:motion}
+\end{equation}
+where $c=111{,}320$~m per degree and $\bar{v}=(v_k+v_{k+1})/2$. The position update uses the reported accuracy to set the measurement covariance $\mathbf{R}$ and the Joseph form to keep the state covariance symmetric. Satellite speed is applied as a separate scalar update. When a rider is still, a zero-velocity update and a position hold prevent drift. The output is then matched to the active route within an accuracy-scaled radius of 10--35~m.
+
+\subsection{Spoofing Gate}
+For each position fix with innovation $\boldsymbol{\nu}$ and innovation covariance $\mathbf{S}$, the filter computes
+\begin{equation}
+\mathrm{NIS} = \boldsymbol{\nu}^{T}\mathbf{S}^{-1}\boldsymbol{\nu}.
+\label{eq:nis}
+\end{equation}
+A fix is suspicious only if both conditions hold:
+\begin{equation}
+\mathrm{NIS} > 5.99 \quad \text{and} \quad \lVert\boldsymbol{\nu}\rVert > 3v + 30~\text{m}.
+\label{eq:gate}
+\end{equation}
+The first threshold is the 95\% point of the chi-square distribution with two degrees of freedom. The second requires a displacement that riding cannot explain. Three consecutive suspicious fixes raise the flag and five normal fixes clear it. Flagged fixes are not fused. Positions from Android mock providers are rejected directly.
+
+\subsection{Shared Hazards}
+A rider reports one of five hazard types. The phone groups reports of the same type with DBSCAN, using haversine distance, a 30~m radius and a minimum of two reports. A report without neighbours is still published as a single-report hazard, because an early warning is useful. For a cluster with $n$ reports whose age is $h$ hours, the score is
+\begin{equation}
+s = \min(1, n/5)\, e^{-h/24}.
+\label{eq:score}
+\end{equation}
+After passing a hazard, riders are asked whether it is still there. Two ``gone'' answers resolve it.
+
+\subsection{Offline-First Emergency Alert}
+Fig.~\ref{fig:sos} shows the alert flow. A rider holds a button, or an automatic countdown ends without a response. The event is added to an observed-remove set under a tag made from the alert, the rider and a hybrid logical timestamp, and is written to local storage before any network call. If the network is absent, the event waits in a queue and is retried on reconnection or application restart. Emergency events are sent before hazard reports. On Android, the phone also sends an SMS to the rider's chosen contacts, which does not need mobile data.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{sos_flow}
+\caption{Emergency alert flow. The alert is saved on the phone before the network is used.}
+\label{fig:sos}
+\end{figure}
+
+The crash detector requires three signs together: an acceleration peak of at least 39~m/s$^2$ with a confirming sample within 150~ms, prior motion of at least 4~m/s, and a stop below 1.5~m/s within 6~s. It then starts a 15~s countdown that the rider can cancel.
+
+\subsection{Hazard-Aware Routing and Arrival Time}
+The server requests alternative road routes and counts known hazards within $D=100$~m of each. Routes are ranked by fewest hazard conflicts and then by distance. A safety score between 0 and 1 is also shown:
+\begin{equation}
+\sigma = \max\Bigl(0,\; 1 - \tfrac{1}{5}\sum\nolimits_i w_i s_i (1 - d_i/D)\Bigr),
+\label{eq:safety}
+\end{equation}
+where $d_i$ is the distance to hazard $i$, $s_i$ is its score and $w_i$ is a severity weight from 1 to 5. This ranks routes by reported hazards. It is not a measure of crash probability. We also implemented a hazard-weighted A* search \cite{hart1968} as a separate study component for synthetic graphs; the live service uses the provider's road routes.
+
+Arrival time is predicted by a LightGBM regressor with 300 trees, a learning rate of 0.05 and 31 leaves. Distance, hour and weekday vary in the training data. If the model service is unavailable, the server uses a rule based on distance, speed, turns, hazards and peak hours.
+
+\subsection{On-Device Learning}
+Each client trains a small linear arrival-time model on features from its own ride. With global weights $\mathbf{w}_t$, client $k$ minimises
+\begin{equation}
+F_k(\mathbf{w}) + \tfrac{\mu}{2}\lVert\mathbf{w}-\mathbf{w}_t\rVert^2 ,
+\label{eq:prox}
+\end{equation}
+with $\mu=0.01$ by default. The weight change is clipped to an L2 norm of 1 and Gaussian noise with standard deviation 0.01 is added. The payload has five fields and no route or location trace. Users can switch learning off. We do not claim a formal differential privacy guarantee, because no privacy budget is computed.
+
+\subsection{Group Voice}
+Voice uses a WebRTC peer-to-peer mesh for up to eight riders, with echo cancellation and noise suppression. Riders join muted and tap once to open or close the microphone. Spoken directions lower the crew audio and wait while a rider is talking.
+
+\section{Implementation and Evaluation Setup}
+The application targets Android and uses MapLibre for maps. Every server request and socket carries a verified identity token, and storage rules limit ride data to ride members. Requests are rate-limited and validated.
+
+\subsubsection{Tracking} We simulated a 300~s urban ride with a launch, cruising at 12--15~m/s, three bends, a stop and a second launch. Position fixes arrived at 1~Hz with a per-axis standard deviation $\sigma$ of 5 or 10~m. Noise was either independent between fixes or correlated with a 20~s time constant, which resembles slow drift. Inertial input had a yaw bias of 1.5$^\circ$/s, an acceleration bias of 0.1~m/s$^2$ and added noise. The filter ran with the application's own settings, and each condition used 30 seeds. We compared the published position with the latest raw fix at the same instant, excluding the first 10~s. The parked test used the same settings for 300~s with independent noise of $\sigma=10$~m.
+
+\subsubsection{Spoofing} A scenario simulator drove the tracking service with drift, bends, launches and stops, and with four attacks: a 200~m jump, constant 120~m/s motion, a frozen replay, and repeated 60~m jumps.
+
+\subsubsection{Arrival Time} We used 53,814 taxi trips from the City of Chicago open data portal \cite{chicago}, split at random into 70\% training, 15\% validation and 15\% test. Baselines were the server's rule and a linear regression on distance, hour and weekday. Confidence intervals use 2,000 bootstrap samples, and stability was checked over ten random splits.
+
+\subsubsection{Federated Learning} Five simulated clients each held 120 samples from a different range of one feature, so their data were not identically distributed. Training ran for 20 rounds with three local epochs. We compared federated averaging ($\mu=0$) with FedProx at $\mu=0.01$ and $\mu=0.1$. Clipping and noise were not applied in this comparison.
+
+\section{Results}
+\subsection{Tracking}
+Table~\ref{tab:track} gives the moving results. With inertial input, step error fell in every condition, by 49--85\%. Step error is the mean difference between published and true displacement from one second to the next, so it describes how steadily a rider's marker moves. For independent noise, the filter also reduced root-mean-square (RMS) position error by 6\% and 16\%, and the 95th percentile by 21\% and 28\%. Under correlated drift it did not: RMS error rose by 8\% and 10\%, since a filter cannot separate slow drift from true motion without another reference. Inertial input helped in all four conditions, which supports its use over satellite-only prediction.
+
+\begin{table}[!t]
+\caption{Position Error on a Simulated Moving Ride (m)}
+\label{tab:track}
+\centering
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Noise & Method & RMS & 95th pct. & Step \\
+\midrule
+Independent, & Raw & 9.56 & 16.11 & 8.89 \\
+$\sigma=5$ & EKF, no inertial & 11.70 & 23.19 & 2.46 \\
+ & EKF, inertial & \textbf{8.97} & \textbf{12.65} & \textbf{2.02} \\
+\midrule
+Independent, & Raw & 15.64 & 27.21 & 17.77 \\
+$\sigma=10$ & EKF, no inertial & 13.65 & 26.80 & 3.13 \\
+ & EKF, inertial & \textbf{13.11} & \textbf{19.50} & \textbf{2.66} \\
+\midrule
+Correlated, & Raw & \textbf{9.67} & \textbf{16.31} & 1.99 \\
+$\sigma=5$ & EKF, no inertial & 13.11 & 24.42 & 1.54 \\
+ & EKF, inertial & 10.41 & 16.50 & \textbf{1.02} \\
+\midrule
+Correlated, & Raw & \textbf{15.83} & \textbf{27.58} & 3.95 \\
+$\sigma=10$ & EKF, no inertial & 18.30 & 32.83 & 2.01 \\
+ & EKF, inertial & 17.44 & 28.19 & \textbf{1.45} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Part of this gain comes from predicting to the moment of publication: measured at its own time stamp, a raw fix had an RMS error of 7.13~m and 14.26~m under independent noise.
+
+In the parked test, raw positions traced 5,316~m of false movement in 300~s on average. The filtered track covered 14~m, a reduction of 99.7\%. A stationary recording on an Android phone agreed: the raw track covered 7.2~m in 46~s, while the filtered position stayed fixed throughout its 36~s log.
+
+\subsection{Spoofing Gate}
+With the innovation test alone, 19\% of fixes (23 of 121) in the drift scenario without inertial input were wrongly flagged. After the plausibility condition and the accompanying filter changes were added, none were. All four attacks were flagged within two filter updates, with and without inertial input, and there were no flags in 16 runs of ordinary riding. The gate is meant for abrupt changes. A slow displacement below the threshold in (\ref{eq:gate}) would not be flagged.
+
+\subsection{Arrival Time}
+Table~\ref{tab:eta} shows that LightGBM was the most accurate method on every measure. Its mean absolute error (MAE) was 4.72~min (95\% interval 4.58--4.86). The gain over the linear model was 1.05~min (0.96--1.14). Over ten random splits the MAE was $4.64\pm0.08$~min, against $5.69\pm0.07$ for the linear model. Fig.~\ref{fig:eta} shows that the gain over the linear model is largest for trips under 5~km and over 20~km, and small between 5 and 20~km.
+
+\begin{table}[!t]
+\caption{Arrival-Time Error on 8,073 Test Trips}
+\label{tab:eta}
+\centering
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Method & MAE & RMSE & $R^2$ & Median error \\
+ & (min) & (min) & & (\%) \\
+\midrule
+Rule-based & 8.11 & 11.11 & 0.485 & 51.6 \\
+Linear regression & 5.77 & 8.99 & 0.663 & 25.3 \\
+LightGBM & \textbf{4.72} & \textbf{7.93} & \textbf{0.738} & \textbf{18.6} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{eta_by_distance}
+\caption{Arrival-time error by trip distance. Labels give the LightGBM values.}
+\label{fig:eta}
+\end{figure}
+
+\subsection{Federated Learning}
+Fig.~\ref{fig:fl} shows convergence. FedProx with $\mu=0.01$ reduced mean squared error from 0.0557 after round one to 0.0071 after round 20, a fall of 87\%. Federated averaging finished slightly lower at 0.0070, and $\mu=0.1$ finished higher at 0.0082. For this small convex model with all clients present in every round, the proximal term therefore gave no accuracy benefit. It may matter more with larger models or partial participation, which we have not tested.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fl_convergence}
+\caption{Convergence with five simulated clients. FedAvg and FedProx at $\mu=0.01$ nearly overlap.}
+\label{fig:fl}
+\end{figure}
+
+\subsection{Software Verification}
+Table~\ref{tab:tests} lists the automated tests. The single failure is a settings assertion for the secondary iOS build. In a single-machine load test, 200 of 200 clients connected, and the 95th percentile for a position update to return through a ride room was 28~ms. That figure excludes mobile network delay.
+
+\begin{table}[!t]
+\caption{Automated Tests by Component}
+\label{tab:tests}
+\centering
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Component & Passed & Total \\
+\midrule
+Mobile application & 2,087 & 2,088 \\
+Tracking & 185 & 185 \\
+Hazards and emergency alerts & 136 & 136 \\
+Learning and voice & 233 & 233 \\
+Routing client and server & 372 & 372 \\
+Realtime gateway & 13 & 13 \\
+\midrule
+Total & 3,026 & 3,027 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion and Limitations}
+The results support the integrated design at component level. The clearest gains are steady rider markers, very little false movement at rest, fewer false spoofing flags, and better arrival times than simple baselines. Four limits define the present scope.
+
+\emph{Simulated motion.} The tracking and spoofing results come mainly from simulation, and the phone recording was stationary. Multi-rider trials with a reference receiver are needed.
+
+\emph{Regional transfer.} The arrival-time model was trained on Chicago taxis. On six Mumbai routes, its mean difference from a commercial provider's estimate was 12.1~min, compared with 5.8~min for the rule. These are estimates rather than measured trips, but they show that the model must be recalibrated with local motorcycle data before use in India.
+
+\emph{Federated deployment.} The client pipeline is integrated, but the learning results are simulated. The server must be given initial weights before phones can begin training, and a formal privacy budget remains to be added.
+
+\emph{Safety outcomes.} The crash detector, alert delivery time and voice quality have been checked by automated tests, not in the field. We therefore make no claim about crash detection accuracy or reduced injury. Field studies will need informed consent and clear retention limits for location and voice data.
+
+\section{Conclusion}
+WeRide shows that tracking, shared hazards, offline-first alerts, route ranking, arrival-time prediction, on-device learning and voice can work together in one group-riding system. Saving alerts locally first and gating spoofing alarms by physical plausibility are simple measures that other mobile safety systems can reuse. Next steps are multi-rider road trials, arrival-time calibration on Indian ride data, a multi-phone federated round, and measurement of alert delivery under weak coverage.
+
+\section*{Acknowledgment}
+\todo{Add guide, institution and funding here.} \todo{Authors to confirm or edit before submission: An AI-based tool was used to help draft the text of all sections, prepare the figures and write the evaluation scripts. The authors reviewed the content and take responsibility for it.}
+
+\begin{thebibliography}{00}
+\bibitem{morth2023} Ministry of Road Transport and Highways, ``Road accidents in India 2023,'' Government of India, New Delhi, India, 2025.
+\bibitem{kalman1960} R. E. Kalman, ``A new approach to linear filtering and prediction problems,'' \emph{J. Basic Eng.}, vol. 82, no. 1, pp. 35--45, 1960.
+\bibitem{barshalom2001} Y. Bar-Shalom, X. R. Li, and T. Kirubarajan, \emph{Estimation with Applications to Tracking and Navigation}. New York, NY, USA: Wiley, 2001.
+\bibitem{ceccato2021} M. Ceccato, F. Formaggio, N. Laurenti, and S. Tomasin, ``Generalized likelihood ratio test for GNSS spoofing detection in devices with IMU,'' \emph{IEEE Trans. Inf. Forensics Security}, vol. 16, pp. 3496--3509, 2021.
+\bibitem{argo2026} R. Argo, A. Nardin, A. Minetto, and P. Closas, ``GNSS spoofing in mobile devices: A survey on impact and countermeasures,'' arXiv:2610.01294, 2026.
+\bibitem{strada2021} S. Strada \emph{et al.}, ``A novel crash detection algorithm for two-wheeled vehicles,'' \emph{IEEE Trans. Intell. Veh.}, vol. 6, pp. 88--99, 2021.
+\bibitem{gelmini2019} S. Gelmini, G. Panzani, and S. Savaresi, ``Analysis and development of an automatic eCall for motorcycles: A one-class cepstrum approach,'' arXiv:1907.09453, 2019.
+\bibitem{shapiro2011} M. Shapiro, N. Pregui\c{c}a, C. Baquero, and M. Zawirski, ``Conflict-free replicated data types,'' in \emph{Proc. Int. Symp. Stabilization, Safety, and Security of Distributed Systems (SSS)}, 2011, pp. 386--400.
+\bibitem{kulkarni2014} S. S. Kulkarni, M. Demirbas, D. Madappa, B. Avva, and M. Leone, ``Logical physical clocks,'' in \emph{Proc. Int. Conf. Principles of Distributed Systems (OPODIS)}, 2014, pp. 17--32.
+\bibitem{hanssen2025} \O. Hanssen, ``Data replication for distributed emergency management systems,'' \emph{NIKT}, vol. 37, no. 1, 2025, doi: 10.5324/b816jf45.
+\bibitem{li2019} X. Li, D. Huo, D. W. Goldberg, T. Chu, Z. Yin, and T. Hammond, ``Embracing crowdsensing: An enhanced mobile sensing solution for road anomaly detection,'' \emph{ISPRS Int. J. Geo-Inf.}, vol. 8, no. 9, Art. no. 412, 2019.
+\bibitem{ester1996} M. Ester, H.-P. Kriegel, J. Sander, and X. Xu, ``A density-based algorithm for discovering clusters in large spatial databases with noise,'' in \emph{Proc. 2nd Int. Conf. Knowledge Discovery and Data Mining (KDD)}, 1996, pp. 226--231.
+\bibitem{krumm2017} J. Krumm and E. Horvitz, ``Risk-aware planning: Methods and case study on safe driving route,'' in \emph{Proc. AAAI Conf. Artif. Intell.}, vol. 31, no. 2, 2017, pp. 4708--4714.
+\bibitem{huang2020} H. Huang, M. Pouls, A. Meyer, and M. Pauly, ``Travel time prediction using tree-based ensembles,'' 2020, doi: 10.1007/978-3-030-59747-4\_27.
+\bibitem{ke2017} G. Ke \emph{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \emph{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 30, 2017.
+\bibitem{mcmahan2017} B. McMahan, E. Moore, D. Ramage, S. Hampson, and B. Ag\"uera y Arcas, ``Communication-efficient learning of deep networks from decentralized data,'' in \emph{Proc. Int. Conf. Artif. Intell. Statist. (AISTATS)}, 2017, pp. 1273--1282.
+\bibitem{li2020} T. Li, A. K. Sahu, M. Zaheer, M. Sanjabi, A. Talwalkar, and V. Smith, ``Federated optimization in heterogeneous networks,'' in \emph{Proc. Mach. Learn. Syst. (MLSys)}, vol. 2, 2020, pp. 429--450.
+\bibitem{reddi2021} S. J. Reddi \emph{et al.}, ``Adaptive federated optimization,'' in \emph{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2021.
+\bibitem{zhang2022} Z. Zhang, H. Wang, J. Chen, Z. Fan, X. Song, and R. Shibasaki, ``GOF-TTE: Generative online federated learning framework for travel time estimation,'' arXiv:2207.00838, 2022.
+\bibitem{abadi2016} M. Abadi \emph{et al.}, ``Deep learning with differential privacy,'' in \emph{Proc. ACM SIGSAC Conf. Computer and Communications Security (CCS)}, 2016, pp. 308--318.
+\bibitem{hart1968} P. E. Hart, N. J. Nilsson, and B. Raphael, ``A formal basis for the heuristic determination of minimum cost paths,'' \emph{IEEE Trans. Syst. Sci. Cybern.}, vol. 4, no. 2, pp. 100--107, 1968.
+\bibitem{chicago} City of Chicago, ``Taxi trips (2024--),'' Chicago Data Portal, dataset 94nw-re7c. [Online]. Available: https://data.cityofchicago.org
+\end{thebibliography}
+\end{document}

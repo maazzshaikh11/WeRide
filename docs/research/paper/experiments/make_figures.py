@@ -76,10 +76,11 @@ def sos():
 
 
 def screens():
-    names = ("live-ride-hazard-ahead", "plan-route", "crash-countdown", "ride-recap")
+    files = (os.path.join(OUT, "screen_a_hazard.png"), os.path.join(SHOTS, "plan-route.png"),
+             os.path.join(SHOTS, "crash-countdown.png"), os.path.join(OUT, "screen_d_recap.png"))
     fig, axes = plt.subplots(1, 4, figsize=(3.5, 1.95), gridspec_kw=dict(wspace=0.04))
-    for ax, n, lab in zip(axes, names, "abcd"):
-        im = Image.open(os.path.join(SHOTS, n + ".png")).convert("RGBA")
+    for ax, f, lab in zip(axes, files, "abcd"):
+        im = Image.open(f).convert("RGBA")
         bg = Image.new("RGB", im.size, "white"); bg.paste(im, (0, 0), im)
         w, h = bg.size
         ax.imshow(bg.crop((int(w * .055), int(h * .025), int(w * .945), int(h * .925))).resize((430, 890)))

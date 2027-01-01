@@ -35,6 +35,14 @@ describe('getMyPosition', () => {
     mockRequest.mockResolvedValue('granted');
   });
 
+  it('skips stale accurate samples and impossible coordinates', async () => {
+    const emit = (latitude: number, age: number) => (ok: (p: unknown) => void) =>
+      ok({ timestamp: Date.now() - age, coords: { latitude, longitude: 72, accuracy: 3 } });
+    getCurrentPosition.mockImplementationOnce(emit(18, 20000))
+      .mockImplementationOnce(emit(92, 0)).mockImplementationOnce(emit(19, 0));
+    expect(await getMyPosition()).toEqual({ lat: 19, lng: 72 });
+  });
+
   it('asks the OS first, even when the live fix is recent (the EKF can be holding)', async () => {
     useRouteStore.setState({
       lastValidLocation: {
@@ -134,7 +142,7 @@ describe('getMyPosition', () => {
     getCurrentPosition.mockImplementationOnce((_ok: unknown, err: (e: unknown) => void) => err({ code: 3 }));
     getCurrentPosition.mockImplementationOnce((ok: (p: unknown) => void) => ok({ coords: { latitude: 19.5, longitude: 72.5, accuracy: 15 } }));
     expect(await getMyPosition()).toEqual({ lat: 19.5, lng: 72.5 });
-    expect(getCurrentPosition.mock.calls[1][2]).toMatchObject({ enableHighAccuracy: false, maximumAge: 30_000 });
+    expect(getCurrentPosition.mock.calls[1][2]).toMatchObject({ enableHighAccuracy: false, maximumAge: 5000 });
   });
 
   it('asks the OS when the location permission is missing (a rider who joined with a code)', async () => {

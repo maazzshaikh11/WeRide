@@ -5,7 +5,8 @@
  * data are left out.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, ScrollView, Text, View } from 'react-native';
+import { AppState, ScrollView, StatusBar, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
@@ -29,6 +30,7 @@ import { useStyles, useTheme } from '../../theme/ThemeProvider';
 import { Avatar, Button, Card, Icon, IconWell, List, ListItem, PressableScale, SectionLabel, Skeleton } from '../../ui';
 import { MapSketch, pointsFromFlat } from '../../ui/MapSketch';
 import { intelSummary } from '../../utils/intel';
+import { getPermissionStatus } from '../../services/permissionsService';
 import { getMyPosition, type Position } from '../../utils/myPosition';
 import { reverseGeocode } from '../../utils/geocode';
 import Logo from '../../components/Logo';
@@ -59,8 +61,10 @@ const EMPTY_LOGS: RideLog[] = [];
 
 export default function RideHomeScreen({ navigation }: Props) {
   const { colors, type } = useTheme();
+  const insets = useSafeAreaInsets();
   const homeSheet = useRef<HomeSheetHandle>(null);
   const homeMap = useRef<HomeMapHandle>(null);
+  const collapseHome = useCallback(() => homeSheet.current?.collapse(), []);
   const [homeFocused, setHomeFocused] = useState(() => navigation.isFocused?.() ?? true);
   useEffect(() => {
     const onFocus = navigation.addListener?.('focus', () => setHomeFocused(true));
@@ -133,23 +137,40 @@ export default function RideHomeScreen({ navigation }: Props) {
   const [currentPlace, setCurrentPlace] = useState<string | null>(null);
   const [currentPosition, setCurrentPosition] = useState<Position | null | undefined>(undefined);
   const [locationVersion, setLocationVersion] = useState(0);
+  const refreshPosition = useCallback(() => setLocationVersion((v) => v + 1), []);
   useEffect(() => {
+    if (!homeFocused) return undefined;
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') setLocationVersion((v) => v + 1);
     }, 120_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [homeFocused]);
   useEffect(() => {
+    if (!homeFocused) return undefined;
     let alive = true;
-    void (async () => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const locate = async (attempt: number) => {
       const position = await getMyPosition();
-      if (alive) setCurrentPosition(position);
-      if (!position) return;
+      if (!alive) return;
+      setCurrentPosition(position);
+      if (!position) {
+        setCurrentPlace(null);
+        // A cold GPS start can exceed the first request. Don't repeat a
+        // permission prompt or wait for the two-minute weather refresh.
+        if (attempt < 2 && await getPermissionStatus('location') === 'granted' && alive) {
+          retry = setTimeout(() => {
+            if (alive && AppState.currentState === 'active') void locate(attempt + 1).catch(clearLocation);
+          }, attempt === 0 ? 1500 : 5000);
+        }
+        return;
+      }
       const label = await reverseGeocode(position.lat, position.lng).catch(() => null);
       if (alive) setCurrentPlace(label);
-    })().catch(() => { if (alive) { setCurrentPosition(null); setCurrentPlace(null); } });
-    return () => { alive = false; };
-  }, [locationVersion]);
+    };
+    const clearLocation = () => { if (alive) { setCurrentPosition(null); setCurrentPlace(null); } };
+    void locate(0).catch(clearLocation);
+    return () => { alive = false; if (retry) clearTimeout(retry); };
+  }, [homeFocused, locationVersion]);
   const startPlace = ride ? rideStartPlace(ride) : null;
   const wLat = startPlace?.lat;
   const wLng = startPlace?.lng;
@@ -264,8 +285,9 @@ export default function RideHomeScreen({ navigation }: Props) {
 
   return (
     <View style={{ flex: 1 }} testID="screen-RideHome">
-      <HomeMap ref={homeMap} position={currentPosition} focused={homeFocused} onMapPress={() => homeSheet.current?.collapse()} />
-      <View pointerEvents="box-none" style={{ position: 'absolute', left: 20, right: 20, top: 20 }}>
+      {homeFocused ? <StatusBar barStyle="light-content" /> : null}
+      <HomeMap ref={homeMap} position={currentPosition} focused={homeFocused} onMapPress={collapseHome} onRetry={refreshPosition} />
+      <View pointerEvents="box-none" style={{ position: 'absolute', left: 20, right: 20, top: insets.top + 20 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Logo size={35} />

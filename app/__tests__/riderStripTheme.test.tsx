@@ -8,13 +8,13 @@ import { THEMES } from '../src/theme/palettes';
 
 const entry = { riderId: 'm', alongM: 100, gapM: 0, sos: false };
 
-function render(scheme: 'light' | 'dark') {
+function render(scheme: 'light' | 'dark', mapScheme: 'light' | 'dark' = scheme) {
   const palette = scheme === 'light' ? THEMES.demo.light : THEMES.demo.dark;
   let t!: ReturnType<typeof create>;
   act(() => {
     t = create(
       <ThemeContext.Provider value={buildTheme('demo', palette, scheme)}>
-        <RiderStrip entries={[entry]} nameOf={() => 'Meera'} onFocus={() => undefined} />
+        <RiderStrip entries={[entry]} nameOf={() => 'Meera'} onFocus={() => undefined} mapScheme={mapScheme} />
       </ThemeContext.Provider>,
     );
   });
@@ -22,19 +22,16 @@ function render(scheme: 'light' | 'dark') {
 }
 
 describe('RiderStrip colours', () => {
-  it('gap text uses the theme ink, not white, in light mode', () => {
-    const t = render('light');
+  it('uses black on a light map even with a dark app theme', () => {
+    const t = render('dark', 'light');
     const gap = t.root.findAll((n) => typeof n.type === 'string' && n.props.children === '0 m')[0];
     const color = StyleSheet.flatten(gap.props.style).color;
-    const ink = buildTheme('demo', THEMES.demo.light, 'light').colors.ink;
-    expect(color).toBe(ink);
-    expect(color).not.toBe('#fff');
+    expect(color).toBe('#000000');
   });
 
-  it('stays the theme ink in dark mode too', () => {
-    const t = render('dark');
+  it('uses white on a dark map even with a light app theme', () => {
+    const t = render('light', 'dark');
     const gap = t.root.findAll((n) => typeof n.type === 'string' && n.props.children === '0 m')[0];
-    const ink = buildTheme('demo', THEMES.demo.dark, 'dark').colors.ink;
-    expect(StyleSheet.flatten(gap.props.style).color).toBe(ink);
+    expect(StyleSheet.flatten(gap.props.style).color).toBe('#FFFFFF');
   });
 });

@@ -13,6 +13,7 @@ jest.mock(
 
 import { OwnLocationPublisher, isUsableOwnFix, ACCEPTABLE_ACCURACY_M } from '../src/services/ownLocationPublisher';
 import type { VerifiedLocation } from '../src/models/verifiedLocation';
+import { useRouteStore } from '@routing/client/routeStore';
 
 function fakeFirestore() {
   const set = jest.fn().mockResolvedValue(undefined);
@@ -38,6 +39,8 @@ const payload = {
 };
 
 describe('OwnLocationPublisher', () => {
+  afterEach(() => useRouteStore.setState({ route: null }));
+
   it('still publishes to the socket and reports the own fix in snake_case', () => {
     const socket = fakeSocket();
     const { firestore } = fakeFirestore();
@@ -82,6 +85,22 @@ describe('OwnLocationPublisher', () => {
 
     expect(onFix).not.toHaveBeenCalled();
     expect(socket.emit).not.toHaveBeenCalled();
+  });
+
+  it('shares the same filtered location used locally even near a route', () => {
+    const socket = fakeSocket();
+    const { firestore } = fakeFirestore();
+    const onFix = jest.fn();
+    useRouteStore.setState({ route: {
+      route_id: 'route', path_points: [[18.52, 73.8567], [18.521, 73.8567]],
+      distance_km: 1, eta_minutes: 3, safety_score: 1, recalculated_at_hlc: '1:0',
+    } as never });
+    const pub = new OwnLocationPublisher({ socket, riderId: 'r', groupId: 'g', firestore }, onFix);
+    const offRoad = { ...payload, lng: 73.85675 };
+    pub.publish(offRoad);
+    expect(socket.emit).toHaveBeenCalledTimes(1);
+    expect(socket.emit.mock.calls[0][1].lng).toBe(offRoad.lng);
+    expect(onFix.mock.calls[0][0].lng).toBe(offRoad.lng);
   });
 });
 

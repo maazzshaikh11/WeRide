@@ -5,7 +5,7 @@
 import { CameraController, followPadding } from '../src/screens/map/camera/cameraController';
 import { T } from '../src/screens/map/mapTuning';
 
-type Rec = { t: number; trigger: string; mode?: string; duration?: number; padding?: Record<string, number>; heading?: number };
+type Rec = { t: number; trigger: string; mode?: string; duration?: number; padding?: Record<string, number>; heading?: number; center?: number[]; zoom?: number; pitch?: number };
 
 function make(now = { t: 0 }) {
   const recs: Rec[] = [];
@@ -14,7 +14,7 @@ function make(now = { t: 0 }) {
     height: 800,
     write: (stop, trigger) => {
       const p = stop.padding as Record<string, number> | undefined;
-      recs.push({ t: now.t, trigger, mode: stop.animationMode, duration: stop.animationDuration, padding: p, heading: stop.heading });
+      recs.push({ t: now.t, trigger, mode: stop.animationMode, duration: stop.animationDuration, padding: p, heading: stop.heading, center: stop.centerCoordinate, zoom: stop.zoomLevel, pitch: stop.pitch });
     },
   });
   return { c, recs, now };
@@ -93,6 +93,16 @@ describe('CameraController', () => {
     now.t += 1000; // let the follow animation finish
     c.move({ animationDuration: 500 }, { mode: 'OVERVIEW', trigger: 'fit' });
     expect(recs[1].padding).toEqual({ paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 });
+  });
+
+  it('centers the rider with a local, flat view in mini screen and restores normal follow', () => {
+    const { c, recs, now } = make();
+    c.follow(fix(18.52, 73.85, 45), true);
+    expect(recs[0]).toMatchObject({ center: [73.85, 18.52], zoom: 16, pitch: 0, heading: 45, padding: { paddingTop: 0, paddingBottom: 0, paddingLeft: 0, paddingRight: 0 } });
+    now.t += 1000;
+    c.reset();
+    c.follow(fix(18.52, 73.85, 45));
+    expect(recs[1]).toMatchObject({ padding: followPadding(800), pitch: T.FOLLOW_PITCH });
   });
 
   it('passes the heading through unchanged (no unwrap, no spin at 359 -> 1)', () => {

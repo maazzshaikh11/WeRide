@@ -68,8 +68,8 @@ import { usePrefsStore } from '../../store/prefsStore';
 import { useStopsStore } from '../../store/stopsStore';
 import { Button, Icon, PressableScale, Sheet } from '../../ui';
 import { fitPadding, planFitCenter } from '../../utils/mapFit';
-import { isStraightLineEstimate, nextTurn, routeProgress } from '../../utils/routeProgress';
-import { offScreenChips, riderStrip, StripEntry } from './live/liveGeometry';
+import { isStraightLineEstimate, navigationHeading, nextTurn, routeProgress } from '../../utils/routeProgress';
+import { regionBounds, offScreenChips, riderStrip, StripEntry } from './live/liveGeometry';
 import { RiderStrip } from './live/RiderStrip';
 import { pushBatch, recordSnap, recordSnapFailure, requestSnap, resetSnapSession, snapDue, snapOffset, snapOffsetAt } from '../../utils/freeSnap';
 import { ROUTING_BASE_URL } from '../../services/endpoints';
@@ -77,10 +77,11 @@ import { LOCATION_STALE_MS, nextNetworkBanner, NetworkTracker } from '../../util
 import PermsSheet from '../../sheets/PermsSheet';
 import { fitPointsFor, fitSignature } from './rideGeometry';
 import { useRouteFit } from './useRouteFit';
-import { ControlKey, SideButton, SpeedCluster, Vignettes, clockAfter, useLiveLayout } from './live/LiveChrome';
+import { ControlKey, SideButton, SpeedCluster, clockAfter, useLiveLayout } from './live/LiveChrome';
 import TurnGuide from './live/TurnGuide';
 import { CONTROL_GAP, HEADER_BAR_H, HEADER_PAD } from './live/liveLayout';
 import { hazardName } from './live/liveRide';
+import { isRidePiPEligible } from './live/ridePiP';
 import { shortPlace } from '../../utils/rides';
 import { formatGap, freshRiders, groupSpreadM, liveStatus, nearestRider, staleRider } from './live/liveGeometry';
 import { HazardConfirmButtons, TalkPlate } from './live/LiveOverlays';
@@ -88,6 +89,7 @@ import { useLiveFlow, FlowStop } from './live/useLiveFlow';
 import { endRideForEveryone, endRideForSelf, markStopVisited, startRecorderOnce } from '../../services/rideFlow';
 import { rideRecorder } from '../../services/rideRecorder';
 import { setPresence } from '../../services/rideService';
+import { onRidePiPChanged, setRidePiPActive } from '../../services/rideForegroundService';
 import { triggerSosFlow } from '../../services/sosFlowService';
 import { toggleMuted, startVoice, useVoiceChannel } from '../../hooks/useVoiceChannel';
 import { loadOlaStyle } from '../../services/olaStyle';
@@ -140,6 +142,7 @@ export interface MapScreenNavigation {
   reset?: (state: { index: number; routes: { name: string; params?: object }[] }) => void;
   canGoBack?: () => boolean;
   isFocused?: () => boolean;
+  addListener?: (event: 'focus' | 'blur', listener: () => void) => () => void;
   getParent?: () => { goBack: () => void } | undefined;
 }
 
@@ -177,9 +180,15 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const hudX = layout.sideMargin + layout.gutter;
   // Height of the header + plate block as laid out (it grows if the plate wraps); the side column, banner and toasts hang off it.
   const [topH, setTopH] = useState(0);
+  // Android picture-in-picture: show only the map, no floating chrome.
+  const [isPiP, setIsPiP] = useState(false);
+  useEffect(() => {
+    const sub = onRidePiPChanged(setIsPiP);
+    return () => sub.remove();
+  }, []);
   // Ola vector style for the current theme; the MapView renders MapLibre's
   // default style for the moment before this resolves (tiles, not black).
-  const [olaStyle, setOlaStyle] = useState<Record<string, unknown> | null>(null);
+  const [olaStyle, setOlaStyle] = useState<string | null>(null);
   const [olaStyleError, setOlaStyleError] = useState<string | null>(null);
   // Auto day/night: the map scheme can differ from the app theme when the rider
   // chooses Auto (local sunrise/sunset), Light or Dark. Re-evaluated once a minute
@@ -210,7 +219,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         .then((s) => {
           mark('style-load-end');
           if (!alive) return;
-          setOlaStyle(s);
+          setOlaStyle(JSON.stringify(s));
           setOlaStyleError(null);
           // The style IS the map: MapLibre RN does not fire onDidFinishLoadingMap for a
           // style passed as an object, and mapReady gates the camera (follow + fit).
@@ -275,8 +284,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
 
   // Camera: frame the route (Google Maps style); follow the rider only on request.
   const cameraRef = useRef<CameraRef | null>(null);
-  /** B3: the MapView ref — `getVisibleBounds` lives here, not on the camera. */
-  const mapViewRef = useRef<{ getVisibleBounds?: () => Promise<{ west: number; south: number; east: number; north: number }> } | null>(null);
   const [chipBounds, setChipBounds] = useState<{ west: number; south: number; east: number; north: number } | null>(null);
   /** F2: the pin dropped by a long-press, kept until the screen closes. */
   const [droppedPin, setDroppedPin] = useState<{ lat: number; lng: number } | null>(null);
@@ -493,7 +500,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   const { markFitted } = useRouteFit({
     cameraRef,
     mapReady,
-    following: following || groupView,
+    following: following || groupView || isPiP,
     points: fitPoints,
     signature,
     padding,
@@ -510,7 +517,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   );
   const ownTarget = (() => {
     const base = followTarget(navState, lastValidLocation);
-    if (!base || !flag('nav.freeSnap')) return base;
+    // Free-road corrections must never be added to a position that is already
+    // snapped to the active route, including after reopening the map.
+    if (!base || !flag('nav.freeSnap') || navState?.onRoute) return base;
     const off = snapOffsetAt(Date.now());
     if (off.dLatDeg === 0 && off.dLngDeg === 0) return base;
     return { ...base, lat: base.lat + off.dLatDeg, lng: base.lng + off.dLngDeg };
@@ -548,11 +557,34 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     if (following && !focusedRiderId && !groupView) controllerRef.current?.reset();
   }, [following, focusedRiderId, groupView]);
 
+  // PiP needs its own viewport: discard any pending overview/group camera move
+  // and explicitly center the last verified rider position even when stationary.
+  const previousPiP = useRef(false);
+  useEffect(() => {
+    if (!mapReady || previousPiP.current === isPiP) return;
+    previousPiP.current = isPiP;
+    const controller = controllerRef.current;
+    controller?.dispose();
+    controller?.reset();
+    if (isPiP && mapReady && ownTarget) {
+      controller?.move({
+        centerCoordinate: [ownTarget.lng, ownTarget.lat],
+        zoomLevel: 16,
+        pitch: 0,
+        heading: ownTarget.heading,
+        animationDuration: 0,
+        animationMode: 'moveTo',
+      }, { mode: 'FOLLOW', trigger: 'pip-center' });
+    }
+    // Re-center on entering/exiting PiP, not on every location update.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPiP, mapReady]);
+
   // Follow the rider with OUR filtered fix, and only when something actually changed:
   // a parked bike must not nudge the camera (raw GPS jitters ~3 m/s at rest, which at
   // zoom 17 looks exactly like the navigator swimming). One setCamera per real move.
   useEffect(() => {
-    if (!mapReady || !following || groupView || focusedRiderId) return;
+    if (!mapReady || (!isPiP && (!following || groupView || focusedRiderId))) return;
     const loc = lastValidLocation;
     if (!loc) return;
     // C3: the target comes from the shared NavState when the pipeline is on; with
@@ -569,8 +601,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       };
     }
     // The controller decides: single-flight, dead-band, re-entry vs steady.
-    controllerRef.current?.follow(ownTarget);
-  }, [mapReady, following, groupView, focusedRiderId, lastValidLocation, ownTarget?.lat, ownTarget?.lng, ownTarget?.heading]);
+    controllerRef.current?.follow(ownTarget, isPiP);
+  }, [mapReady, isPiP, following, groupView, focusedRiderId, lastValidLocation, ownTarget?.lat, ownTarget?.lng, ownTarget?.heading]);
 
   useEffect(() => () => {
     controllerRef.current?.dispose();
@@ -782,7 +814,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       route.path_points,
       { lat: lastValidLocation.lat, lng: lastValidLocation.lng, heading_deg: lastValidLocation.heading_deg } as never,
       route.turn_steps,
-      lastValidLocation.heading_deg,
+      navigationHeading(lastValidLocation.speed_mps, lastValidLocation.heading_deg),
     );
   }, [route, lastValidLocation]);
   useEffect(() => {
@@ -801,6 +833,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       voiceDeferred.current = { text, stepKey, atMs: Date.now() };
       return;
     }
+    voiceDeferred.current = null;
     void speakInstruction(text, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nextManeuver is derived from these
   }, [route, lastValidLocation, voice.talking, nextManeuver]);
@@ -808,46 +841,20 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
     if (voice.talking || !voiceDeferred.current) return;
     const d = voiceDeferred.current;
     voiceDeferred.current = null;
-    if (isDeferredStale(d, d.stepKey, Date.now())) return;
+    const step = nextManeuver?.step;
+    if (isDeferredStale(d, step ? `${step.lat},${step.lng}` : null, Date.now())) return;
     void speakInstruction(d.text, flag('nav.voice'));
-  }, [voice.talking]);
+  }, [voice.talking, nextManeuver]);
 
-  // B3: viewport bounds for the off-screen chips, polled at 2 Hz — never per frame.
-  useEffect(() => {
-    if (!mapReady || groupView === undefined) return undefined;
-    let alive = true;
-    let polling = false;
-    const poll = async () => {
-      if (polling) return;
-      polling = true;
-      try {
-        const b = await mapViewRef.current?.getVisibleBounds?.();
-        if (alive && b) setChipBounds((previous) => {
-          if (previous && previous.west === b.west && previous.south === b.south && previous.east === b.east && previous.north === b.north) return previous;
-          return { west: b.west, south: b.south, east: b.east, north: b.north };
-        });
-      } catch {
-        // bounds are best-effort; chips simply do not render
-      } finally {
-        polling = false;
-      }
-    };
-    void poll();
-    const id = setInterval(() => void poll(), 500);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [mapReady, groupView]);
   const chips = useMemo(() => {
-    if (!chipBounds || !lastValidLocation) return [];
+    if (!flag('crew.chips') || groupView || !chipBounds || !lastValidLocation) return [];
     const others = Array.from(riders.entries())
       .filter(([id]) => id !== userId)
       .map(([riderId, entry]) => ({ riderId, location: entry.location }))
       .filter((r) => r.location?.group_id === groupId && Number.isFinite(r.location.lat) && Number.isFinite(r.location.lng));
     const { width, height } = Dimensions.get('window');
     return offScreenChips(lastValidLocation, others, { ...chipBounds, width, height });
-  }, [chipBounds, lastValidLocation, riders, userId, groupId]);
+  }, [groupView, chipBounds, lastValidLocation, riders, userId, groupId]);
 
   const sosRiderIds = useMemo(() => sosEvents.filter((e) => !e.resolved).map((e) => e.rider_id), [sosEvents]);
 
@@ -940,6 +947,7 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
   // Looking at an SOS: fit rider → SOS once, per SOS id (the rider glances then keeps riding).
   const lastFitSos = useRef<string | null>(null);
   useEffect(() => {
+    if (isPiP) return;
     const sos = sosEvents.find((e) => !e.resolved && !e.isSender);
     if (!sos || lastFitSos.current === sos.sos_id || !lastValidLocation) return;
     lastFitSos.current = sos.sos_id;
@@ -958,8 +966,21 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       animationDuration: 600,
       animationMode: 'easeTo',
     }, 'sos', 'SOS_FOCUS');
-  }, [sosEvents, lastValidLocation, padding, width, height, moveCamera]);
+  }, [isPiP, sosEvents, lastValidLocation, padding, width, height, moveCamera]);
   const sosActive = sosEvents.some((e) => e.isSender && !e.resolved);
+  // PiP follows the FOCUSED Live map, not the ride: pressing Home from Garage must not shrink Garage.
+  useEffect(() => {
+    const sync = () =>
+      setRidePiPActive(isRidePiPEligible(ride, userId, navigation?.isFocused?.() ?? true, sosActive));
+    sync();
+    const offFocus = navigation?.addListener?.('focus', sync);
+    const offBlur = navigation?.addListener?.('blur', sync);
+    return () => {
+      offFocus?.();
+      offBlur?.();
+      setRidePiPActive(false);
+    };
+  }, [ride, userId, navigation, sosActive]);
   const speedKmh = lastValidLocation && Number.isFinite(lastValidLocation.speed_mps) ? Math.max(0, lastValidLocation.speed_mps * 3.6) : null;
   const etaClock = progress?.remainingMin != null ? clockAfter(progress.remainingMin) : null;
   const remainingKm = progress?.remainingKm ?? null;
@@ -1052,7 +1073,6 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         </View>
       ) : null}
       <MapLibreGL.MapView
-        ref={mapViewRef as never}
         style={styles.map}
         onLongPress={(e) => {
           // Long-press drops a pin and plans a route to it. Local draft only: the
@@ -1080,6 +1100,12 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
           setMapReady(true);
         }}
         onRegionDidChange={(e) => {
+          // MapLibre includes the viewport in region events, even after a fling.
+          if (flag('crew.chips')) {
+            const bounds = regionBounds(e?.properties?.visibleBounds);
+            if (bounds) setChipBounds((old) => old && old.west === bounds.west && old.east === bounds.east &&
+              old.north === bounds.north && old.south === bounds.south ? old : bounds);
+          }
           // A gesture by the rider takes the camera off follow: keep the view they chose.
           const p = e?.properties as unknown as
             | { isUserInteraction?: boolean; animated?: boolean; heading?: number }
@@ -1186,9 +1212,9 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         </MapErrorBoundary>
       </MapLibreGL.MapView>
 
+      {!isPiP ? (
+        <>
       <MapMetricsOverlay visible={MAP_SIM_ENABLED} />
-
-      <Vignettes />
 
       {/* B3: off-screen crew chips. Screen-space, 2 Hz bounds poll, tap to focus. */}
       {flag('crew.chips') && !groupView
@@ -1351,13 +1377,14 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
       {/* The roster shows each rider even when their map pins overlap. */}
       {strip.length > 0 ? (
         <View style={{ position: 'absolute', left: layout.sideMargin, right: layout.sideMargin, bottom: controlsBottom + ctlH + ROUTE_SHEET_HANDLE_H + 96, zIndex: 21 }} pointerEvents="box-none">
-          <RiderStrip entries={strip} memberIds={ride?.member_ids} nameOf={nameOf} onFocus={focusRider} units={units} />
+          <RiderStrip entries={strip} memberIds={ride?.member_ids} nameOf={nameOf} onFocus={focusRider} units={units} mapScheme={mapScheme} />
         </View>
       ) : null}
 
       {/* Speed, ETA, distance left — tap for route details (opens the bottom sheet) */}
       <View style={{ position: 'absolute', left: layout.sideMargin, right: layout.sideMargin, bottom: controlsBottom + ctlH + ROUTE_SHEET_HANDLE_H, zIndex: 20 }} pointerEvents="box-none">
         <SpeedCluster
+          mapScheme={mapScheme}
           speedKmh={speedKmh}
           etaClock={etaClock}
           remainingKm={remainingKm}
@@ -1389,8 +1416,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
                 disabled={sosActive}
               />
             </View>
-            <ControlKey icon="signal" label="Signal" glove={glove} onPress={() => setSignalOpen(true)} accessibilityLabel="Send a quick signal" testID="key-signal" />
-            <ControlKey icon="haz" label="Hazard" glove={glove} onPress={() => setHazardOpen(true)} accessibilityLabel="Report a hazard" testID="key-hazard" />
+            <ControlKey icon="signal" label="Signal" glove={glove} onPress={() => { setHazardOpen(false); setSignalOpen(true); }} accessibilityLabel="Send a quick signal" testID="key-signal" />
+            <ControlKey icon="haz" label="Hazard" glove={glove} onPress={() => { setSignalOpen(false); setHazardOpen(true); }} accessibilityLabel="Report a hazard" testID="key-hazard" />
             <ControlKey
               icon="mic"
               label={voice.talking ? 'Talking' : voice.muted ? 'Muted' : 'Talk'}
@@ -1466,6 +1493,8 @@ export default function MapScreen({ navigation, route: navRoute }: MapScreenProp
         />
         <Button label="Keep riding" variant="soft" style={{ marginTop: 8 }} disabled={endingRide} onPress={() => setEndRideOpen(false)} testID="end-ride-cancel" />
       </Sheet>
+        </>
+      ) : null}
     </View>
   );
 }

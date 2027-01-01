@@ -34,7 +34,7 @@ export default function SignalSheet({ visible, groupId, riderId, onSend, onClose
   const push = useToastStore((s) => s.push);
   const s = useStyles(() => ({
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-    tile: { width: '48.5%', minHeight: 122, borderRadius: 24, paddingVertical: 12, justifyContent: 'center', gap: 8, borderWidth: 2, borderColor: 'rgba(0,0,0,0.25)' },
+    tile: { flexBasis: '45%', flexGrow: 1, maxWidth: '50%', minHeight: 122, borderRadius: 24, paddingVertical: 12, justifyContent: 'center', gap: 8, borderWidth: 2, borderColor: 'rgba(0,0,0,0.25)' },
   }));
 
   const send = (label: string) => {

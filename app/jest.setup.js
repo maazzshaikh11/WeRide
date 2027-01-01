@@ -1,5 +1,6 @@
 // Jest setup for WeRide app.
 // Mock native modules that have no JS implementation in the test environment.
+require('react-native-gesture-handler/jestSetup');
 
 // A real in-memory MMKV: tests that persist something (flags, saved places, recents)
 // now round-trip instead of reading undefined from a stub. One map per instance id,

@@ -10,7 +10,7 @@ import { Text, View } from 'react-native';
 import { useRouteStore } from '@routing/client/routeStore';
 import { useStyles, useTheme } from '../../../theme/ThemeProvider';
 import { Icon, IconName } from '../../../ui';
-import { formatTurnDistance, nextTurn, turnIconForAngle } from '../../../utils/routeProgress';
+import { formatTurnDistance, navigationHeading, nextTurn, turnIconForAngle } from '../../../utils/routeProgress';
 import type { TurnStep } from '../../../models/routeResponse';
 import { CAP } from '../../../theme/textPolicy';
 
@@ -69,7 +69,8 @@ export default function TurnGuide() {
     chip: { ...t.smStrong, color: c.pri, marginTop: 2, fontSize: 13.5, lineHeight: 18 },
   }));
 
-  const guide = nextTurn(route?.path_points, pos, route?.turn_steps, pos?.heading_deg);
+  const guide = nextTurn(route?.path_points, pos, route?.turn_steps,
+    pos ? navigationHeading(pos.speed_mps, pos.heading_deg) : null);
   if (!guide) return null;
 
   return (

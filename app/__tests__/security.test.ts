@@ -81,7 +81,7 @@ describe('Android manifest', () => {
     expect(mainManifest()).toMatch(/<action android:name="android.intent.action.MAIN"/);
   });
 
-  it('permissions are limited to the reviewed set (SMS + telephony state only for the SOS text; no storage, contacts, camera, accounts)', () => {
+  it('permissions are limited to the reviewed set (SMS + telephony state only for the SOS text; camera for QR, no storage, contacts or accounts)', () => {
     const perms = [...mainManifest().matchAll(/<uses-permission android:name="([^"]+)"(?![^>]*tools:node="remove")/g)].map((m) => m[1].replace('android.permission.', ''));
     expect(perms.sort()).toEqual(
       [
@@ -146,7 +146,8 @@ describe('iOS', () => {
     for (const k of ['NSLocationWhenInUseUsageDescription', 'NSLocationAlwaysAndWhenInUseUsageDescription', 'NSMicrophoneUsageDescription', 'NSMotionUsageDescription']) {
       expect(plist).toMatch(new RegExp(`<key>${k}</key>\\s*<string>[^<]{30,}</string>`));
     }
-    for (const k of ['NSCameraUsageDescription', 'NSContactsUsageDescription', 'NSPhotoLibraryUsageDescription']) expect(plist).not.toContain(k);
+    expect(plist).toMatch(/<key>NSCameraUsageDescription<\/key>\s*<string>[^<]*scan a crew invitation QR code[^<]*<\/string>/);
+    for (const k of ['NSContactsUsageDescription', 'NSPhotoLibraryUsageDescription']) expect(plist).not.toContain(k);
   });
 });
 

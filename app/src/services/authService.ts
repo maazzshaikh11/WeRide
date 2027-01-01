@@ -59,6 +59,7 @@ export function toAuthFlowError(e: unknown): AuthFlowError {
 }
 
 interface PendingConfirmation {
+  verificationId?: string | null;
   confirm: (code: string) => Promise<{ user?: { uid: string; phoneNumber?: string | null } | null } | null>;
 }
 let pending: PendingConfirmation | null = null;
@@ -67,14 +68,17 @@ let pendingPhone: string | null = null;
 const E164 = /^\+[1-9]\d{7,14}$/;
 
 /** `e164` like "+919876543210". Sends the SMS. */
-export async function startPhoneSignIn(e164: string): Promise<void> {
+export async function startPhoneSignIn(e164: string, forceResend = false): Promise<void> {
   if (!E164.test(e164)) throw new AuthFlowError('invalid-phone', AUTH_FAILURE_MESSAGES['invalid-phone']);
   try {
-    pending = (await auth().signInWithPhoneNumber(e164)) as unknown as PendingConfirmation;
+    pending = (await auth().signInWithPhoneNumber(e164, forceResend)) as unknown as PendingConfirmation;
     pendingPhone = e164;
   } catch (e) {
-    pending = null;
-    pendingPhone = null;
+    // A failed resend does not invalidate an earlier, delayed SMS.
+    if (!forceResend || pendingPhone !== e164) {
+      pending = null;
+      pendingPhone = null;
+    }
     throw toAuthFlowError(e);
   }
 }
@@ -85,7 +89,11 @@ export async function confirmPhoneCode(code: string): Promise<{ uid: string; pho
   if (!/^\d{6}$/.test(digits)) throw new AuthFlowError('invalid-code', AUTH_FAILURE_MESSAGES['invalid-code']);
   if (!pending) throw new AuthFlowError('code-expired', AUTH_FAILURE_MESSAGES['code-expired']);
   try {
-    const cred = await pending.confirm(digits);
+    // Android clears its shared verification ID before attempting a resend.
+    // Bind the SMS to the last successful request, even if the retry failed.
+    const cred = pending.verificationId
+      ? await auth().signInWithCredential(auth.PhoneAuthProvider.credential(pending.verificationId, digits))
+      : await pending.confirm(digits);
     const user = cred?.user;
     if (!user?.uid) throw new AuthFlowError('unknown', AUTH_FAILURE_MESSAGES.unknown);
     const phone = user.phoneNumber || pendingPhone || '';

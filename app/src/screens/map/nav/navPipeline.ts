@@ -64,13 +64,25 @@ interface Projection {
   segment: number;
 }
 
+/** First cumulative-distance index at or beyond the target. */
+function lowerBound(cum: number[], target: number): number {
+  let lo = 0, hi = cum.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (cum[mid] < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** Nearest point on the polyline section whose along-distance is inside [from, to]. */
 function projectWindow(path: RoutePath, cum: number[], p: LatLng, from: number, to: number): Projection | null {
   let best: Projection | null = null;
-  for (let i = 1; i < path.length; i += 1) {
+  for (let i = Math.max(1, lowerBound(cum, from)); i < path.length; i += 1) {
     const segStart = cum[i - 1];
     const segLen = cum[i] - segStart;
-    if (segStart + segLen < from || segStart > to) continue;
+    if (segStart > to) break;
+    if (segStart + segLen < from) continue;
     const a = { lat: path[i - 1][0], lng: path[i - 1][1] };
     const b = { lat: path[i][0], lng: path[i][1] };
     const lat0 = p.lat;
@@ -98,7 +110,10 @@ function projectWindow(path: RoutePath, cum: number[], p: LatLng, from: number, 
   return best;
 }
 
+const cumulativeCache = new WeakMap<RoutePath, number[]>();
 function cumDistances(path: RoutePath): number[] {
+  const cached = cumulativeCache.get(path);
+  if (cached) return cached;
   const cum = [0];
   for (let i = 1; i < path.length; i += 1) {
     const a = { lat: path[i - 1][0], lng: path[i - 1][1] };
@@ -108,18 +123,16 @@ function cumDistances(path: RoutePath): number[] {
     const dy = (b.lat - a.lat) * M_PER_DEG_LAT;
     cum.push(cum[i - 1] + Math.hypot(dx, dy));
   }
+  cumulativeCache.set(path, cum);
   return cum;
 }
 
 /** Bearing of the route `lookaheadM` ahead of `alongM`. */
 function routeBearing(path: RoutePath, cum: number[], alongM: number): number | null {
   const target = alongM + T.ROUTE_BEARING_LOOKAHEAD_M;
-  for (let i = 1; i < path.length; i += 1) {
-    if (cum[i] >= target || i === path.length - 1) {
-      return bearingOf({ lat: path[i - 1][0], lng: path[i - 1][1] }, { lat: path[i][0], lng: path[i][1] });
-    }
-  }
-  return null;
+  if (path.length < 2) return null;
+  const i = Math.min(path.length - 1, Math.max(1, lowerBound(cum, target)));
+  return bearingOf({ lat: path[i - 1][0], lng: path[i - 1][1] }, { lat: path[i][0], lng: path[i][1] });
 }
 
 export class NavPipeline {
@@ -261,17 +274,15 @@ export class NavPipeline {
 export function alongPoint(path: RoutePath, cum: number[], alongM: number): LatLng | null {
   if (path.length < 2) return null;
   const a = Math.max(0, Math.min(alongM, cum[cum.length - 1]));
-  for (let i = 1; i < path.length; i += 1) {
-    if (cum[i] >= a || i === path.length - 1) {
+  {
+    const i = Math.min(path.length - 1, Math.max(1, lowerBound(cum, a)));
       const segLen = cum[i] - cum[i - 1];
       const t = segLen === 0 ? 0 : (a - cum[i - 1]) / segLen;
       return {
         lat: path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t,
         lng: path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t,
       };
-    }
   }
-  return null;
 }
 
 export function cumOf(path: RoutePath): number[] {

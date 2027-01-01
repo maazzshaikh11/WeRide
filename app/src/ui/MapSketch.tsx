@@ -39,13 +39,21 @@ export function MapSketch({ points, height = 150, pad = 28, progress, markers, b
     if (nw > 0 && Math.abs(nw - w) > 2) setW(nw);
   };
   const geo = useMemo(() => {
-    const all = [...points, ...(markers ?? [])].filter((p) => isUsableCoord(p.lat, p.lng));
-    if (all.length === 0) return null;
-    const midLat = all.reduce((s, p) => s + p.lat, 0) / all.length;
+    let count = 0, sumLat = 0;
+    for (const p of points) if (isUsableCoord(p.lat, p.lng)) { count++; sumLat += p.lat; }
+    for (const p of markers ?? []) if (isUsableCoord(p.lat, p.lng)) { count++; sumLat += p.lat; }
+    if (!count) return null;
+    const midLat = sumLat / count;
     const kx = Math.cos((midLat * Math.PI) / 180);
-    const xs = all.map((p) => p.lng * kx);
-    const ys = all.map((p) => -p.lat);
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const extend = (p: LatLng) => {
+      if (!isUsableCoord(p.lat, p.lng)) return;
+      const x = p.lng * kx, y = -p.lat;
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    };
+    points.forEach(extend);
+    markers?.forEach(extend);
     const spanX = maxX - minX, spanY = maxY - minY;
     const availW = Math.max(1, w - pad * 2), availH = Math.max(1, height - pad * 2);
     const scale = spanX === 0 && spanY === 0 ? 0 : Math.min(spanX ? availW / spanX : Infinity, spanY ? availH / spanY : Infinity);
@@ -56,7 +64,23 @@ export function MapSketch({ points, height = 150, pad = 28, progress, markers, b
 
   const line = useMemo(() => {
     if (!geo) return { all: '', done: '', xy: [] as { x: number; y: number }[] };
-    const xy = points.filter((p) => isUsableCoord(p.lat, p.lng)).map(geo.proj);
+    const xy: { x: number; y: number }[] = [];
+    // Keep the replay's index semantics, but collapse repeated screen pixels
+    // for the static planning thumbnail before creating a large SVG string.
+    if (progress != null) {
+      for (const p of points) if (isUsableCoord(p.lat, p.lng)) xy.push(geo.proj(p));
+    } else {
+      for (const p of points) {
+        if (!isUsableCoord(p.lat, p.lng)) continue;
+        const next = geo.proj(p), previous = xy[xy.length - 1];
+        if (!previous || Math.hypot(next.x - previous.x, next.y - previous.y) >= 1) xy.push(next);
+      }
+      const last = points[points.length - 1];
+      if (last && isUsableCoord(last.lat, last.lng)) {
+        const end = geo.proj(last), previous = xy[xy.length - 1];
+        if (!previous || end.x !== previous.x || end.y !== previous.y) xy.push(end);
+      }
+    }
     const d = (arr: { x: number; y: number }[]) => arr.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
     let done = '';
     if (progress != null && xy.length > 1) {

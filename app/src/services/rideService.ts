@@ -43,6 +43,8 @@ export interface NewRideInput {
 
 /** What the planner knew about the road route when the ride was created (absent on rides made elsewhere). */
 export interface RouteStats {
+  route_id?: string;
+  selection_id?: string;
   distance_km: number;
   eta_minutes: number;
   /** 0..1 */
@@ -66,6 +68,12 @@ export function routeStatsFromDoc(r: any): RouteStats | null {
   const safety_score = finite(r.safety_score);
   if (distance_km == null || eta_minutes == null || safety_score == null) return null;
   const stats: RouteStats = { distance_km, eta_minutes, safety_score: Math.max(0, Math.min(1, safety_score)), path: unflattenPath(r.path) };
+  if (Array.isArray(r.geometry_chunks)) {
+    const fullPath = r.geometry_chunks.flatMap((chunk: any) => unflattenPath(chunk?.path));
+    if (fullPath.length >= 2) stats.path = fullPath;
+  }
+  if (typeof r.route_id === 'string') stats.route_id = r.route_id;
+  if (typeof r.selection_id === 'string') stats.selection_id = r.selection_id;
   if (Array.isArray(r.turn_steps)) {
     const steps = r.turn_steps
       .map((s: any) => {

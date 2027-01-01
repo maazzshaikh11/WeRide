@@ -148,7 +148,7 @@ describe('AuthOtpScreen', () => {
     act(() => { jest.advanceTimersByTime(24000); });
     expect(hasTestId(t, 'resend-countdown')).toBe(false);
     await pressId(t, 'resend-code');
-    expect(mockStart).toHaveBeenCalledWith('+919876543210');
+    expect(mockStart).toHaveBeenCalledWith('+919876543210', true);
     expect(byTestId(t, 'resend-countdown').props.children).toBe('Resend in 1:00');
   });
 

@@ -135,4 +135,11 @@ describe('KV / Ring / Bars / Rail / RiderTile / Ticket / TopBar / MapSketch', ()
     const e = mount(<MapSketch points={[]} testID="sk2" />);
     expect(e.root.findAllByType(Path)).toHaveLength(0);
   });
+  it('renders a very long planning route without exceeding argument limits or creating a huge SVG path', () => {
+    const points = Array.from({ length: 150000 }, (_, i) => ({ lat: 19 + i / 150000, lng: 72.8 + i / 150000 }));
+    const t = mount(<MapSketch points={points} />);
+    const paths = t.root.findAllByType(Path).map((n) => n.props.d).filter((d): d is string => typeof d === 'string');
+    expect(paths.some((d) => d.startsWith('M'))).toBe(true);
+    expect(Math.max(...paths.map((d) => d.length))).toBeLessThan(20000);
+  });
 });

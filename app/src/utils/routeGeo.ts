@@ -31,6 +31,25 @@ export function distanceToPathM(p: LatLng, path: LatLng[]): number {
   return best;
 }
 
+/** Reject points whose closest projection lies beyond either end of the route. */
+export function isWithinPathEndpoints(p: LatLng, path: LatLng[]): boolean {
+  if (path.length < 2) return false;
+  let bestDistance = Infinity;
+  let bestIndex = 0;
+  let bestProjection = 0;
+  for (let i = 1; i < path.length; i++) {
+    const A = project(path[i - 1], p.lat), B = project(path[i], p.lat), P = project(p, p.lat);
+    const dx = B.x - A.x, dy = B.y - A.y;
+    const len2 = dx * dx + dy * dy;
+    if (!len2) continue;
+    const raw = ((P.x - A.x) * dx + (P.y - A.y) * dy) / len2;
+    const t = Math.max(0, Math.min(1, raw));
+    const d = Math.hypot(P.x - (A.x + t * dx), P.y - (A.y + t * dy));
+    if (d < bestDistance) { bestDistance = d; bestIndex = i; bestProjection = raw; }
+  }
+  return bestDistance < Infinity && !(bestIndex === 1 && bestProjection < 0) && !(bestIndex === path.length - 1 && bestProjection > 1);
+}
+
 export interface HazardLike {
   centroid_lat: number;
   centroid_lng: number;
@@ -124,4 +143,68 @@ export function distanceAlongPathKm(path: LatLng[], p: LatLng): number | null {
     run += seg;
   }
   return bestAlong / 1000;
+}
+
+/** Spatial index of the full, unsimplified route. Bounding boxes only prune
+ * segments that cannot be the closest; route geometry is never discarded. */
+export function createPathIndex(path: LatLng[]) {
+  type Node = { start: number; end: number; minLat: number; maxLat: number; minLng: number; maxLng: number; left?: Node; right?: Node };
+  const cumulative = [0];
+  for (let i = 1; i < path.length; i++) cumulative.push(cumulative[i - 1] + hav(path[i - 1], path[i]));
+  const build = (start: number, end: number): Node => {
+    if (end - start > 16) {
+      const mid = Math.floor((start + end) / 2);
+      const left = build(start, mid), right = build(mid, end);
+      return { start, end, minLat: Math.min(left.minLat, right.minLat), maxLat: Math.max(left.maxLat, right.maxLat), minLng: Math.min(left.minLng, right.minLng), maxLng: Math.max(left.maxLng, right.maxLng), left, right };
+    }
+    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+    for (let i = start; i <= end; i++) {
+      minLat = Math.min(minLat, path[i].lat); maxLat = Math.max(maxLat, path[i].lat);
+      minLng = Math.min(minLng, path[i].lng); maxLng = Math.max(maxLng, path[i].lng);
+    }
+    return { start, end, minLat, maxLat, minLng, maxLng };
+  };
+  const root = path.length >= 2 ? build(0, path.length - 1) : null;
+  return {
+    nearest(p: LatLng): { index: number; alongM: number; offM: number } | null {
+      if (!root) return null;
+      let best = Infinity, bestIndex = -1, bestAlong = 0;
+      const latScale = M_PER_DEG;
+      const lngScale = Math.abs(M_PER_DEG * Math.cos((p.lat * Math.PI) / 180));
+      const bound = (n: Node) => Math.hypot(Math.max(n.minLat - p.lat, 0, p.lat - n.maxLat) * latScale, Math.max(n.minLng - p.lng, 0, p.lng - n.maxLng) * lngScale);
+      const visit = (n: Node): void => {
+        if (bound(n) > best + 1e-6) return;
+        if (n.left && n.right) {
+          const first = bound(n.left) <= bound(n.right) ? n.left : n.right;
+          visit(first); visit(first === n.left ? n.right : n.left);
+          return;
+        }
+        for (let i = n.start; i < n.end; i++) {
+          const a = path[i], b = path[i + 1];
+          const d = distanceToSegmentM(p, a, b);
+          if (d < best || (d === best && i < bestIndex)) {
+            best = d; bestIndex = i;
+            const A = project(a, p.lat), B = project(b, p.lat), P = project(p, p.lat);
+            const dx = B.x - A.x, dy = B.y - A.y, len2 = dx * dx + dy * dy;
+            const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((P.x - A.x) * dx + (P.y - A.y) * dy) / len2));
+            bestAlong = cumulative[i] + (cumulative[i + 1] - cumulative[i]) * t;
+          }
+        }
+      };
+      visit(root);
+      return bestIndex < 0 ? null : { index: bestIndex, alongM: bestAlong, offM: best };
+    },
+  };
+}
+
+// Route arrays are immutable and replaced on reroute. Share the prepared index
+// between navigation consumers, and let old routes be collected normally.
+const preparedRouteCache = new WeakMap<ReadonlyArray<readonly number[]>, { path: LatLng[]; index: ReturnType<typeof createPathIndex>; totalKm: number }>();
+export function preparedRoute(pairs: ReadonlyArray<readonly number[]>) {
+  const cached = preparedRouteCache.get(pairs);
+  if (cached) return cached;
+  const path = pairs.filter((p) => p.length >= 2).map((p) => ({ lat: p[0], lng: p[1] }));
+  const prepared = { path, index: createPathIndex(path), totalKm: pathLengthM(path) / 1000 };
+  preparedRouteCache.set(pairs, prepared);
+  return prepared;
 }

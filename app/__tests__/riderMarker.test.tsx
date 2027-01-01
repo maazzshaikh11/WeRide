@@ -18,6 +18,7 @@ import { useRouteStore } from '@routing/client/routeStore';
 import { AvatarColors, avatarColor } from '../src/theme/palettes';
 import { ThemeContext, buildTheme } from '../src/theme/ThemeProvider';
 import { THEMES, ThemeId, Scheme } from '../src/theme/palettes';
+import * as socketService from '../src/services/socketService';
 
 // The gateway only accepts an authenticated handshake.
 jest.mock('../src/services/idToken', () => ({
@@ -106,6 +107,24 @@ describe('RiderMarkerOverlay', () => {
     intervals.mockRestore();
   });
 
+  it('does not publish a second raw position when the local fix changes', async () => {
+    const emit = jest.fn();
+    const socket = jest.spyOn(socketService, 'getLocationSocket').mockReturnValue({ emit } as never);
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<RiderMarkerOverlay groupId="group-1" />); });
+    await settle();
+    act(() => {
+      useRouteStore.setState({ lastValidLocation: {
+        rider_id: 'me-1', group_id: 'group-1', timestamp_hlc: `${Date.now()}:0`,
+        lat: 18.5, lng: 73.8, speed_mps: 0, heading_deg: 0,
+        spoof_flag: false, nis_score: 0, accuracy_m: 5,
+      } });
+    });
+    expect(emit).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+    socket.mockRestore();
+  });
+
   it('animates a new rider fix and settles at the latest position', async () => {
     jest.useFakeTimers();
     const now = Date.now();
@@ -126,6 +145,52 @@ describe('RiderMarkerOverlay', () => {
     act(() => { jest.advanceTimersByTime(200); });
     expect(calls.length).toBe(count);
     act(() => tree.unmount());
+    jest.useRealTimers();
+  });
+
+  it('aligns a nearby crew fix to the current route but leaves a real detour alone', async () => {
+    jest.useFakeTimers();
+    const now = Date.now();
+    const route = { route_id: 'r', path_points: [[18.5, 73.8], [18.501, 73.8]],
+      distance_km: 1, eta_minutes: 3, safety_score: 1, recalculated_at_hlc: '1:0' };
+    act(() => {
+      useRouteStore.setState({ route: route as never });
+      for (const [id, lng] of [['near', 73.80005], ['far', 73.802]] as const) {
+        useRidersStore.getState().upsertRider({ rider_id: id, group_id: 'group-1', timestamp_hlc: `${now}:0`,
+          lat: 18.5005, lng, speed_mps: 0, heading_deg: 0, spoof_flag: false, nis_score: 0, accuracy_m: 5 });
+      }
+    });
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<RiderMarkerOverlay groupId="group-1" />); });
+    await settle();
+    act(() => { jest.advanceTimersByTime(50); });
+    const calls = (global as any).__shapeSourceCalls;
+    const features = calls[calls.length - 1].props.shape.features;
+    expect(features.find((f: any) => f.id === 'near').geometry.coordinates[0]).toBeCloseTo(73.8, 6);
+    expect(features.find((f: any) => f.id === 'far').geometry.coordinates[0]).toBeCloseTo(73.802, 6);
+    act(() => { tree.unmount(); useRouteStore.setState({ route: null }); });
+    jest.useRealTimers();
+  });
+
+  it('keeps an animated crew marker on the route around a corner', async () => {
+    jest.useFakeTimers();
+    const now = Date.now();
+    const route = { route_id: 'bend', path_points: [[18.5, 73.8], [18.5002, 73.8], [18.5002, 73.8002]],
+      distance_km: 1, eta_minutes: 3, safety_score: 1, recalculated_at_hlc: '1:0' };
+    const fix = (lat: number, lng: number, ts: number) => ({
+      rider_id: 'bend-rider', group_id: 'group-1', timestamp_hlc: `${ts}:0`,
+      lat, lng, speed_mps: 5, heading_deg: 0, spoof_flag: false, nis_score: 0, accuracy_m: 5,
+    });
+    act(() => { useRouteStore.setState({ route: route as never }); useRidersStore.getState().upsertRider(fix(18.5001, 73.8, now)); });
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<RiderMarkerOverlay groupId="group-1" />); });
+    await settle();
+    act(() => { jest.advanceTimersByTime(1000); useRidersStore.getState().upsertRider(fix(18.5002, 73.8001, now + 1000)); });
+    act(() => { jest.advanceTimersByTime(500); });
+    const calls = (global as any).__shapeSourceCalls;
+    const [lng, lat] = calls[calls.length - 1].props.shape.features.find((f: any) => f.id === 'bend-rider').geometry.coordinates;
+    expect(Math.min(Math.abs(lng - 73.8), Math.abs(lat - 18.5002))).toBeLessThan(0.0000001);
+    act(() => { tree.unmount(); useRouteStore.setState({ route: null }); });
     jest.useRealTimers();
   });
 

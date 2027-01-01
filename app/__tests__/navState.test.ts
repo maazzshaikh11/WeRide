@@ -102,6 +102,30 @@ describe('NavStateAdapter', () => {
 });
 
 describe('useNavState', () => {
+  it('warns even when the GPS stream goes silent and stops ticking after the cap', () => {
+    jest.useFakeTimers();
+    const states: boolean[] = [];
+    function Silent() {
+      const state = useNavState(fix(0), ROUTE, true, Date.now);
+      states.push(Boolean(state?.gpsWeak));
+      return null;
+    }
+    let tree!: ReturnType<typeof create>;
+    try {
+      act(() => { tree = create(React.createElement(Silent)); });
+      expect(states.at(-1)).toBe(false);
+      act(() => { jest.advanceTimersByTime(T.GPS_WEAK_AFTER_MS + 1); });
+      expect(states.at(-1)).toBe(true);
+      act(() => { jest.advanceTimersByTime(T.DEADRECKON_MAX_MS); });
+      const count = states.length;
+      act(() => { jest.advanceTimersByTime(10000); });
+      expect(states.length).toBe(count);
+    } finally {
+      act(() => { tree?.unmount(); });
+      jest.useRealTimers();
+    }
+  });
+
   function Probe({ enabled, onState }: { enabled: boolean; onState: (s: unknown) => void }) {
     const s = useNavState(fix(0), ROUTE, enabled, () => 0);
     onState(s);

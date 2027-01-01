@@ -3,6 +3,7 @@
  * read every 10 s while a screen is mounted. Gives the roll call a real "GPS precise" check and the "at meetup" tile for you.
  */
 import { useEffect, useState } from 'react';
+import { usablePoint } from '../../../utils/myPosition';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore the package ships no typings
 import Geolocation from 'react-native-geolocation-service';
@@ -17,13 +18,22 @@ export interface OwnPosition {
 export function useOwnPosition(enabled = true, everyMs = 10_000): OwnPosition | null {
   const [pos, setPos] = useState<OwnPosition | null>(null);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) { setPos(null); return; }
     let alive = true;
+    let sequence = 0;
     const read = () => {
+      const request = ++sequence;
+      const unavailable = () => { if (alive && request === sequence) setPos(null); };
       try {
         Geolocation.getCurrentPosition(
-          (p: { coords?: { latitude: number; longitude: number; accuracy: number; speed?: number | null } }) => {
-            if (!alive || !p?.coords) return;
+          (p: { timestamp?: number; coords?: { latitude: number; longitude: number; accuracy: number; speed?: number | null } }) => {
+            if (!alive || request !== sequence) return;
+            const age = p?.timestamp == null ? 0 : Date.now() - p.timestamp;
+            if (!p?.coords || !Number.isFinite(age) || age < -1000 || age > 5000 ||
+                !usablePoint(p.coords.latitude, p.coords.longitude, p.coords.accuracy)) {
+              unavailable();
+              return;
+            }
             setPos({
               lat: p.coords.latitude,
               lng: p.coords.longitude,
@@ -31,11 +41,11 @@ export function useOwnPosition(enabled = true, everyMs = 10_000): OwnPosition | 
               speedMps: Number.isFinite(p.coords.speed) && (p.coords.speed as number) > 0 ? (p.coords.speed as number) : 0,
             });
           },
-          () => undefined,
+          unavailable,
           { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 },
         );
       } catch {
-        /* no location module (tests / web): the checks simply say "finding GPS" */
+        unavailable();
       }
     };
     read();

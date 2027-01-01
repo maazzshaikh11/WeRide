@@ -70,6 +70,8 @@ export interface TrackingServiceParams {
   realDt?: boolean;
   /** Item 0: drop hopeless/stale fixes (default) or fuse everything the consensus allows. */
   cleanInput?: boolean;
+  /** Limit how long a live ride may publish predictions without a new measurement. */
+  maxPredictionAgeMs?: number;
   /** E: called once per rejected mock-provider fix (the rider notice + counter). */
   onMockLocation?: () => void;
 }
@@ -122,6 +124,9 @@ const MAX_TICK_DT_S = 2.0;
  */
 const STILL_SPEED_MPS = 0.7;
 const STILL_RADIUS_M = 12;
+/** Require several independent moving fixes before releasing a parked rider. */
+const DEPARTURE_SPEED_MPS = 0.8;
+const DEPARTURE_FIXES = 3;
 /** A platform speed older than this is ignored (the rider may have moved since). */
 const PLATFORM_SPEED_MAX_AGE_MS = 10_000;
 
@@ -175,9 +180,17 @@ export class TrackingService {
   private _lastHeld = false;
   private _imuMissingTicks = 0;
   private _hold: { lat: number; lng: number } | null = null;
+  private _holdHeadingDeg: number | null = null;
+  private _latestGpsAccuracyM = 0;
+  private _departureFixes = 0;
+  private _departureConfirmed = false;
+  private _departureTravelM = 0;
+  private _departureLastAt = 0;
   private _holdFix: boolean;
   private _realDt: boolean;
   private _cleanInput: boolean;
+  private readonly _maxPredictionAgeMs: number;
+  private _measurementAtMs = 0;
   private _predictPublish: boolean;
   /** Last position actually published (the step bound is measured from it). */
   private _published: { lat: number; lng: number } | null = null;
@@ -244,6 +257,7 @@ export class TrackingService {
     this._predictPublish = params.predictPublish ?? false;
     this._realDt = params.realDt !== false;
     this._cleanInput = params.cleanInput !== false;
+    this._maxPredictionAgeMs = params.maxPredictionAgeMs ?? Infinity;
     this._onMockLocation = params.onMockLocation ?? null;
   }
 
@@ -278,6 +292,7 @@ export class TrackingService {
           // M2.6b-2 input cleaning: a hopeless fix is not a measurement.
           const now = Date.now();
           const stamp = Number.isFinite(meta?.timestampMs) ? meta!.timestampMs! : now;
+          if (stamp > now + 1000 || now - stamp > this._maxPredictionAgeMs) return;
           if (this._cleanInput && (now - stamp > MAX_GPS_FIX_AGE_MS || stamp < this._lastFixStampMs)) return;
           // The consensus judges the fix as the platform reported it; the rescue
           // only inflates R for the filter, never the fix's own honesty.
@@ -315,12 +330,15 @@ export class TrackingService {
           this._outlierFix = false;
           this._hasInitialFix = true;
           this._lastAcceptedAtMs = now;
+          this._measurementAtMs = Math.min(now, stamp);
           if (!rescued) {
             this._gpsWeak = false;
             this._hopeless.length = 0;
           }
           // Diagnostics: the raw fix and the innovation of whatever the filter does with it.
           this._lastGps = { lat, lng };
+          this._latestGpsAccuracyM = Number.isFinite(meta?.accuracyM) && meta!.accuracyM! > 0
+            ? meta!.accuracyM! : 0;
           this._lastInnovM = distanceMeters({ lat: this._ekf.lat, lng: this._ekf.lng }, { lat, lng });
 
           if (meta?.speedMps != null && Number.isFinite(meta.speedMps)) {
@@ -353,6 +371,7 @@ export class TrackingService {
           }
           this._fixHistory.push({ lat, lng, accuracyM: meta?.accuracyM ?? 0, atMs: Date.now() });
           if (this._fixHistory.length > FIX_HISTORY_SIZE) this._fixHistory.shift();
+          this._checkDeparture(lat, lng, meta);
           if (this._rawGps) this._recordRawFix(lat, lng, meta);
           // The first fix positions the filter; only then do subsequent fixes
           // act as measurement updates. This avoids the (0,0) cold-start
@@ -378,7 +397,7 @@ export class TrackingService {
           // parked ride recorded 100 m jumps and 467 m of "distance". While still,
           // do not feed the position at all — zero the speed so predict() cannot
           // advance, and keep the publish hold as the outer gate.
-          if (this._stillNow()) {
+          if (this._stillNow() && this._departureFixes === 0) {
             this._ekf.updateSpeed(0, PLATFORM_SPEED_SIGMA_M);
             // M2.3: a still rider's fixes are still measurements. Inflated R keeps
             // the filter anchored without letting jitter drive it, so the release
@@ -455,6 +474,9 @@ export class TrackingService {
 
     // Pull downsampled IMU data from SensorStream
     const imuSample = this._sensors.popImuSample();
+    // Drain the sensor window but don't advance the filter or stamp a prediction
+    // as a new location during GPS loss. The map and crew can now age the fix.
+    if (nowMs - this._measurementAtMs > this._maxPredictionAgeMs) return;
 
     // Track fusion health honestly: a missing IMU sample degrades the filter to
     // GPS-only constant-velocity prediction — it is never substituted with a
@@ -470,7 +492,9 @@ export class TrackingService {
     const still = this._stillNow();
     // C1: never extrapolate while the stationary hold is engaged or while the
     // rider is braking hard — both would push the published point past the rider.
-    const holdEngaged = this._hold != null || still;
+    // Keep the public anchor fixed while testing departure, but let the filter
+    // track candidate movement so a confirmed launch does not start metres behind.
+    const holdEngaged = (this._hold != null || still) && this._departureFixes === 0;
     const braking = (imuSample?.accelForward ?? 0) < PRED_DECEL_CUTOFF_MPS2;
     if (!this._rawGps && !holdEngaged && !braking) {
       if (!imuSample) {
@@ -501,7 +525,7 @@ export class TrackingService {
     }
     // Zero-velocity update: a still rider's speed must stay 0, or the next
     // predictions creep away from the anchor.
-    if (!this._rawGps && still) this._ekf.speed = 0;
+    if (!this._rawGps && still && this._departureFixes === 0) this._ekf.speed = 0;
 
     // Advance HLC then immediately persist so restart-recovery always has latest state.
     const timestampHlc = this._hlc.now();
@@ -535,6 +559,12 @@ export class TrackingService {
           accuracyM: this._ekf.accuracyM,
         };
     // MAP_DEBUG_LOG: record the published (filtered) fix, then publish it unchanged.
+    // The covariance alone assumes independent unbiased measurements. Urban GPS
+    // errors are often correlated, so repeated samples can make that estimate
+    // unrealistically precise. Never claim better accuracy than the latest fix.
+    if (!this._rawGps && this._latestGpsAccuracyM > 0) {
+      payload.accuracyM = Math.max(payload.accuracyM, this._latestGpsAccuracyM);
+    }
     const { payload: heldPayload, held } = this._holdStill(payload);
     this._lastHeld = held;
     const published = this._boundStep(heldPayload);
@@ -579,6 +609,9 @@ export class TrackingService {
    */
   /** Why the rider counts as still, or null when moving. (Diagnostics + the gate.) */
   private _stillReason(): 'platformSpeed' | 'window' | null {
+    // Once parked, a single noisy speed or a displaced fix is not proof of a
+    // departure. Keep the anchor until independent fixes show real movement.
+    if (this._hold && this._holdFix && !this._rawGps) return this._departureConfirmed ? null : 'window';
     const fresh =
       this._platformSpeed != null && Date.now() - this._platformSpeed.atMs <= PLATFORM_SPEED_MAX_AGE_MS;
     // A fresh platform (Doppler) speed settles it BOTH ways. A parked phone reports
@@ -598,6 +631,56 @@ export class TrackingService {
 
   private _stillNow(): boolean {
     return this._stillReason() != null;
+  }
+
+  private _checkDeparture(lat: number, lng: number, meta?: GpsFixMeta): void {
+    if (!this._hold || !this._holdFix || this._rawGps) return;
+    const speed = meta?.speedMps;
+    const hasSpeed = speed != null && Number.isFinite(speed) && speed >= 0;
+    if (hasSpeed) {
+      const now = Date.now();
+      if (speed >= DEPARTURE_SPEED_MPS && speed <= MAX_PLAUSIBLE_SPEED_MPS) {
+        const dt = this._departureLastAt ? Math.min(3, Math.max(0, (now - this._departureLastAt) / 1000)) : 1;
+        this._departureTravelM += speed * dt;
+        this._departureLastAt = now;
+        this._departureFixes++;
+      } else {
+        this._departureFixes = 0;
+        this._departureTravelM = 0;
+        this._departureLastAt = 0;
+      }
+      const accuracy = Number.isFinite(meta?.accuracyM) ? Math.max(0, meta!.accuracyM!) : 20;
+      const displacement = distanceMeters(this._hold, { lat, lng });
+      const enoughFixes = this._departureFixes >= DEPARTURE_FIXES || (speed >= 3 && this._departureFixes >= 2);
+      const minDisplacement = speed >= 3 ? Math.max(5, accuracy) : Math.max(STILL_RADIUS_M, accuracy * 1.5);
+      const recent = this._fixHistory.slice(-3);
+      const progress = recent.length === 3 ? distanceMeters(recent[0], recent[2]) : 0;
+      const path = recent.length === 3 ? distanceMeters(recent[0], recent[1]) + distanceMeters(recent[1], recent[2]) : 0;
+      const consistent = progress >= Math.max(3, Math.min(8, accuracy * 0.5)) && path > 0 && progress / path >= 0.55;
+      if (enoughFixes && consistent && displacement > minDisplacement &&
+          displacement <= this._departureTravelM * 2 + accuracy * 2) {
+        this._departureConfirmed = true;
+      }
+      return;
+    }
+    this._departureFixes = 0;
+    this._departureTravelM = 0;
+    this._departureLastAt = 0;
+    // Without platform speed, require a sustained, mostly directional track
+    // exceeding the reported uncertainty, rather than a single GPS jump.
+    const h = this._fixHistory;
+    if (h.length < 4) return;
+    const recent = h.slice(-4);
+    const first = recent[0];
+    const last = recent[recent.length - 1];
+    const elapsed = (last.atMs - first.atMs) / 1000;
+    const displacement = distanceMeters(first, last);
+    const path = recent.slice(1).reduce((sum, point, i) => sum + distanceMeters(recent[i], point), 0);
+    const noise = Math.max(5, ...recent.map((point) => point.accuracyM));
+    if (elapsed >= 2 && displacement > noise * 2 && displacement / elapsed >= DEPARTURE_SPEED_MPS &&
+        path > 0 && displacement / path >= 0.8) {
+      this._departureConfirmed = true;
+    }
   }
 
   /**
@@ -630,9 +713,10 @@ export class TrackingService {
 
     if (this._hold) {
       const radius = Math.max(STILL_RADIUS_M, (Number.isFinite(p.accuracyM) ? p.accuracyM : 0) * 1.5);
-      if (still && distanceMeters(this._hold, p) <= radius) {
+      if (still && (this._holdFix && !this._rawGps || distanceMeters(this._hold, p) <= radius)) {
         // `held` is what MAP_DEBUG_LOG reports: this fix was replaced by the frozen one.
-        return { payload: { ...p, lat: this._hold.lat, lng: this._hold.lng, speedMps: 0 }, held: true };
+        return { payload: { ...p, lat: this._hold.lat, lng: this._hold.lng, speedMps: 0,
+          headingDeg: this._holdHeadingDeg ?? p.headingDeg }, held: true };
       }
       pushHold({
         tMs: Date.now(),
@@ -643,6 +727,11 @@ export class TrackingService {
         still,
       });
       this._hold = null; // a real move — follow the filter again
+      this._holdHeadingDeg = null;
+      this._departureFixes = 0;
+      this._departureConfirmed = false;
+      this._departureTravelM = 0;
+      this._departureLastAt = 0;
     }
     if (this._hold) return { payload: p, held: false };
     if (still) {
@@ -653,6 +742,7 @@ export class TrackingService {
           ? this._fused
           : { lat: p.lat, lng: p.lng };
       this._hold = { lat: anchor.lat, lng: anchor.lng };
+      this._holdHeadingDeg = Number.isFinite(p.headingDeg) ? p.headingDeg : null;
       pushHold({
         tMs: Date.now(),
         kind: 'hold-start',
@@ -736,9 +826,17 @@ export class TrackingService {
     this._hasInitialFix = false;
     this._hopeless = [];
     this._lastAcceptedAtMs = 0;
+    this._measurementAtMs = 0;
+    this._lastFixStampMs = 0;
     this._gpsWeak = false;
     this._imuMissingTicks = 0;
     this._hold = null;
+    this._holdHeadingDeg = null;
+    this._latestGpsAccuracyM = 0;
+    this._departureFixes = 0;
+    this._departureConfirmed = false;
+    this._departureTravelM = 0;
+    this._departureLastAt = 0;
     this._published = null;
     this._platformSpeed = null;
     this._consensus.reset();

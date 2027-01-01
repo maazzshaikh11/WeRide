@@ -22,7 +22,12 @@ export interface RouteOption {
 
 /** The options to show: the server's alternatives, or the single top-level route from an older server. */
 export function alternativesOf(route: RouteResponse): RouteAlternative[] {
-  if (route.alternatives && route.alternatives.length > 0) return route.alternatives.slice(0, 3);
+  if (route.alternatives && route.alternatives.length > 0) {
+    if (route.alternatives.some((alt) => alt.route_id === route.route_id)) return route.alternatives.slice(0, 3);
+    return [{ route_id: route.route_id, path_points: route.path_points, distance_km: route.distance_km,
+      eta_minutes: route.eta_minutes, safety_score: route.safety_score, hazard_count: 0,
+      label: 'Alternative' as const, turn_steps: route.turn_steps }, ...route.alternatives].slice(0, 3);
+  }
   return [
     {
       route_id: route.route_id,

@@ -60,6 +60,8 @@ const findAllByType = (root: any, typeName: string) =>
   );
 
 describe('Phase 6: UI Component Tests', () => {
+  let renderer: TestRenderer.ReactTestRenderer;
+  afterEach(() => { act(() => renderer?.unmount()); });
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useRealTimers();
@@ -89,7 +91,6 @@ describe('Phase 6: UI Component Tests', () => {
         },
       );
 
-      let renderer: TestRenderer.ReactTestRenderer;
 
       act(() => {
         renderer = TestRenderer.create(
@@ -119,7 +120,6 @@ describe('Phase 6: UI Component Tests', () => {
         },
       );
 
-      let renderer: TestRenderer.ReactTestRenderer;
 
       act(() => {
         renderer = TestRenderer.create(
@@ -150,7 +150,6 @@ describe('Phase 6: UI Component Tests', () => {
         isSender: false,
       };
 
-      let renderer: TestRenderer.ReactTestRenderer;
 
       act(() => {
         renderer = TestRenderer.create(

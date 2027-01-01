@@ -142,7 +142,7 @@ export interface LiveStatusInput {
 
 const shortId = (id: string) => `Rider ${id.slice(-4)}`;
 
-import { distanceAlongPathKm, distanceToPathM } from '../../../utils/routeGeo';
+import { preparedRoute } from '../../../utils/routeGeo';
 
 /** B3.2: one rider in the strip, ordered leader-first. */
 export interface StripEntry {
@@ -172,16 +172,14 @@ export function riderStrip(
   max = 8,
 ): { entries: MeasuredStripEntry[]; overflow: number } {
   if (!own || riders.length === 0) return { entries: [], overflow: 0 };
-  const path = routePath ? routePath.map(([lat, lng]) => ({ lat, lng })) : null;
+  const prepared = routePath ? preparedRoute(routePath) : null;
   const alongOf = (p: LatLng): number | null => {
-    if (!path || path.length < 2) return null;
+    if (!prepared || prepared.path.length < 2) return null;
     // A rider 100 m+ off the line has no meaningful along-route position: the
     // projection would still return a number, which would sort them as if they
     // were on the route.
-    const off = distanceToPathM(p, path);
-    if (off != null && off > 100) return null;
-    const km = distanceAlongPathKm(path, p);
-    return km == null ? null : km * 1000;
+    const projected = prepared.index.nearest(p);
+    return !projected || projected.offM > 100 ? null : projected.alongM;
   };
   const rows: MeasuredStripEntry[] = riders.map((r) => {
     const alongM = alongOf(r.location);
@@ -280,7 +278,7 @@ export function liveStatus({ own, others, signalLost, sosFrom, hazard, signal, e
     return { key: 'sos', tone: 'red', icon: 'warn', title: 'SOS', subtitle: `${who(sosFrom)} needs help` };
   }
   if (signalLost) {
-    return { key: 'no-signal', tone: 'yellow', icon: 'wifioff', title: 'No signal', subtitle: 'Reconnecting. Your SOS still works' };
+    return { key: 'no-signal', tone: 'yellow', icon: 'wifioff', title: 'No signal', subtitle: 'Reconnecting. SOS delivery may be delayed.' };
   }
   if (!own) {
     return { key: 'no-fix', tone: 'white', icon: 'gps', title: 'Finding you', subtitle: 'Waiting for a GPS fix' };
@@ -358,4 +356,20 @@ export function staleRider(riders: ReadonlyMap<string, RiderEntry>, selfId: stri
     if (!best || ageS < best.ageS) best = { riderId: id, ageS };
   });
   return best;
+}
+
+/** Native region events contain [longitude, latitude] corners. */
+export function regionBounds(corners: unknown) {
+  if (!Array.isArray(corners) || corners.length < 2) return null;
+  let west = 180, east = -180, south = 90, north = -90;
+  for (const point of corners) {
+    if (!Array.isArray(point)) return null;
+    const [lng, lat] = point;
+    if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    west = Math.min(west, lng);
+    east = Math.max(east, lng);
+    south = Math.min(south, lat);
+    north = Math.max(north, lat);
+  }
+  return west < east && south < north && east - west <= 180 ? { west, east, south, north } : null;
 }

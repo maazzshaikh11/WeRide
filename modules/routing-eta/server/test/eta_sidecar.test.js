@@ -85,6 +85,18 @@ test('passes the six features to the sidecar (echoed as 3×distance)', async () 
   }
 });
 
+test('long-distance routes skip the short-trip model even when it returns 48 minutes', async () => {
+  let calls = 0;
+  const { server, url } = await startFakeSidecar(() => { calls++; return { status: 200, body: { eta: 48 } }; });
+  process.env.ETA_SIDECAR_URL = url;
+  try {
+    const result = await predictEtaWithSource([2258.99, 0, 14, 1, 0, 40]);
+    assert.equal(result.source, 'heuristic');
+    assert.ok(result.eta > 3000);
+    assert.equal(calls, 0);
+  } finally { server.close(); }
+});
+
 test('malformed / non-finite / out-of-range / non-200 responses fall back (heuristic)', async () => {
   const cases = [
     { name: 'string eta', reply: () => ({ status: 200, body: { eta: 'nope' } }) },
@@ -142,10 +154,43 @@ const base = {
   avoid_hazard_types: [],
 };
 
+test('long routes and alternatives use their own road durations instead of the short-trip model', async () => {
+  delete process.env.ETA_PRIORITY;
+  process.env.MAPBOX_ACCESS_TOKEN = 'pk.test';
+  const { server, url } = await startFakeSidecar(() => ({ status: 200, body: { eta: 48 } }));
+  process.env.ETA_SIDECAR_URL = url;
+  mockMapbox([
+    { distance: 2258990, duration: 160200, geometry: { coordinates: [[72.8, 19.0], [73.1, 19.2]] }, legs: [] },
+    { distance: 2300000, duration: 180000, geometry: { coordinates: [[72.8, 19.0], [73.2, 19.3]] }, legs: [] },
+  ]);
+  try {
+    const res = await runRoute(base);
+    assert.equal(res.status_code, 200);
+    assert.equal(res.data.eta_source, 'mapbox');
+    assert.equal(res.data.eta_minutes, 2670);
+    assert.equal(res.data.alternatives[0].eta_minutes, 2670);
+    assert.equal(res.data.alternatives[1].eta_minutes, 3000);
+  } finally { server.close(); }
+});
+
+test('long route without road duration uses distance-based fallback, not the short-trip model', async () => {
+  delete process.env.ETA_PRIORITY;
+  process.env.MAPBOX_ACCESS_TOKEN = 'pk.test';
+  const { server, url } = await startFakeSidecar(() => ({ status: 200, body: { eta: 48 } }));
+  process.env.ETA_SIDECAR_URL = url;
+  mockMapbox([{ distance: 2258990, geometry: { coordinates: [[72.8, 19.0], [73.1, 19.2]] }, legs: [] }]);
+  try {
+    const res = await runRoute(base);
+    assert.equal(res.status_code, 200);
+    assert.equal(res.data.eta_source, 'heuristic');
+    assert.ok(res.data.eta_minutes > 3000);
+  } finally { server.close(); }
+});
+
 test('default (model priority): model drives eta_minutes; Mapbox duration preserved separately', async () => {
   delete process.env.ETA_PRIORITY; // default = model
   process.env.MAPBOX_ACCESS_TOKEN = 'pk.test';
-  const { server, url } = await startFakeSidecar(() => ({ status: 200, body: { eta: 7 } }));
+  const { server, url } = await startFakeSidecar(() => ({ status: 200, body: { eta: 35 } }));
   process.env.ETA_SIDECAR_URL = url;
   const route = {
     distance: 90000,
@@ -158,12 +203,31 @@ test('default (model priority): model drives eta_minutes; Mapbox duration preser
     const res = await runRoute(base);
     assert.equal(res.status_code, 200);
     assert.equal(res.data.eta_source, 'model');       // model is the ETA
-    assert.equal(res.data.eta_minutes, 7);
-    assert.equal(res.data.ml_eta_minutes, 7);
+    assert.equal(res.data.eta_minutes, 35);
+    assert.equal(res.data.ml_eta_minutes, 35);
     assert.equal(res.data.road_duration_min, 50);     // Mapbox duration kept, not discarded
   } finally {
     server.close();
   }
+});
+
+test('each alternative independently falls back to its road ETA when the model differs by 2x', async () => {
+  delete process.env.ETA_PRIORITY;
+  process.env.MAPBOX_ACCESS_TOKEN = 'pk.test';
+  const { server, url } = await startFakeSidecar((req, body) => ({ status: 200, body: { eta: body.distance_km === 30 ? 10 : 55 } }));
+  process.env.ETA_SIDECAR_URL = url;
+  mockMapbox([
+    { distance: 30000, duration: 3000, geometry: { coordinates: [[72.8, 19.0], [73.1, 19.2]] }, legs: [] },
+    { distance: 40000, duration: 3600, geometry: { coordinates: [[72.8, 19.0], [73.2, 19.3]] }, legs: [] },
+  ]);
+  try {
+    const res = await runRoute(base);
+    assert.equal(res.data.eta_minutes, 50);
+    assert.equal(res.data.eta_source, 'mapbox');
+    assert.equal(res.data.alternatives[0].eta_minutes, 50);
+    assert.equal(res.data.alternatives[1].eta_minutes, 55);
+    assert.equal(res.data.alternatives[1].eta_source, 'model');
+  } finally { server.close(); }
 });
 
 test('ETA_PRIORITY=mapbox: Mapbox road duration becomes eta_minutes', async () => {

@@ -2,6 +2,8 @@
  * authService: phone sign-in (Firebase signInWithPhoneNumber), error mapping, email auth, sign out.
  */
 const mockConfirm = jest.fn();
+const mockCredential = jest.fn();
+const mockSignInCredential = jest.fn();
 const mockSignInWithPhoneNumber = jest.fn();
 const mockSignOut = jest.fn();
 const mockSignInEmail = jest.fn();
@@ -10,7 +12,8 @@ let mockCurrentUser: { phoneNumber?: string | null } | null = null;
 
 jest.mock('@react-native-firebase/auth', () => ({
   __esModule: true,
-  default: () => ({
+  default: Object.assign(() => ({
+    signInWithCredential: (...args: unknown[]) => mockSignInCredential(...args),
     get currentUser() {
       return mockCurrentUser;
     },
@@ -18,7 +21,7 @@ jest.mock('@react-native-firebase/auth', () => ({
     signOut: (...a: unknown[]) => mockSignOut(...a),
     signInWithEmailAndPassword: (...a: unknown[]) => mockSignInEmail(...a),
     createUserWithEmailAndPassword: (...a: unknown[]) => mockCreateEmail(...a),
-  }),
+  }), { PhoneAuthProvider: { credential: (...args: unknown[]) => mockCredential(...args) } }),
 }));
 
 import {
@@ -40,9 +43,27 @@ beforeEach(async () => {
 describe('startPhoneSignIn', () => {
   it('sends the SMS for a valid E.164 number and remembers the number', async () => {
     await startPhoneSignIn('+919876543210');
-    expect(mockSignInWithPhoneNumber).toHaveBeenCalledWith('+919876543210');
+    expect(mockSignInWithPhoneNumber).toHaveBeenCalledWith('+919876543210', false);
     expect(hasPendingPhoneSignIn()).toBe(true);
     expect(pendingPhoneNumber()).toBe('+919876543210');
+  });
+
+  it('can verify a delayed original SMS after a failed resend', async () => {
+    mockSignInWithPhoneNumber.mockResolvedValueOnce({ verificationId: 'original', confirm: mockConfirm });
+    mockCredential.mockReturnValue('credential');
+    mockSignInCredential.mockResolvedValue({ user: { uid: 'u1' } });
+    await startPhoneSignIn('+919876543210');
+    mockSignInWithPhoneNumber.mockRejectedValueOnce(fbError('auth/network-request-failed'));
+    await expect(startPhoneSignIn('+919876543210', true)).rejects.toMatchObject({ kind: 'network' });
+    await expect(confirmPhoneCode('123456')).resolves.toEqual({ uid: 'u1', phone: '+919876543210' });
+    expect(mockCredential).toHaveBeenCalledWith('original', '123456');
+    expect(mockSignInCredential).toHaveBeenCalledWith('credential');
+    expect(mockConfirm).not.toHaveBeenCalled();
+  });
+
+  it('requests a fresh SMS when resending', async () => {
+    await startPhoneSignIn('+919876543210', true);
+    expect(mockSignInWithPhoneNumber).toHaveBeenCalledWith('+919876543210', true);
   });
 
   it.each(['9876543210', '+91 98765 43210', '+0123456789', '', '+91abc', '+12345'])('rejects %p as invalid-phone without calling Firebase', async (n) => {

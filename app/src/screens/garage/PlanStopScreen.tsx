@@ -17,7 +17,7 @@ import StepHeader from './parts/StepHeader';
 type Props = StackScreenProps<RootStackParamList, 'PlanStop'>;
 type Search = { status: 'idle' | 'loading' | 'done' | 'error'; query: string };
 
-const DEBOUNCE_MS = 400;
+const DEBOUNCE_MS = 800;
 
 export default function PlanStopScreen({ navigation }: Props) {
   const { colors, type } = useTheme();
@@ -48,6 +48,7 @@ export default function PlanStopScreen({ navigation }: Props) {
       setSearch({ status: 'idle', query: q });
       return undefined;
     }
+    setResults([]);
     setSearch({ status: 'loading', query: q });
     let cancelled = false;
     const timer = setTimeout(async () => {
@@ -58,7 +59,7 @@ export default function PlanStopScreen({ navigation }: Props) {
         const draft = usePlanDraftStore.getState();
         const near = draft.destination ?? draft.start;
         const path = draft.route ? pairsToPoints(draft.route.path_points) : undefined;
-        const r = await geocodeSearchStrict(q, 6, {
+        const r = await geocodeSearchStrict(q, 60, {
           proximity: near ? { lat: near.lat, lng: near.lng } : undefined,
           path,
         });
@@ -129,6 +130,8 @@ export default function PlanStopScreen({ navigation }: Props) {
             <Text style={type.sm} accessibilityLiveRegion="polite" testID="stop-search-empty">{`No places found for “${search.query}”.`}</Text>
           ) : null}
           {results.length > 0 ? (
+            <>
+            {results.length >= 60 ? <Text style={[type.sm, { marginBottom: 10 }]}>Showing up to 60 stops along your route.</Text> : null}
             <List>
               {results.map((r, i) => {
                 const [head, ...rest] = r.label.split(',');
@@ -146,6 +149,7 @@ export default function PlanStopScreen({ navigation }: Props) {
                 );
               })}
             </List>
+            </>
           ) : null}
         </>
       ) : (

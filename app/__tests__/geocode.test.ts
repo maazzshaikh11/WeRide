@@ -61,6 +61,53 @@ describe('geocode', () => {
     expect(mockFetch.mock.calls.some((c) => String(c[0]).includes('overpass'))).toBe(true);
   });
 
+  test('fuel search includes mapped areas but excludes stops outside the route ends or corridor', async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes('overpass')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ elements: [
+        { type: 'way', center: { lat: 19.15, lon: 72.95 }, tags: { name: 'Later pump' } },
+        { type: 'node', lat: 19.05, lon: 72.85, tags: { name: 'Earlier pump' } },
+        { type: 'node', lat: 18.99, lon: 72.79, tags: { name: 'Before start' } },
+        { type: 'node', lat: 19.21, lon: 73.01, tags: { name: 'After end' } },
+        { type: 'node', lat: 19.10, lon: 73.2, tags: { name: 'Far away' } },
+      ] }) });
+      return Promise.resolve(ok([]));
+    });
+    const result = await geocodeSearchStrict('petrol pump', 60, { path: [{ lat: 19, lng: 72.8 }, { lat: 19.2, lng: 73 }] });
+    expect(result.map((r) => r.label)).toEqual(['Earlier pump', 'Later pump']);
+    expect(decodeURIComponent(mockFetch.mock.calls[0][0])).toContain('nwr["amenity"="fuel"](around:5000');
+  });
+
+  test('category provider failures are reported as unavailable rather than no results', async () => {
+    mockFetch.mockResolvedValue({ ok: false, status: 503, json: async () => ({}) });
+    await expect(geocodeSearchStrict('cafe', 60, { path: [{ lat: 19, lng: 72.8 }, { lat: 19.2, lng: 73 }] })).rejects.toThrow('unavailable');
+  });
+
+  test('bounded category results are spread from the start to the destination', async () => {
+    mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ elements: Array.from({ length: 10 }, (_, i) => ({
+      lat: 19 + (i + 1) * 0.01, lon: 72.8 + (i + 1) * 0.01, tags: { name: `Pump ${i + 1}` },
+    })) }) });
+    const result = await geocodeSearchStrict('petrol pump', 3, { path: [{ lat: 19, lng: 72.8 }, { lat: 19.2, lng: 73 }] });
+    expect(result.map((r) => r.label)).toEqual(['Pump 1', 'Pump 6', 'Pump 10']);
+  });
+
+  test('Google route search returns only stops within the selected route', async () => {
+    setGoogleMapsKey('test-google-key');
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes('places.googleapis.com')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ places: [
+        { displayName: { text: 'On route' }, location: { latitude: 19.1, longitude: 72.9 } },
+        { displayName: { text: 'Beyond destination' }, location: { latitude: 19.21, longitude: 73.01 } },
+      ] }) });
+      throw new Error('Unexpected provider');
+    });
+    try {
+      const result = await geocodeSearchStrict('petrol pump', 60, { path: [{ lat: 19, lng: 72.8 }, { lat: 19.2, lng: 73 }] });
+      expect(result.map((r) => r.label)).toEqual(['On route']);
+      const request = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(request.searchAlongRouteParameters.polyline.encodedPolyline).toBeTruthy();
+      expect(request.maxResultCount).toBe(20);
+    } finally { setGoogleMapsKey(null); }
+  });
+
   test('strict: no features resolves to [] (a real "no results")', async () => {
     mockFetch.mockResolvedValue(ok([]));
     await expect(geocodeSearchStrict('zzzzzz')).resolves.toEqual([]);

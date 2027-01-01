@@ -7,7 +7,7 @@
  * 323-km-on-a-30-km-ride class of bug: a stale or foreign route object looks
  * real but never changes.
  */
-import { distanceAlongPathKm, distanceToSegmentM, distanceToPathM, pairsToPoints, pathLengthM } from './routeGeo';
+import { preparedRoute, distanceToSegmentM } from './routeGeo';
 import type { LatLng } from './mapFit';
 import type { TurnStep } from '../models/routeResponse';
 
@@ -24,17 +24,6 @@ export interface RouteProgress {
 
 // Route responses replace their path array on reroute. Reuse the immutable
 // geometry across GPS updates, as the turn-guide cache below already does.
-const progressPathCache = new WeakMap<number[][], { path: LatLng[]; totalKm: number }>();
-
-function progressPath(pathPairs: number[][]): { path: LatLng[]; totalKm: number } {
-  const cached = progressPathCache.get(pathPairs);
-  if (cached) return cached;
-  const path = pairsToPoints(pathPairs);
-  const prepared = { path, totalKm: pathLengthM(path) / 1000 };
-  progressPathCache.set(pathPairs, prepared);
-  return prepared;
-}
-
 /**
  * Progress along a contract-order [[lat,lng],…] path from `pos`. Returns null
  * when there is no usable path or no position — callers show dashes, never a
@@ -64,10 +53,10 @@ export function routeProgress(
   steps?: readonly TurnStep[] | null,
 ): RouteProgress | null {
   if (!pathPairs || !pos) return null;
-  const { path, totalKm } = progressPath(pathPairs);
+  const { path, totalKm, index } = preparedRoute(pathPairs);
   if (path.length < 2) return null;
   if (!(totalKm > 0)) return null;
-  const along = distanceAlongPathKm(path, pos);
+  const along = (index.nearest(pos)?.alongM ?? 0) / 1000;
   const coveredKm = along == null || !Number.isFinite(along) ? 0 : Math.max(0, Math.min(totalKm, along));
   const remainingKm = Math.max(0, totalKm - coveredKm);
   // B1: prefer the SERVER's per-step drive times for the part still ahead. The
@@ -103,26 +92,28 @@ export interface TurnGuide {
 
 const TURN_NOW_M = 30;
 type PreparedTurn = { step: TurnStep; alongM: number; angleDeg: number | null; incoming: number | null; outgoing: number | null };
-const turnCache = new WeakMap<number[][], WeakMap<readonly TurnStep[], { path: LatLng[]; turns: PreparedTurn[] }>>();
+const turnCache = new WeakMap<number[][], WeakMap<readonly TurnStep[], { index: ReturnType<typeof preparedRoute>['index']; turns: PreparedTurn[] }>>();
 
 /** Maneuver geometry changes only when the route or its steps change, not per GPS fix. */
-function prepareTurns(pathPairs: number[][], steps: readonly TurnStep[]): { path: LatLng[]; turns: PreparedTurn[] } {
+function prepareTurns(pathPairs: number[][], steps: readonly TurnStep[]): { index: ReturnType<typeof preparedRoute>['index']; turns: PreparedTurn[] } {
   let bySteps = turnCache.get(pathPairs);
   if (!bySteps) { bySteps = new WeakMap(); turnCache.set(pathPairs, bySteps); }
   const cached = bySteps.get(steps);
   if (cached) return cached;
-  const path = pairsToPoints(pathPairs);
+  const { path, index } = preparedRoute(pathPairs);
   const turns: PreparedTurn[] = [];
   for (const step of steps) {
     if (step.maneuverType === 'depart') continue;
-    const alongKm = distanceAlongPathKm(path, { lat: step.lat, lng: step.lng });
-    if (alongKm == null) continue;
-    const angleDeg = turnAngleAt(path, { lat: step.lat, lng: step.lng });
-    const joint = angleDeg == null ? -1 : nearestSegment(path, { lat: step.lat, lng: step.lng }) + 1;
+    const nearest = index.nearest({ lat: step.lat, lng: step.lng });
+    if (!nearest) continue;
+    const joint = nearest.index + 1;
     const valid = joint >= 1 && joint <= path.length - 2;
-    turns.push({ step, alongM: alongKm * 1000, angleDeg, incoming: valid ? bearingOf(path[joint - 1], path[joint]) : null, outgoing: valid ? bearingOf(path[joint], path[joint + 1]) : null });
+    const incoming = valid ? bearingOf(path[joint - 1], path[joint]) : null;
+    const outgoing = valid ? bearingOf(path[joint], path[joint + 1]) : null;
+    const angleDeg = incoming != null && outgoing != null ? angleBetween(outgoing, incoming) : null;
+    turns.push({ step, alongM: nearest.alongM, angleDeg, incoming, outgoing });
   }
-  const prepared = { path, turns };
+  const prepared = { index, turns };
   bySteps.set(steps, prepared);
   return prepared;
 }
@@ -208,6 +199,11 @@ export function turnAngleAt(path: LatLng[] | null | undefined, p: { lat: number;
  * the step's exit). Without it a rider on a parallel road can be shown an old
  * turn — the "it says turn left when I have to turn right" bug.
  */
+/** GPS heading is unreliable at rest and walking speed. */
+export function navigationHeading(speedMps: number, headingDeg: number): number | null {
+  return Number.isFinite(speedMps) && speedMps >= 3 && Number.isFinite(headingDeg) ? headingDeg : null;
+}
+
 export function nextTurn(
   pathPairs: number[][] | null | undefined,
   pos: { lat: number; lng: number } | null | undefined,
@@ -215,10 +211,10 @@ export function nextTurn(
   headingDeg?: number | null,
 ): TurnGuide | null {
   if (!pathPairs || pathPairs.length < 2 || !pos || !steps || steps.length === 0) return null;
-  const { path, turns } = prepareTurns(pathPairs, steps);
-  const coveredKm = distanceAlongPathKm(path, pos);
-  if (coveredKm == null) return null;
-  const coveredM = coveredKm * 1000;
+  const { index, turns } = prepareTurns(pathPairs, steps);
+  const projection = index.nearest(pos);
+  if (!projection) return null;
+  const coveredM = projection.alongM;
   const heading = headingDeg != null && Number.isFinite(headingDeg) ? ((headingDeg % 360) + 360) % 360 : null;
 
   let best: TurnGuide | null = null;
@@ -321,9 +317,7 @@ export function deviationFromPath(
   pos: { lat: number; lng: number } | null | undefined,
 ): number | null {
   if (!pathPairs || pathPairs.length < 2 || !pos) return null;
-  const path = pairsToPoints(pathPairs);
-  if (path.length < 2) return null;
-  return distanceToPathM(pos, path);
+  return preparedRoute(pathPairs).index.nearest(pos)?.offM ?? null;
 }
 
 export interface OffRouteWatcher {

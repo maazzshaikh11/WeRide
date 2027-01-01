@@ -20,6 +20,7 @@ export function RiderStrip({
   onFocus,
   memberIds,
   units = 'km',
+  mapScheme,
   testID = 'rider-strip',
 }: {
   entries: StripEntry[];
@@ -27,6 +28,7 @@ export function RiderStrip({
   onFocus: (riderId: string) => void;
   memberIds?: readonly string[] | null;
   units?: Units;
+  mapScheme?: 'light' | 'dark';
   testID?: string;
 }): React.ReactElement | null {
   const { colors } = useTheme();
@@ -51,7 +53,7 @@ export function RiderStrip({
             <View style={[styles.avatar, { backgroundColor: fill }]}>
               <Text style={[styles.initials, { color: ink }]} maxFontSizeMultiplier={1.4}>{initials || '·'}</Text>
             </View>
-            <Text style={[styles.gap, { color: colors.ink }]} maxFontSizeMultiplier={1.4} numberOfLines={1}>{gap}</Text>
+            <Text style={[styles.gap, { color: (mapScheme ?? colors.scheme) === 'dark' ? '#FFFFFF' : '#000000' }]} maxFontSizeMultiplier={1.4} numberOfLines={1}>{gap}</Text>
           </>
         );
         if (!canFocus) {

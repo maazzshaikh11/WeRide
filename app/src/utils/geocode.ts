@@ -1,12 +1,9 @@
 /**
  * Place search + POI lookup.
  *
- * Forward search is multi-source: Google Places first when a Maps API key is
- * configured (its India place names match the Google Maps app riders expect),
- * then — only when it matched nothing — OpenStreetMap's Photon and Nominatim,
- * which carry far better India POI coverage (colleges, hospitals, shops) and add
- * fuzzy matching. Every source is biased to a proximity point when the caller
- * has one.
+ * General place search uses the Ola geocoder, then Photon and Nominatim.
+ * Route category search uses Google Places when configured, with Overpass as
+ * an independent fallback. Every result is checked against the selected route.
  *
  * There is no Mapbox data API here: the app's Mapbox token only renders the map
  * (see MapScreen). Roads come from Ola through the routing server, place names
@@ -22,8 +19,9 @@
  * "add a stop" only offers places that are actually between the two ends.
  */
 import { ROUTING_BASE_URL } from '../services/endpoints';
+import { GOOGLE_MAPS_API_KEY } from '@env';
 import { authedFetch } from '../services/idToken';
-import { distanceAlongPathKm, distanceToPathM } from './routeGeo';
+import { distanceAlongPathKm, distanceToPathM, distanceToSegmentM, isWithinPathEndpoints } from './routeGeo';
 
 export interface GeoResult {
   label: string;
@@ -46,8 +44,6 @@ const REQUEST_TIMEOUT_MS = 12_000;
 const OVERPASS_TIMEOUT_MS = 20_000;
 /** "On the way" = within this distance of the route polyline. */
 const ROUTE_CORRIDOR_M = 5000;
-/** A search along a route fans out over this many evenly spaced points on it. */
-const ROUTE_ANCHORS = 5;
 
 async function getJson(url: string, timeoutMs: number = REQUEST_TIMEOUT_MS): Promise<any | null> {
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -64,7 +60,7 @@ async function getJson(url: string, timeoutMs: number = REQUEST_TIMEOUT_MS): Pro
 // ---------------------------------------------------------------- Google
 
 /**
- * Google Places + Geocoding — dormant reference provider (no key ships in the app).
+ * Google Places route search. The key must be restricted to this Android app.
  * Riders compare place names against the Google Maps app, so this is the
  * primary forward source when configured; Mapbox/OSM stay as fallback.
  *
@@ -74,7 +70,7 @@ async function getJson(url: string, timeoutMs: number = REQUEST_TIMEOUT_MS): Pro
  */
 const GOOGLE_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
 const GOOGLE_GEOCODE_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
-const GOOGLE_FIELD_MASK = 'places.displayName,places.formattedAddress,places.location';
+const GOOGLE_FIELD_MASK = 'places.displayName,places.formattedAddress,places.location,nextPageToken';
 const ANDROID_PACKAGE = 'com.weride';
 /** SHA-1 of the debug / release signing certificates, uppercase, no colons. */
 const ANDROID_CERT = {
@@ -83,11 +79,10 @@ const ANDROID_CERT = {
 };
 
 /**
- * No Google key ships in the app: search/reverse go through the server (Ola) or
- * OSM. The Google provider below is dormant; tests install a key with
- * setGoogleMapsKey() to exercise it.
+ * The restricted client key is supplied by the local build configuration;
+ * tests can replace it with setGoogleMapsKey().
  */
-let googleKey: string | null = null;
+let googleKey: string | null = GOOGLE_MAPS_API_KEY?.trim() || null;
 
 export function setGoogleMapsKey(key: string | null): void {
   googleKey = key && key.trim() ? key.trim() : null;
@@ -158,15 +153,41 @@ async function googleForward(q: string, limit: number, proximity?: { lat: number
   return parseGoogle(json);
 }
 
-/**
- * Search along a route: one call per anchor (start → end), merged, so a long ride
- * is covered end to end instead of only around the destination. Google has no
- * "along a route" mode — the corridor cut happens on the results (see alongRoute).
- * shortcut: anchors are the polyline's own points, so a sparse straight-line path gets 2 circles.
- */
+/** Search Google's route corridor; still filter returned places against the route locally. */
 async function googleAlongPath(q: string, limit: number, path: { lat: number; lng: number }[]): Promise<GeoResult[]> {
-  const waves = await Promise.all(samplePath(path, ROUTE_ANCHORS).map((a) => googleForward(q, limit, a)));
-  return dedupe(waves.flat());
+  const body: Record<string, unknown> = {
+    textQuery: q,
+    maxResultCount: Math.min(20, Math.max(1, limit)),
+    searchAlongRouteParameters: { polyline: { encodedPolyline: encodePolyline(path) } },
+  };
+  const results: GeoResult[] = [];
+  for (let page = 0; page < 3 && results.length < limit; page++) {
+    const json = await googleFetch(GOOGLE_SEARCH_URL, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': googleKey ?? '', 'X-Goog-FieldMask': GOOGLE_FIELD_MASK },
+      body: JSON.stringify(body),
+    });
+    results.push(...parseGoogle(json));
+    if (!json?.nextPageToken) break;
+    body.pageToken = json.nextPageToken;
+  }
+  return dedupe(results);
+}
+
+/** Standard precision-5 encoded polyline accepted by Google Places. */
+function encodePolyline(path: { lat: number; lng: number }[]): string {
+  let prevLat = 0, prevLng = 0, encoded = '';
+  const encode = (delta: number): string => {
+    let value = delta < 0 ? ~(delta << 1) : delta << 1;
+    let out = '';
+    while (value >= 0x20) { out += String.fromCharCode((0x20 | (value & 0x1f)) + 63); value >>= 5; }
+    return out + String.fromCharCode(value + 63);
+  };
+  for (const p of path) {
+    const lat = Math.round(p.lat * 1e5), lng = Math.round(p.lng * 1e5);
+    encoded += encode(lat - prevLat) + encode(lng - prevLng);
+    prevLat = lat; prevLng = lng;
+  }
+  return encoded;
 }
 
 /** Most specific useful label ("Bandra West"), mirroring the Mapbox reverse. */
@@ -239,24 +260,13 @@ function poiAmenity(q: string): 'fuel' | 'cafe' | null {
   return null;
 }
 
-/** Evenly spaced sample points along the polyline (at least the endpoints). */
-function samplePath(path: { lat: number; lng: number }[], max = 6): { lat: number; lng: number }[] {
-  if (path.length <= max) return path;
-  const out: { lat: number; lng: number }[] = [];
-  for (let i = 0; i < max; i++) out.push(path[Math.round((i * (path.length - 1)) / (max - 1))]);
-  return out;
-}
-
-function overpassQuery(amenity: string, points: { lat: number; lng: number }[], limit: number): string {
-  // A single bounding box over the sampled path: one cheap statement.
-  // (`around:` per point or `out center` make Overpass time out — verified.)
-  const lats = points.map((p) => p.lat);
-  const lngs = points.map((p) => p.lng);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs);
-  const maxLng = Math.max(...lngs);
-  return `[out:json][timeout:25];node["amenity"="${amenity}"](${minLat.toFixed(5)},${minLng.toFixed(5)},${maxLat.toFixed(5)},${maxLng.toFixed(5)});out ${limit * 4};`;
+function overpassQuery(amenity: string, points: { lat: number; lng: number }[]): string {
+  const coords = points.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(',');
+  const around = `(around:${ROUTE_CORRIDOR_M},${coords})`;
+  const selects = amenity === 'cafe'
+    ? `(nwr["amenity"="cafe"]${around};nwr["shop"="tea"]${around};nwr["amenity"="fast_food"]["name"~"chai|tea",i]${around};);`
+    : `nwr["amenity"="fuel"]${around};`;
+  return `[out:json][timeout:18];${selects}out center;`;
 }
 
 function parseOverpass(json: any, amenity: string, fallback: string): GeoResult[] {
@@ -265,31 +275,58 @@ function parseOverpass(json: any, amenity: string, fallback: string): GeoResult[
       const name = e.tags?.name ?? e.tags?.brand ?? e.tags?.operator;
       return {
         label: typeof name === 'string' && name.trim() ? name : fallback,
-        lat: Number(e.lat),
-        lng: Number(e.lon),
+        lat: Number(e.lat ?? e.center?.lat),
+        lng: Number(e.lon ?? e.center?.lon),
       };
     })
     .filter((r: GeoResult) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
 }
 
-async function overpassAlongPath(q: string, path: { lat: number; lng: number }[], limit: number): Promise<GeoResult[]> {
+async function overpassAlongPath(q: string, path: { lat: number; lng: number }[]): Promise<GeoResult[]> {
   const amenity = poiAmenity(q);
   if (!amenity || path.length < 2) return [];
   const fallback = amenity === 'fuel' ? 'Fuel station' : 'Cafe';
-  const query = overpassQuery(amenity, samplePath(path), limit);
-  // The public Overpass instance is flaky (transient timeouts / 504s) — try a
-  // mirror before giving up, with a short pause so a busy instance can catch up.
-  for (const base of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
-    try {
-      const json = await getJson(`${base}?data=${encodeURIComponent(query)}`, OVERPASS_TIMEOUT_MS);
-      const hits = dedupe(parseOverpass(json, amenity, fallback));
-      if (hits.length) return hits.slice(0, limit * 2);
-    } catch {
-      // try the next mirror
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1_200));
+  // Keep the route shape (not an enormous start-to-end bounding box), while
+  // bounding the query size and work done on the JS thread.
+  let tolerance = 150;
+  let simplified = simplifyPath(path, tolerance);
+  while (simplified.length > 160 && tolerance < 600) {
+    tolerance *= 2;
+    simplified = simplifyPath(path, tolerance);
   }
-  return [];
+  const chunkSize = Math.max(2, Math.ceil((simplified.length - 1) / 4) + 1);
+  const chunks: typeof path[] = [];
+  for (let i = 0; i < simplified.length - 1; i += chunkSize - 1) chunks.push(simplified.slice(i, i + chunkSize));
+  const waves = await Promise.allSettled(chunks.map(async (chunk) => {
+    const query = overpassQuery(amenity, chunk);
+    for (const base of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+      try {
+        const body = await getJson(`${base}?data=${encodeURIComponent(query)}`, OVERPASS_TIMEOUT_MS);
+        if (!Array.isArray(body?.elements) || body?.remark) throw new Error('Incomplete route stop response');
+        return parseOverpass(body, amenity, fallback);
+      } catch { /* try the mirror */ }
+    }
+    throw new Error('Route stop search unavailable');
+  }));
+  if (waves.some((w) => w.status === 'rejected')) throw new Error('Route stop search unavailable');
+  return dedupe(waves.flatMap((w) => w.status === 'fulfilled' ? w.value : []));
+}
+
+/** Iterative Douglas–Peucker simplification preserves bends without recursion. */
+function simplifyPath(path: { lat: number; lng: number }[], tolerance: number): typeof path {
+  if (path.length <= 2) return path;
+  const keep = new Set([0, path.length - 1]);
+  const stack: [number, number][] = [[0, path.length - 1]];
+  while (stack.length) {
+    const [first, last] = stack.pop()!;
+    let max = tolerance, index = -1;
+    for (let i = first + 1; i < last; i++) {
+      const d = distanceToSegmentM(path[i], path[first], path[last]);
+      if (d > max) { max = d; index = i; }
+    }
+    if (index >= 0) { keep.add(index); stack.push([first, index], [index, last]); }
+  }
+  return [...keep].sort((a, b) => a - b).map((i) => path[i]);
 }
 
 // ---------------------------------------------------------------- merge
@@ -311,8 +348,10 @@ function dedupe(results: GeoResult[]): GeoResult[] {
 /** Places actually on the way, listed in the order the rider reaches them. */
 function alongRoute(results: GeoResult[], path: { lat: number; lng: number }[]): GeoResult[] {
   return results
-    .filter((r) => distanceToPathM(r, path) <= ROUTE_CORRIDOR_M)
-    .sort((a, b) => (distanceAlongPathKm(path, a) ?? 0) - (distanceAlongPathKm(path, b) ?? 0));
+    .filter((r) => distanceToPathM(r, path) <= ROUTE_CORRIDOR_M && isWithinPathEndpoints(r, path))
+    .map((place) => ({ place, along: distanceAlongPathKm(path, place) ?? 0 }))
+    .sort((a, b) => a.along - b.along)
+    .map(({ place }) => place);
 }
 
 /**
@@ -369,6 +408,26 @@ export async function geocodeSearchStrict(query: string, limit = 5, opts?: Geoco
   const path = opts?.path && opts.path.length >= 2 ? opts.path : null;
   const onRoute = (results: GeoResult[]) => (path ? alongRoute(results, path) : results);
 
+  // Categories need route-wide POIs, not five destination-biased geocoding hits.
+  if (path && poiAmenity(q)) {
+    if (googleKey) {
+      try {
+        const google = onRoute(await googleAlongPath(q, limit, path));
+        if (google.length) return google.slice(0, limit);
+      } catch { /* Google unavailable: try the independent OSM provider. */ }
+    }
+    try {
+      const matches = onRoute(await overpassAlongPath(q, path));
+      // Spread the bounded list over the entire route, not just the first city.
+      if (matches.length <= limit) return matches;
+      if (limit <= 1) return matches.slice(0, limit);
+      return Array.from({ length: limit }, (_, i) => matches[Math.round(i * (matches.length - 1) / (limit - 1))]);
+    } catch {
+      // Category provider failure is not proof there are no places.
+      throw new Error('Route stop search unavailable');
+    }
+  }
+
   // F3: Ola through the server first — the provider whose results the map shows.
   try {
     const hits = await olaServerSearch(q, limit, opts?.proximity);
@@ -383,10 +442,6 @@ export async function geocodeSearchStrict(query: string, limit = 5, opts?: Geoco
   // Category along a route (no Google key, or Google had nothing on it): the real
   // POIs around the polyline, best-effort. The bounding box Overpass returns is
   // loose, so the corridor cut above is what makes these results "on the way".
-  if (path && poiAmenity(q)) {
-    const pois = onRoute(await overpassAlongPath(q, path, limit));
-    if (pois.length) return pois.slice(0, limit);
-  }
 
   // Google had nothing: ask OSM (Photon for fuzzy names, Nominatim as a second opinion).
   // One of them failing is fine (the other answers); both failing means the search
@@ -464,9 +519,8 @@ export async function reverseGeocode(lat: number, lng: number): Promise<string |
 
 
 /**
- * The Google paths above are kept for reference and for any future opt-in switch.
- * They are deliberately NOT called by the map's search/reverse path (F3). Exporting
- * them here keeps them in the build and documents that they are dormant.
+ * Google forward/reverse helpers remain available for reference; route category
+ * search uses the same adapter and an encoded route polyline.
  */
 export const googleProviderForReference = {
   forward: googleForward,

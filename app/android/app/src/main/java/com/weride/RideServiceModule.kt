@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.modules.core.DeviceEventManagerModule
 
 /**
  * RideService — the foreground service that keeps a ride alive while the app is in the background.
@@ -91,6 +92,10 @@ class RideService : Service() {
  */
 class RideServiceModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
+  init {
+    instance = this
+  }
+
   override fun getName() = "WeRideRideService"
 
   @ReactMethod
@@ -118,6 +123,39 @@ class RideServiceModule(reactContext: ReactApplicationContext) : ReactContextBas
       context.stopService(Intent(context, RideService::class.java))
     } catch (e: Exception) {
       android.util.Log.w("WeRideRideService", "could not stop the ride service: ${e.message}")
+    }
+  }
+
+  /** JS turns this on only while the Live map of a live ride is focused. */
+  @ReactMethod
+  fun setRideActive(active: Boolean) {
+    MainActivity.setRideActive(active)
+  }
+
+  override fun invalidate() {
+    MainActivity.setRideActive(false)
+    if (instance === this) instance = null
+    super.invalidate()
+  }
+
+  private fun emitPiPChanged(isInPiP: Boolean) {
+    try {
+      reactApplicationContext
+        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit(PIP_EVENT, isInPiP)
+    } catch (e: Exception) {
+      android.util.Log.w("WeRidePiP", "could not emit PiP state: ${e.message}")
+    }
+  }
+
+  companion object {
+    private const val PIP_EVENT = "WeRideRidePiP"
+
+    @Volatile
+    private var instance: RideServiceModule? = null
+
+    fun notifyPiPChanged(isInPiP: Boolean) {
+      instance?.emitPiPChanged(isInPiP)
     }
   }
 }

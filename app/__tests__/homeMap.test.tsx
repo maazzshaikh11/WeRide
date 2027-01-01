@@ -4,6 +4,28 @@ import { act, create } from 'react-test-renderer';
 import HomeMap, { type HomeMapHandle } from '../src/screens/garage/parts/HomeMap';
 
 describe('home map', () => {
+  it('opens an overview without a fix and centers once when GPS becomes available', async () => {
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+    let tree!: ReturnType<typeof create>;
+    const retry = jest.fn();
+    await act(async () => {
+      tree = create(<HomeMap focused position={null} onRetry={retry} />);
+    });
+    const camera = () => tree.root.findByType('Camera' as any);
+    const overview = camera();
+    expect(overview.props.defaultSettings.zoomLevel).toBe(3);
+    expect(overview.props.followUserLocation).toBe(false);
+    act(() => tree.root.findByProps({ children: 'Location unavailable · Retry' }).props.onPress());
+    expect(retry).toHaveBeenCalledTimes(1);
+    act(() => tree.update(<HomeMap focused position={{ lat: 19, lng: 72 }} />));
+    expect(camera()).not.toBe(overview);
+    expect(camera().props.defaultSettings.centerCoordinate).toEqual([72, 19]);
+    const located = camera();
+    act(() => tree.update(<HomeMap focused position={{ lat: 19.1, lng: 72 }} />));
+    expect(camera()).toBe(located);
+    act(() => tree.unmount());
+  });
+
   it('follows a real location, lets the rider pan and recenter, and unmounts when hidden', async () => {
     Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
     const onMapPress = jest.fn();

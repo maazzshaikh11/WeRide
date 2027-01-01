@@ -27,6 +27,12 @@ export const MAX_FIX_AGE_MS = 30_000;
 /** A platform fix worse than this (metres) is not a position. */
 export const MAX_PLATFORM_ACCURACY_M = 100;
 
+export function usablePoint(lat: number, lng: number, accuracy?: number): boolean {
+  return !(lat === 0 && lng === 0) && Number.isFinite(lat) && Math.abs(lat) <= 90 &&
+    Number.isFinite(lng) && Math.abs(lng) <= 180 &&
+    accuracy != null && Number.isFinite(accuracy) && accuracy > 0 && accuracy <= MAX_PLATFORM_ACCURACY_M;
+}
+
 export interface Position {
   lat: number;
   lng: number;
@@ -54,9 +60,13 @@ export async function bestPlatformFix(timeoutMs = 6000): Promise<Position | null
   const deadline = Date.now() + timeoutMs;
   let best: (Position & { accuracyM: number }) | null = null;
   for (let attempt = 0; attempt < 3 && Date.now() < deadline; attempt += 1) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 700));
+    if (attempt > 0) {
+      if (deadline - Date.now() <= 700) break;
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    const budget = Math.min(3000, deadline - Date.now());
+    if (budget <= 0) break;
     const one = await new Promise<(Position & { accuracyM: number }) | null>((resolve) => {
-      const budget = Math.max(1200, Math.min(3000, deadline - Date.now()));
       let done = false;
       const finish = (p: (Position & { accuracyM: number }) | null) => {
         if (done) return;
@@ -64,25 +74,27 @@ export async function bestPlatformFix(timeoutMs = 6000): Promise<Position | null
         clearTimeout(timer);
         resolve(p);
       };
-      const timer = setTimeout(() => finish(null), budget + 300);
+      const timer = setTimeout(() => finish(null), budget);
       try {
         Geolocation.getCurrentPosition(
-          (pos: { coords: { latitude: number; longitude: number; accuracy?: number } }) => {
+          (pos: { timestamp?: number; coords: { latitude: number; longitude: number; accuracy?: number } }) => {
             const accuracy = pos.coords.accuracy;
-            if (accuracy != null && Number.isFinite(accuracy) && accuracy > MAX_PLATFORM_ACCURACY_M) {
+            const age = pos.timestamp == null ? 0 : Date.now() - pos.timestamp;
+            if (!Number.isFinite(age) || age < -1000 || age > 5000 ||
+                accuracy == null || !usablePoint(pos.coords.latitude, pos.coords.longitude, accuracy)) {
               finish(null);
               return;
             }
             finish({
               lat: pos.coords.latitude,
               lng: pos.coords.longitude,
-              accuracyM: accuracy != null && Number.isFinite(accuracy) ? accuracy : 999,
+              accuracyM: accuracy,
             });
           },
           () => finish(null),
           // A recent network-assisted fix can work indoors when a fresh GPS
           // lock cannot. Keep the same accuracy limit and never use old fixes.
-          { enableHighAccuracy: attempt === 0, timeout: budget, maximumAge: attempt === 0 ? 0 : 30_000 },
+          { enableHighAccuracy: attempt === 0, timeout: budget, maximumAge: attempt === 0 ? 0 : 5000 },
         );
       } catch {
         finish(null);
@@ -125,7 +137,7 @@ export async function getMyPosition(timeoutMs = 8000): Promise<Position | null> 
   // The OS could not answer (no lock, GPS off): a very recent own fix is still
   // better than nothing, and the caller labels it as a position, not a guess.
   const known = useRouteStore.getState().lastValidLocation;
-  if (known && Number.isFinite(known.lat) && Number.isFinite(known.lng) && isFreshFix(known.timestamp_hlc)) {
+  if (known && !known.spoof_flag && usablePoint(known.lat, known.lng, known.accuracy_m) && isFreshFix(known.timestamp_hlc)) {
     return { lat: known.lat, lng: known.lng };
   }
   return null;

@@ -9,6 +9,8 @@ declare module '@env' {
    * fallback: a release build must never contain the server key.
    */
   export const OLA_MAPS_CLIENT_KEY: string;
+  /** Android-restricted key for Google Places route stop search. */
+  export const GOOGLE_MAPS_API_KEY: string;
   /** 'true' in QA builds: turns the in-app dev ride simulator on (M1.6). */
   export const ENABLE_MAP_SIM: string;
 }

@@ -10,11 +10,12 @@
  * It is a no-op where the module is missing (iOS) and never throws: a notification
  * must never break a ride.
  */
-import { NativeModules } from 'react-native';
+import { DeviceEventEmitter, NativeModules } from 'react-native';
 
 interface RideServiceNative {
   start: (title: string, body: string) => void;
   stop: () => void;
+  setRideActive?: (active: boolean) => void;
 }
 
 function native(): RideServiceNative | null {
@@ -38,4 +39,18 @@ export function stopRideService(): void {
   } catch {
     // ignore
   }
+}
+
+/** Allows Android to shrink the Live map into PiP while a live ride is on screen. */
+export function setRidePiPActive(active: boolean): void {
+  try {
+    native()?.setRideActive?.(active);
+  } catch {
+    // A device without PiP keeps normal background tracking.
+  }
+}
+
+/** True while Android is showing the app in a picture-in-picture window. */
+export function onRidePiPChanged(listener: (isInPiP: boolean) => void) {
+  return DeviceEventEmitter.addListener('WeRideRidePiP', listener);
 }

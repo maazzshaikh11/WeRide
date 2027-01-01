@@ -2,7 +2,10 @@ package com.weride
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.util.Log
+import android.util.Rational
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -30,14 +33,62 @@ class MainActivity : ReactActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     applyOrientationPolicy()
+    current = this
     // react-native-screens must rebuild its fragments from the JS navigator;
     // Android restoring them after process death crashes before JS starts.
     super.onCreate(null)
   }
 
+  override fun onResume() {
+    super.onResume()
+    current = this
+    applyRidePiPParams()
+  }
+
+  override fun onDestroy() {
+    if (current === this) current = null
+    super.onDestroy()
+  }
+
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     applyOrientationPolicy(newConfig)
+  }
+
+  /** Android 12+ auto-enters from the PiP params; older versions enter here. */
+  override fun onUserLeaveHint() {
+    super.onUserLeaveHint()
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
+    if (!rideActive || isInPictureInPictureMode || isFinishing) return
+    try {
+      enterPictureInPictureMode(pipParams(autoEnter = false))
+    } catch (e: Exception) {
+      // A device that refuses PiP must still leave the ride tracking in the background.
+      Log.w("WeRidePiP", "could not enter picture-in-picture: ${e.message}")
+    }
+  }
+
+  override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+    super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+    RideServiceModule.notifyPiPChanged(isInPictureInPictureMode)
+  }
+
+  private fun applyRidePiPParams() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    try {
+      setPictureInPictureParams(pipParams(rideActive))
+    } catch (e: Exception) {
+      Log.w("WeRidePiP", "could not update picture-in-picture params: ${e.message}")
+    }
+  }
+
+  private fun pipParams(autoEnter: Boolean): android.app.PictureInPictureParams {
+    val builder = android.app.PictureInPictureParams.Builder()
+      .setAspectRatio(Rational(9, 16))
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      builder.setAutoEnterEnabled(autoEnter)
+    }
+    return builder.build()
   }
 
   /**
@@ -50,5 +101,17 @@ class MainActivity : ReactActivity() {
   companion object {
     /** Same threshold as the JS side (theme/responsive.ts TABLET_MIN_SIDE). */
     const val TABLET_MIN_SMALLEST_WIDTH_DP = 600
+
+    /** Set from JS while the Live map of a live ride is focused. */
+    @Volatile private var rideActive = false
+    @Volatile private var current: MainActivity? = null
+
+    fun setRideActive(active: Boolean) {
+      rideActive = active
+      val activity = current ?: return
+      activity.runOnUiThread {
+        if (current === activity) activity.applyRidePiPParams()
+      }
+    }
   }
 }

@@ -31,7 +31,12 @@ function useCountdown(start: number): [number, () => void] {
   const [run, setRun] = useState(0);
   useEffect(() => {
     setLeft(start);
-    const id = setInterval(() => setLeft((v) => Math.max(0, v - 1)), 1000);
+    const deadline = Date.now() + start * 1000;
+    const id = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setLeft(remaining);
+      if (!remaining) clearInterval(id);
+    }, 1000);
     return () => clearInterval(id);
   }, [run, start]);
   return [left, () => setRun((r) => r + 1)];
@@ -109,7 +114,7 @@ export default function AuthOtpScreen({ navigation }: any) {
     setResending(true);
     setError(null);
     try {
-      await startPhoneSignIn(phone);
+      await startPhoneSignIn(phone, true);
       if (!alive.current) return;
       setCode('');
       restart();
@@ -128,7 +133,7 @@ export default function AuthOtpScreen({ navigation }: any) {
       <Text style={type.label}>STEP 2 OF 5</Text>
       <Text style={[type.h1, { marginTop: isShortHeight ? 8 : 12 }]} accessibilityRole="header">Enter the{'\n'}6-digit code.</Text>
       <Text style={[type.body, { marginTop: isShortHeight ? 6 : 12 }]} testID="sent-to">
-        Sent to <Text style={type.bodyStrong}>{formatPhone(phone)}</Text>
+        Code requested for <Text style={type.bodyStrong}>{formatPhone(phone)}</Text>
       </Text>
       <Animated.View style={{ marginTop: isShortHeight ? 14 : 24, transform: [{ translateX: shake }] }}>
         <CodeBoxes value={code} length={CODE_LENGTH} error={Boolean(error)} height={isShortHeight ? 52 : 64} testID="code-boxes" />
@@ -137,7 +142,7 @@ export default function AuthOtpScreen({ navigation }: any) {
         <TextInput
           value={code}
           onChangeText={(text: string) => {
-            if (busy) return; // the code is being checked — no second attempt
+            if (busy || resending) return; // the code is being checked — no second attempt
             const next = text.replace(/[^0-9]/g, '').slice(0, CODE_LENGTH);
             setCode(next);
             if (error) setError(null);
@@ -164,7 +169,7 @@ export default function AuthOtpScreen({ navigation }: any) {
           <PressableScale
             style={s.resend}
             onPress={resend}
-            disabled={resending}
+            disabled={resending || busy}
             accessibilityRole="button"
             accessibilityLabel="Resend code"
             testID="resend-code"
@@ -173,6 +178,9 @@ export default function AuthOtpScreen({ navigation }: any) {
           </PressableScale>
         )}
       </View>
+      {left === 0 && !busy ? (
+        <Text style={type.sm}>No SMS? Check the number above and your mobile signal. You can also go back and use email.</Text>
+      ) : null}
     </Screen>
   );
 }

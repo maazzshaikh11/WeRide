@@ -98,6 +98,9 @@ export async function predictEta(features) {
  */
 const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:5001';
 const SIDECAR_TIMEOUT_MS = 2000;
+// The production model was trained on Chicago taxi journeys up to 100 km.
+// Tree models cannot extrapolate reliably: a 2,259 km trip returned 48 minutes.
+export const MODEL_MAX_DISTANCE_KM = 100;
 
 /**
  * ID token for a private (Cloud Run) sidecar. A local http:// sidecar needs
@@ -134,6 +137,11 @@ async function sidecarAuthHeaders(sidecarUrl) {
  * @returns {Promise<EtaResult>} ETA in minutes plus its source
  */
 export async function predictEtaWithSource(features) {
+  // Outside the training range, leave a road provider's duration in charge.
+  // If there is no road duration, the distance-based fallback stays available.
+  if (Number.isFinite(features[0]) && features[0] > MODEL_MAX_DISTANCE_KM) {
+    return { eta: fallbackEta(features), source: 'heuristic' };
+  }
   // Configurable for prod (sidecar on another host/port); dev default is 5001.
   const sidecarUrl = process.env.ETA_SIDECAR_URL || DEFAULT_SIDECAR_URL;
 

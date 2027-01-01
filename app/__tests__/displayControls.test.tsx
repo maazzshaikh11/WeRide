@@ -12,6 +12,7 @@ import { THEMES } from '../src/theme/palettes';
 import { getMapStyleMode, setMapStyleMode } from '../src/services/mapScheme';
 import { isVoiceMuted, setVoiceMuted } from '../src/services/voiceGuidance';
 
+const mounted: ReturnType<typeof create>[] = [];
 function render() {
   let t!: ReturnType<typeof create>;
   act(() => {
@@ -21,13 +22,20 @@ function render() {
       </ThemeContext.Provider>,
     );
   });
+  mounted.push(t);
   return t;
 }
 
 const byTestID = (t: ReturnType<typeof create>, id: string) => t.root.findAll((n) => n.props?.testID === id)[0];
 
 describe('Display controls', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
   afterEach(() => {
+    act(() => {
+      jest.advanceTimersByTime(1000);
+      mounted.splice(0).forEach((tree) => tree.unmount());
+    });
+    jest.useRealTimers();
     setMapStyleMode('theme');
     setVoiceMuted(false);
   });

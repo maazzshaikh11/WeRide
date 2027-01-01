@@ -54,10 +54,8 @@ export const MAP_FLAGS = {
   'nav.alternates': true,
   /** M7: dead-reckoning and "GPS weak". */
   'nav.gpsWeak': true,
-  /** B2: server-proxied Ola SnapToRoad for off-route riding. ON: the live body is
-   *  recorded and parsed (docs/map/snap-probe.json), client caps at 1 call/10 s and
-   *  300 per ride, server quota 400/hour per uid. */
-  'nav.freeSnap': true,
+  /** Off-route positions should use the measured fix, not a nearby road guess. */
+  'nav.freeSnap': false,
   /** M8: Ola autocomplete behind the existing geocode path. */
   'search.provider': false,
   /** M8: saved places and recents. */

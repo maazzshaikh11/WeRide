@@ -24,8 +24,6 @@ import { useGroupRideSocket } from '../../../hooks/useGroupRideSocket';
 import type { GroupRider } from '../../../hooks/useGroupRideSocket';
 import { useVoiceStore } from '../../../hooks/useVoiceChannel';
 import { getIdToken } from '../../../services/idToken';
-import { getLocationSocket } from '../../../services/socketService';
-import { isUsableOwnFix } from '../../../utils/ownFix';
 import { EMPTY_FEATURE_COLLECTION } from '../../../utils/geoJson';
 import { useAppStore } from '../../../store/appStore';
 import { useProfileStore, riderInitials, riderName } from '../../../store/profileStore';
@@ -34,17 +32,18 @@ import { useRidesStore } from '../../../store/ridesStore';
 import { useTheme } from '../../../theme/ThemeProvider';
 import { riderColor } from '../live/riderColor';
 import { haversineMeters } from '../../../utils/geoUtils';
-import type { VerifiedLocation } from '../../../models/verifiedLocation';
+import { snapToRoute } from '../../../utils/routeSnap';
+import { preparedRoute } from '../../../utils/routeGeo';
+import { alongPoint, cumOf } from '../nav/navPipeline';
 import { GAP_THRESHOLD_M } from '../live/liveGeometry';
 import { useInfoCardStyles, INFO_CARD_RADIUS } from './infoCardStyles';
 import { riderMarkerLook } from './riderMarkerState';
 import { FadeIn, Pill, PressableCard } from '../../../ui';
 import type { PillTone } from '../../../ui';
 import { MotionTrack } from '../nav/motionTrack';
+import { routeKey } from '../nav/navState';
 import { T } from '../mapTuning';
 
-/** The gateway takes one ping per user per second; matching it here keeps the radio quiet. */
-const UPLINK_INTERVAL_MS = 1000;
 /** Marker states are re-evaluated every second (a rider can go stale between samples). */
 const STALE_SWEEP_INTERVAL_MS = 1000;
 /**
@@ -108,11 +107,13 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
   const speakingPeerIds = useVoiceStore((state) => state.speakingPeerIds);
   // --- our own verified position (EKF) ------------------------------------
   const own = useRouteStore((state) => state.lastValidLocation);
+  const route = useRouteStore((state) => state.route);
 
   /** The single painter (A4): motionTrack per rider, rendered at ≤30 Hz. */
   const shapeSourceRef = useRef<ShapeSourceRef | null>(null);
   const tracks = useRef(new Map<string, MotionTrack>());
   const lastSampleHlc = useRef(new Map<string, string>());
+  const matchedTracks = useRef(new Map<string, boolean>());
   const paintRef = useRef<() => boolean>(() => false);
   const lastPaintedSource = useRef<ShapeSourceRef | null>(null);
   // The gateway hook manages its own connection; it must not paint this source.
@@ -213,64 +214,9 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
     if (missing.length > 0) ensureProfiles(missing);
   }, [liveRiders, riders, profiles, ensureProfiles]);
 
-  // --- uplink: EKF fix stream -> realtime backend (Socket.io location) ----
-  const lastSentAtRef = useRef(0);
-  const pendingFixRef = useRef<VerifiedLocation | null>(null);
-  const uplinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    const flush = () => {
-      uplinkTimerRef.current = null;
-      const fix = pendingFixRef.current;
-      pendingFixRef.current = null;
-      if (!fix) return;
-      lastSentAtRef.current = Date.now();
-      // Uplink over the live Socket.io location channel (deployed realtime backend).
-      getLocationSocket().emit('location:update', {
-        rider_id: fix.rider_id,
-        group_id: fix.group_id,
-        timestamp_hlc: fix.timestamp_hlc,
-        lat: fix.lat,
-        lng: fix.lng,
-        speed_mps: fix.speed_mps,
-        heading_deg: fix.heading_deg,
-        spoof_flag: fix.spoof_flag,
-        nis_score: fix.nis_score,
-        accuracy_m: fix.accuracy_m,
-      });
-    };
-
-    const onFix = (fix: VerifiedLocation | null) => {
-      // A spoofed or too inaccurate fix is not a position we are willing to
-      // publish (same rule the routing/crew path uses).
-      if (!fix || !isUsableOwnFix(fix)) return;
-      // Keep only the freshest fix: GPS noise never queues up.
-      pendingFixRef.current = fix;
-      const wait = UPLINK_INTERVAL_MS - (Date.now() - lastSentAtRef.current);
-      if (wait <= 0) {
-        if (uplinkTimerRef.current) {
-          clearTimeout(uplinkTimerRef.current);
-          uplinkTimerRef.current = null;
-        }
-        flush();
-        return;
-      }
-      if (!uplinkTimerRef.current) uplinkTimerRef.current = setTimeout(flush, wait);
-    };
-
-    // The EKF output lands in the route store; subscribe to it instead of
-    // polling, so a fix never costs a render.
-    const unsubscribe = useRouteStore.subscribe((state, prev) => {
-      if (state.lastValidLocation !== prev.lastValidLocation) onFix(state.lastValidLocation);
-    });
-
-    return () => {
-      unsubscribe();
-      if (uplinkTimerRef.current) clearTimeout(uplinkTimerRef.current);
-      uplinkTimerRef.current = null;
-      pendingFixRef.current = null;
-    };
-  }, []);
+  // OwnLocationPublisher sends the filtered fix to the crew.
+  // Sending the raw store fix here too makes peers alternate between two
+  // different positions with the same timestamp.
 
   // Marker states age: re-evaluate them every second.
   useEffect(() => {
@@ -288,6 +234,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
   useEffect(() => {
     const now = Date.now();
     const seen = new Set<string>();
+    const routeIdentity = routeKey((route?.path_points as Array<[number, number]> | undefined) ?? null);
     riders.forEach((entry, riderId) => {
       const loc = entry.location;
       if (loc.group_id !== groupId || riderId === userId || loc.rider_id === userId ||
@@ -297,13 +244,20 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       if (!tracks.current.has(riderId)) tracks.current.set(riderId, track);
       const speed = Number.isFinite(loc.speed_mps) ? loc.speed_mps : 0;
       const heading = Number.isFinite(loc.heading_deg) ? loc.heading_deg : 0;
-      const hlc = entry.location.timestamp_hlc;
+      const hlc = `${entry.location.timestamp_hlc}|${routeIdentity}`;
       // Treat a new HLC / gap as a fresh sample for snap behaviour.
       const lastHlc = lastSampleHlc.current.get(riderId);
       if (lastHlc !== hlc) {
         lastSampleHlc.current.set(riderId, hlc);
+        // The sender may have published before its route loaded or against a
+        // different route. Match nearby, fresh fixes to the viewer's route as
+        // well, but keep distant and unverified riders at their reported place.
+        const matched = entry.markerState === 'GREEN'
+          ? snapToRoute(route?.path_points as Array<[number, number]> | undefined, loc, loc.accuracy_m)
+          : null;
+        matchedTracks.current.set(riderId, !!matched);
         track.sample(
-          { lat: loc.lat, lng: loc.lng, speed, heading },
+          { lat: matched?.lat ?? loc.lat, lng: matched?.lng ?? loc.lng, speed, heading },
           now,
           // Crew avatars interpolate between published (route-snapped) fixes
           // instead of extrapolating ahead of them: extrapolation is along the
@@ -319,9 +273,10 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       if (!seen.has(id)) {
         tracks.current.delete(id);
         lastSampleHlc.current.delete(id);
+        matchedTracks.current.delete(id);
       }
     });
-  }, [riders, groupId, userId]);
+  }, [riders, groupId, userId, route]);
 
   useEffect(() => {
     let needsPaint = true;
@@ -348,7 +303,15 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
           const loc = entry.location;
           if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return null;
           const track = tracks.current.get(riderId);
-          const pos = track ? track.at(now) : { lat: loc.lat, lng: loc.lng };
+          let pos = track ? track.at(now) : { lat: loc.lat, lng: loc.lng };
+          // Linear animation cuts across bends even when both fixes are on the
+          // route. Project each animated frame back onto the drawn geometry.
+          // Never do this to a stale, unverified, or genuinely off-route fix.
+          const path = route?.path_points as Array<[number, number]> | undefined;
+          if (entry.markerState === 'GREEN' && matchedTracks.current.get(riderId) && path && path.length >= 2) {
+            const projection = preparedRoute(path).index.nearest(pos);
+            if (projection) pos = alongPoint(path, cumOf(path), projection.alongM) ?? pos;
+          }
           const rider: GroupRider = {
             user_id: riderId,
             lat: pos.lat,
@@ -385,7 +348,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       mark('riders-paint-end');
       return moving;
     };
-  }, [riders, enrich, speakingPeerIds, groupId, userId]);
+  }, [riders, enrich, speakingPeerIds, groupId, userId, route]);
 
   useEffect(() => {
     // Paint changed data once, then schedule frames only while a marker is
@@ -395,7 +358,7 @@ function RiderMarkerOverlayImpl({ groupId, sosRiderIds }: RiderMarkerOverlayProp
       if (!paintRef.current()) clearInterval(timer);
     }, RENDER_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [riders, enrich, speakingPeerIds, groupId, userId]);
+  }, [riders, enrich, speakingPeerIds, groupId, userId, route]);
 
   const onPress = useCallback(
     (event: { features?: Array<{ properties?: unknown }> }) => {

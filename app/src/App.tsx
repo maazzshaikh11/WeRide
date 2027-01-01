@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { StatusBar } from 'react-native';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import RootNavigator from './navigation/RootNavigator';
 import SessionBootstrap from './navigation/SessionBootstrap';
@@ -51,7 +52,7 @@ function ThemedNavigation({ children }: { children: React.ReactNode }) {
   };
   return (
     <NavigationContainer ref={navigationRef} theme={navTheme}>
-      <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.bg} />
+      <StatusBar translucent barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor="transparent" />
       {children}
     </NavigationContainer>
   );
@@ -66,6 +67,7 @@ export default function App() {
   }, []);
 
   return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <SafeAreaProvider>
       <ThemeProvider>
         <ThemedNavigation>
@@ -80,5 +82,6 @@ export default function App() {
         </ThemedNavigation>
       </ThemeProvider>
     </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

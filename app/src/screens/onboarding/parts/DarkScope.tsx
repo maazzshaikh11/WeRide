@@ -12,7 +12,7 @@ export default function DarkScope({ children }: { children: React.ReactNode }) {
   const value = useMemo(() => buildTheme(themeId, THEMES[themeId].dark), [themeId]);
   return (
     <ThemeContext.Provider value={value}>
-      <StatusBar barStyle="light-content" backgroundColor={value.colors.bg} />
+      <StatusBar translucent barStyle="light-content" backgroundColor="transparent" />
       {children}
     </ThemeContext.Provider>
   );

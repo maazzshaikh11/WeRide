@@ -91,10 +91,10 @@ describe('liveStatus', () => {
     expect(s).toMatchObject({ key: 'sos', tone: 'red', title: 'SOS', subtitle: 'Rider 1234 needs help' });
   });
 
-  it('signal lost is yellow and says the SOS still works', () => {
+  it('signal lost warns that SOS delivery can be delayed', () => {
     const s = liveStatus({ ...base, signalLost: true });
     expect(s).toMatchObject({ key: 'no-signal', tone: 'yellow' });
-    expect(s.subtitle).toContain('SOS still works');
+    expect(s.subtitle).toContain('SOS delivery may be delayed');
   });
 
   it('a crew notice (a rider left) uses the signal plate slot', () => {

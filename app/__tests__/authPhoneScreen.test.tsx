@@ -57,6 +57,16 @@ describe('AuthPhoneScreen', () => {
     expect(n.navigate).toHaveBeenCalledWith('AuthOtp');
   });
 
+  it('keeps the complete pasted number and ignores extra keystrokes', async () => {
+    const t = mount(<AuthPhoneScreen navigation={nav()} />);
+    const input = 'Mobile number input';
+    typeInto(t, input, '+91 98765 43210'.slice(0, byLabel(t, input).props.maxLength));
+    expect(byLabel(t, input).props.value).toBe('9876543210');
+    typeInto(t, input, '98765432101');
+    await pressId(t, 'send-code');
+    expect(mockStart).toHaveBeenCalledWith('+919876543210');
+  });
+
   it('does not send while the number is incomplete', async () => {
     const n = nav();
     const t = mount(<AuthPhoneScreen navigation={n} />);
@@ -117,7 +127,7 @@ describe('AuthPhoneScreen', () => {
     const t = mount(<AuthPhoneScreen navigation={nav()} />);
     const f = byLabel(t, 'Mobile number input');
     expect(f.props.keyboardType).toBe('number-pad');
-    expect(f.props.maxLength).toBe(10);
+    expect(f.props.maxLength).toBeGreaterThanOrEqual(15);
     expect(f.props.textContentType).toBe('telephoneNumber');
   });
 });

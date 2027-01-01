@@ -134,6 +134,7 @@ export async function startRideTracking(opts: {
     // Escape hatches (item 0): each restores the pre-APK behaviour when OFF.
     realDt: flag('tracking.realDt'),
     cleanInput: flag('tracking.cleanInput'),
+    maxPredictionAgeMs: 3000,
     onMockLocation: noteMockLocation,
   });
   active = { groupId, uid, service };

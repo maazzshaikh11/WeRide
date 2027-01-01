@@ -8,7 +8,8 @@
  */
 import type { VerifiedLocation } from '../../../models/verifiedLocation';
 import { MotionTrack } from './motionTrack';
-import { NavPipeline, RoutePath } from './navPipeline';
+import { NavPipeline, RoutePath, alongPoint, cumOf } from './navPipeline';
+import { preparedRoute } from '../../../utils/routeGeo';
 import { T } from '../mapTuning';
 
 export interface NavState {
@@ -29,6 +30,14 @@ export interface NavState {
 }
 
 const fixKey = (f: VerifiedLocation): string => `${f.timestamp_hlc}|${f.lat}|${f.lng}`;
+
+/** Keep an already route-associated animation on the exact displayed geometry. */
+function onRoutePoint(point: { lat: number; lng: number }, route: RoutePath | null): { lat: number; lng: number } {
+  if (!route || route.length < 2) return point;
+  const path = route as unknown as number[][];
+  const projection = preparedRoute(path).index.nearest(point);
+  return projection ? alongPoint(route, cumOf(route), projection.alongM) ?? point : point;
+}
 
 export class NavStateAdapter {
   private pipeline = new NavPipeline();
@@ -63,11 +72,11 @@ export class NavStateAdapter {
           nowMs,
           { predMaxM: T.PRED_MAX_M, factor: 1 },
         );
-        const at = this.track.at(nowMs);
+        const at = nav.onRoute ? onRoutePoint(this.track.at(nowMs), route) : this.track.at(nowMs);
         // The camera aims at the chase TARGET (the predicted next position): at the
         // fix instant `at(now)` is still the previous point, so aiming there would
         // leave the camera a full interval behind — the S13 lag in another form.
-        const aim = this.track.targetPoint;
+        const aim = nav.onRoute ? onRoutePoint(this.track.targetPoint, route) : this.track.targetPoint;
         this.state = {
           lat: at.lat,
           lng: at.lng,
@@ -84,7 +93,7 @@ export class NavStateAdapter {
     }
 
     if (!this.state) return null;
-    const at = this.track.at(nowMs);
+    const at = this.state.onRoute ? onRoutePoint(this.track.at(nowMs), route) : this.track.at(nowMs);
     const weak = nowMs - this.lastFixAt > T.GPS_WEAK_AFTER_MS;
     const frozen = nowMs - this.lastFixAt > T.DEADRECKON_MAX_MS;
     // Past the dead-reckon cap the marker FREEZES (never invents a newer place);

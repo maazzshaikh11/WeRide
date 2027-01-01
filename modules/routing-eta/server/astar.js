@@ -212,6 +212,8 @@ export function labelAlternatives(opts) {
 
 /** Round to 2 decimals (contract-friendly ETA minutes). */
 const round2 = (n) => Math.round(n * 100) / 100;
+// When a model estimate differs by 2x or more, use this route's own road ETA.
+const MODEL_ROAD_MAX_RATIO = 2;
 
 /**
  * Resolve the ETA for a route and record where it came from, without ever
@@ -238,7 +240,9 @@ export function resolveEta(mapboxDurationMin, etaResult, priority = 'model') {
   const road = mapboxOk ? { road_duration_min: round2(mapboxDurationMin) } : {};
   const ml = modelOk ? { ml_eta_minutes: round2(etaResult.eta) } : {};
 
-  const preferMapbox = priority === 'mapbox';
+  const diverges = mapboxOk && modelOk &&
+    (etaResult.eta >= mapboxDurationMin * MODEL_ROAD_MAX_RATIO || mapboxDurationMin >= etaResult.eta * MODEL_ROAD_MAX_RATIO);
+  const preferMapbox = priority === 'mapbox' || diverges;
   const chosen = preferMapbox
     ? (mapboxOk ? 'mapbox' : (modelOk ? 'model' : 'heuristic'))
     : (modelOk ? 'model' : (mapboxOk ? 'mapbox' : 'heuristic'));

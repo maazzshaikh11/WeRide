@@ -19,7 +19,7 @@ import { useRouteStore } from '@routing/client/routeStore';
 import { HazardCluster } from '@app/models/hazardCluster';
 import type { RouteResponse } from '@app/models/routeResponse';
 import { subscribeToHazardClusters } from '@hazard/services/hazardService';
-import { buildRouteLine, projectOnRoute } from '../live/liveRide';
+import { buildRouteLine } from '../live/liveRide';
 import { routeStatsOf } from '../../../services/rideService';
 import { useRidesStore } from '../../../store/ridesStore';
 import { useRidePlanStore } from '@app/store/ridePlanStore';
@@ -30,6 +30,9 @@ import { useToastStore } from '../../../store/toastStore';
 import { buildRidePins, routeLatLngs } from '../rideGeometry';
 import { drawableAlternates, alternateLabel, selectAlternative } from '../../../utils/routeOptions';
 import { useTheme } from '../../../theme/ThemeProvider';
+import { haversineMeters } from '../../../utils/geoUtils';
+import { publishSharedRoute } from '../../../services/sharedRoute';
+import { useAppStore } from '../../../store/appStore';
 
 interface Props {
   groupId: string;
@@ -47,6 +50,9 @@ const NIGHT_CASING = '#050605';
 // call, so this is deliberately coarse: the line that matters is re-drawn when
 // the rider LEAVES the road (see the off-route watcher below), not every 100 m.
 const RECALC_DISTANCE_THRESHOLD_M = 1000;
+/** Keep off-route detection available at walking speed; the watcher still
+ * requires a sustained deviation outside the GPS accuracy radius. */
+const OFF_ROUTE_MIN_SPEED_MPS = 0.5;
 
 /** Did the route really change? (The first/last points and the length are enough.) */
 function sameRoutePath(a: number[][] | undefined, b: number[][] | undefined): boolean {
@@ -84,7 +90,11 @@ export default function RouteOverlay({ groupId }: Props) {
   // The plan-draft store above may already hold ANOTHER ride the rider started
   // planning, so recalcs and the seed below must never use it.
   const ride = useRidesStore((s) => s.rides.find((r) => r.id === groupId) ?? null);
+  const userId = useAppStore((s) => s.userId);
   const savedStats = ride ? routeStatsOf(ride) : null;
+  // A group selection supersedes requests started before the selection arrived.
+  const sharedSelectionRef = React.useRef(false);
+  sharedSelectionRef.current = !!savedStats?.selection_id;
   const rideDestination = ride?.ride_plan?.destination ?? null;
   const liveDestination = rideDestination ?? destination;
 
@@ -109,6 +119,7 @@ export default function RouteOverlay({ groupId }: Props) {
   // Off-route watcher: "the rider left the road" is the only thing that must
   // trigger a re-route (sustained, so a wrong lane does not).
   const offRouteWatcher = React.useRef(createOffRouteWatcher());
+  const offRouteWarned = React.useRef(false);
 
   // RoutingClient instance
   const clientRef = React.useRef<RoutingClient | null>(null);
@@ -118,6 +129,7 @@ export default function RouteOverlay({ groupId }: Props) {
       // ROUTING_URL (e.g. http://<LAN-IP>:3000) in app/.env.
       baseUrl: ROUTING_BASE_URL,
       onUpdate: (r) => {
+        if (sharedSelectionRef.current) return;
         const prev = useRouteStore.getState().route;
         setRoute(r);
         // A route that really changed while riding → say so, the way a navigation
@@ -133,6 +145,42 @@ export default function RouteOverlay({ groupId }: Props) {
     });
   }
   const client = clientRef.current;
+
+  // Reapply a newly selected group route to existing riders and late joiners.
+  const appliedSelection = React.useRef('');
+  useEffect(() => {
+    if (!savedStats?.selection_id || savedStats.path.length < 2) return;
+    const key = `${groupId}:${savedStats.selection_id}`;
+    if (appliedSelection.current === key) return;
+    appliedSelection.current = key;
+    sharedSelectionRef.current = true;
+    const previous = useRouteStore.getState().route;
+    setRoute({
+      route_id: savedStats.route_id ?? `${groupId}#shared`,
+      path_points: savedStats.path.map((p) => [p.lat, p.lng]),
+      distance_km: savedStats.distance_km,
+      eta_minutes: savedStats.eta_minutes,
+      safety_score: savedStats.safety_score,
+      turn_steps: savedStats.turn_steps,
+      recalculated_at_hlc: `${Date.now()}:0`,
+      alternatives: previous?.alternatives,
+    });
+  }, [groupId, savedStats, setRoute]);
+
+  const chooseRoute = (id: string) => {
+    if (!route) return;
+    if (!ride || !userId || ride.created_by !== userId) {
+      push('Only the ride organiser can change the group route', 'warn');
+      return;
+    }
+    const selected = selectAlternative(route, id);
+    if (selected === route) return;
+    void publishSharedRoute(groupId, selected).then(() => {
+      sharedSelectionRef.current = true;
+      setRoute(selected);
+      push('Route shared with the crew', 'info');
+    }).catch(() => push('Could not share the route. Check your connection and try again.', 'warn'));
+  };
 
   // Latest route inputs for callbacks that must not re-subscribe on every fix.
   const latestRef = React.useRef({
@@ -171,7 +219,7 @@ export default function RouteOverlay({ groupId }: Props) {
     } else if (lastGroupKey.current !== groupId) {
       lastGroupKey.current = groupId;
       lastDestKey.current = null;
-      setRoute(null);
+      if (!savedStats?.selection_id) setRoute(null);
     }
     // Anchor the teleport guard to the route already on screen (or the saved
     // route we are about to seed): a wild first fix must not replace a good
@@ -205,6 +253,16 @@ export default function RouteOverlay({ groupId }: Props) {
     }
   }, [groupId, savedStats, ride, setRoute]);
   useEffect(() => {
+    if (sharedSelectionRef.current) {
+      const deviated = lastValidLocation && lastValidLocation.speed_mps >= OFF_ROUTE_MIN_SPEED_MPS && offRouteWatcher.current.update(
+        useRouteStore.getState().route?.path_points,
+        { lat: lastValidLocation.lat, lng: lastValidLocation.lng },
+        Date.now(), offRouteThresholdM(lastValidLocation.speed_mps, lastValidLocation.accuracy_m ?? 0),
+      );
+      if (deviated && !offRouteWarned.current) push('You are off the shared route — return to it safely', 'warn');
+      offRouteWarned.current = !!deviated;
+      return;
+    }
     // No fix yet, or the ride has no destination (nothing to route to).
     if (!lastValidLocation || !liveDestination) return;
     const acc = lastValidLocation.accuracy_m;
@@ -216,11 +274,15 @@ export default function RouteOverlay({ groupId }: Props) {
     // would otherwise keep serving a route to the previous destination.
     const destKey = `${destination.lat},${destination.lng}`;
     if (lastDestKey.current !== destKey) {
+      const firstDestination = lastDestKey.current === null;
       lastDestKey.current = destKey;
+      // The organiser's saved road route is the shared starting plan. Do not
+      // immediately replace it with a separately chosen route on every phone;
+      // a genuine off-route deviation can still trigger a local recalculation.
+      if (firstDestination && (savedStats?.selection_id || useRouteStore.getState().route?.route_id === `${groupId}#saved`)) return;
       // Drop the route to the previous destination so it is neither drawn nor
-      // used to frame the camera while the new one is being fetched — unless
-      // it is the saved route we just seeded (same ride, better than empty).
-      if (useRouteStore.getState().route?.route_id !== `${groupId}#saved`) setRoute(null);
+      // used to frame the camera while the new one is being fetched.
+      setRoute(null);
       if (!originGuard.current.allow(origin)) return;
       client.scheduleRecalculation({
         group_id: groupId,
@@ -241,7 +303,7 @@ export default function RouteOverlay({ groupId }: Props) {
     // road" after its 5 s hold — the classic "it rerouted for no reason". Only judge
     // off-route while the rider is actually moving.
     const speedMps = lastValidLocation.speed_mps;
-    const moving = typeof speedMps !== 'number' || speedMps > 1.5;
+    const moving = typeof speedMps !== 'number' || speedMps >= OFF_ROUTE_MIN_SPEED_MPS;
     const offRoute = moving && offRouteWatcher.current.update(
       useRouteStore.getState().route?.path_points,
       origin,
@@ -259,6 +321,15 @@ export default function RouteOverlay({ groupId }: Props) {
         active_hazards: activeHazards,
       });
       return;
+    }
+    // A saved route has not gone through RoutingClient yet, so its internal
+    // last-origin is empty. Without this guard the next GPS tick immediately
+    // requests a new route and discards the shared plan we just kept.
+    const currentRoute = useRouteStore.getState().route;
+    if (currentRoute?.route_id === `${groupId}#saved`) {
+      const start = currentRoute.path_points?.[0];
+      if (start && Number.isFinite(start[0]) && Number.isFinite(start[1]) &&
+          haversineMeters(start[0], start[1], origin.lat, origin.lng) <= RECALC_DISTANCE_THRESHOLD_M) return;
     }
     if (!originGuard.current.allow(origin)) return;
     client.scheduleOriginRecalcIfMoved(
@@ -290,6 +361,10 @@ export default function RouteOverlay({ groupId }: Props) {
 
       // Trigger recalculation on hazard changes (Phase 6 T-17 marquee test)
       const { origin, destination: dest, avoidHazardTypes: avoid } = latestRef.current;
+      if (sharedSelectionRef.current) {
+        if (clusters.length > 0) push('Hazards changed — organiser should review the shared route', 'warn');
+        return;
+      }
       // Same teleport guard: a hazard arrival must not launder a wild origin
       // into a poisoned request.
       if (origin && dest && originGuard.current.allow(origin)) {
@@ -315,6 +390,10 @@ export default function RouteOverlay({ groupId }: Props) {
 
   // Handle toggle avoid hazards (invoked from MapScreen's RoutePanel via routeControls)
   const handleToggleAvoidHazards = async () => {
+    if (sharedSelectionRef.current) {
+      push('Review hazards before choosing a new group route', 'warn');
+      return;
+    }
     if (!lastValidLocation || !destination) return;
 
     try {
@@ -354,24 +433,17 @@ export default function RouteOverlay({ groupId }: Props) {
     return buildRouteLine(points.map((p) => [p.lat, p.lng]));
   }, [route]);
 
-  // Trim the line as the rider progresses without rebuilding its geometry.
+  // Keep the entire shared line visible: other riders may be behind this phone.
   const routeGeoJson = useMemo(() => {
     if (!route || !routeLine) return null;
-    const line = routeLine;
-    // While riding, draw only the planned line ahead of the rider: the travelled
-    // prefix behind the avatar is a trailing line, not navigation.
-    const fromAlongM = lastValidLocation
-      ? projectOnRoute(line, { lat: lastValidLocation.lat, lng: lastValidLocation.lng }).alongM
-      : 0;
-    const idx = line.cum.findIndex((c) => c >= fromAlongM - 1e-6);
-    const pts = idx > 0 ? line.pts.slice(idx) : line.pts;
+    const pts = routeLine.pts;
     if (pts.length < 2) return null;
     return {
       type: 'Feature' as const,
       properties: { recalculated_at_hlc: route.recalculated_at_hlc },
       geometry: { type: 'LineString' as const, coordinates: pts.map((p) => [p.lng, p.lat]) as [number, number][] },
     };
-  }, [route, routeLine, lastValidLocation]);
+  }, [route, routeLine]);
 
   // Start / numbered stops / destination from the ride's saved plan (real data
   // only). Falls back to the plan draft only when the ride itself is missing.
@@ -419,7 +491,7 @@ export default function RouteOverlay({ groupId }: Props) {
           shape={altGeoJson as any}
           onPress={(e) => {
             const id = (e?.features?.[0]?.properties as { route_id?: string } | undefined)?.route_id;
-            if (id && route) setRoute(selectAlternative(route, id));
+            if (id) chooseRoute(id);
           }}
         >
           <MapLibreGL.LineLayer

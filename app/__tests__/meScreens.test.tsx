@@ -189,20 +189,12 @@ describe('Me', () => {
     expect(hasText(t, style.toUpperCase())).toBe(true);
   });
 
-  /** Press "Sign out" (opens the Alert), then tap the destructive confirm button. */
+  /** Press "Sign out", then confirm in the themed sheet. */
   const confirmSignOutFlow = async (el: React.ReactElement) => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    try {
-      const t = await mount(el);
-      await pressAsync(t, 'Sign out');
-      const buttons = (alertSpy.mock.calls[0]?.[2] ?? []) as Array<{ text: string; onPress?: () => void }>;
-      const signOutBtn = buttons.find((b) => b.text === 'Sign out');
-      if (!signOutBtn) throw new Error('the Sign-out confirm Alert was not shown');
-      await act(async () => { await signOutBtn.onPress?.(); });
-      return t;
-    } finally {
-      alertSpy.mockRestore();
-    }
+    const t = await mount(el);
+    await pressAsync(t, 'Sign out');
+    await pressAsync(t, 'Confirm sign out');
+    return t;
   };
 
   it('Sign out asks first: confirming signs out and resets to Splash', async () => {
@@ -213,6 +205,15 @@ describe('Me', () => {
     expect(mAuth.signOut).toHaveBeenCalledTimes(1);
     expect(mNav.resetRoot).toHaveBeenCalledWith('Splash');
     expect(useToastStore.getState().toasts.map((x) => x.message)).toContain('Signed out');
+  });
+
+  it('staying signed in dismisses the confirmation without signing out', async () => {
+    const t = await mount(<MeScreen navigation={nav()} />);
+    await pressAsync(t, 'Sign out');
+    expect(hasText(t, 'Sign out?')).toBe(true);
+    await pressAsync(t, 'Stay signed in');
+    expect(mAuth.signOut).not.toHaveBeenCalled();
+    expect(mNav.resetRoot).not.toHaveBeenCalled();
   });
 
   it('a failed sign-out stays put and says so', async () => {

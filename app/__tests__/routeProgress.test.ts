@@ -1,4 +1,4 @@
-import { createOffRouteWatcher, deviationFromPath, formatTurnDistance, isStraightLineEstimate, nextTurn, routeProgress, turnAngleAt, turnIconForAngle } from '../src/utils/routeProgress';
+import { createOffRouteWatcher, deviationFromPath, formatTurnDistance, isStraightLineEstimate, navigationHeading, nextTurn, routeProgress, turnAngleAt, turnIconForAngle } from '../src/utils/routeProgress';
 
 describe('isStraightLineEstimate', () => {
   it('flags exactly the degraded [origin, destination] signature', () => {
@@ -172,6 +172,12 @@ describe('nextTurn with the rider heading (the "it says left when I must turn ri
   it('without a heading the turn is still shown (the geometry decides the arrow)', () => {
     const g = nextTurn(path, { lat: 0.005, lng: 0 }, steps(), null)!;
     expect(g.angleDeg!).toBeCloseTo(90, 0);
+  });
+
+  it('does not skip the next turn based on an unreliable stationary heading', () => {
+    const g = nextTurn(path, { lat: 0.005, lng: 0 }, steps(), navigationHeading(0, 90));
+    expect(g?.step.instruction).toBe('Turn right');
+    expect(navigationHeading(5, 90)).toBe(90);
   });
 });
 

@@ -66,13 +66,15 @@ export default function AuthPhoneScreen({ navigation }: any) {
             containerStyle={{ flex: 1 }}
             value={digits}
             onChangeText={(v) => {
+              // Native maxLength runs before normalization, including on paste.
+              if (digits.length === PHONE_DIGITS && v.startsWith(digits)) return;
               setDigits(normalizePhoneDigits(v));
               if (error) setError(null);
             }}
             placeholder="98765 43210"
             keyboardType="number-pad"
             inputMode="numeric"
-            maxLength={PHONE_DIGITS}
+            maxLength={32}
             autoComplete="tel"
             textContentType="telephoneNumber"
             returnKeyType="go"

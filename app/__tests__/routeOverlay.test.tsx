@@ -84,7 +84,6 @@ describe('RouteOverlay live route', () => {
   });
 
   it('recalcs against the ride destination, not the plan draft', () => {
-    mockedStatsOf.mockReturnValue(SAVED);
     useRidesStore.setState({ rides: [rideDoc() as never], loaded: true });
     useRidePlanStore.setState({ destination: DRAFT_DEST as never });
     act(() => useRouteStore.getState().setLastValidLocation(fix(19.15, 72.83) as never));
@@ -96,6 +95,33 @@ describe('RouteOverlay live route', () => {
     );
     const dests = mockClient.scheduleRecalculation.mock.calls.map((c) => (c[0] as { destination: { label: string } }).destination);
     expect(dests.some((d) => d.label === 'Lonavala')).toBe(false);
+  });
+
+  it('keeps the shared saved route on join instead of replacing it with a local route', () => {
+    mockedStatsOf.mockReturnValue(SAVED);
+    useRidesStore.setState({ rides: [rideDoc() as never], loaded: true });
+    act(() => useRouteStore.getState().setLastValidLocation(fix(19.15, 72.83) as never));
+    mount();
+    expect(useRouteStore.getState().route?.route_id).toBe('g1#saved');
+    act(() => { useRouteStore.setState({ lastValidLocation: { ...fix(19.15, 72.83), timestamp_hlc: '1000:0' } as never }); });
+    act(() => { jest.advanceTimersByTime(6000); });
+    act(() => { useRouteStore.setState({ lastValidLocation: { ...fix(19.15, 72.83), timestamp_hlc: '7000:0' } as never }); });
+    expect(mockClient.scheduleRecalculation).not.toHaveBeenCalled();
+    expect(mockClient.scheduleOriginRecalcIfMoved).not.toHaveBeenCalled();
+  });
+
+  it('recalculates if the destination changes after joining a saved route', () => {
+    mockedStatsOf.mockReturnValue(SAVED);
+    useRidesStore.setState({ rides: [rideDoc() as never], loaded: true });
+    act(() => useRouteStore.getState().setLastValidLocation(fix(19.15, 72.83) as never));
+    mount();
+    act(() => {
+      useRidesStore.setState({ rides: [rideDoc({ ride_plan: { start: null, stops: [], destination: DRAFT_DEST } }) as never] });
+    });
+    expect(mockClient.scheduleRecalculation).toHaveBeenCalledWith(
+      expect.objectContaining({ destination: expect.objectContaining({ lat: DRAFT_DEST.lat, lng: DRAFT_DEST.lng }) }),
+      { force: true },
+    );
   });
 
   it('never recalcs from a garbage fix (accuracy > 300 m)', () => {
@@ -153,6 +179,56 @@ describe('RouteOverlay live route', () => {
     act(() => { jest.advanceTimersByTime(9000); });
     act(() => { useRouteStore.setState({ lastValidLocation: fix(0, 0.0051) as never }); });
     expect(mockClient.scheduleRecalculation.mock.calls.length).toBe(afterMount);
+  });
+
+  it('keeps the full route visible for riders behind the viewer', () => {
+    const road = [[19, 72], [19, 72.01], [19, 72.02]];
+    useRouteStore.setState({ lastValidLocation: fix(19, 72.005) as never });
+    useRidesStore.setState({ rides: [rideDoc() as never], loaded: true });
+    const t = mount();
+    act(() => { useRouteStore.setState({ route: {
+      route_id: 'r', path_points: road, distance_km: 2, eta_minutes: 5,
+      safety_score: 1, recalculated_at_hlc: '1:0',
+    } as never }); });
+    const source = t.root.findByProps({ id: 'routeSource' });
+    const coordinates = source.props.shape.geometry.coordinates as number[][];
+    expect(coordinates[0][0]).toBeCloseTo(72, 4);
+    expect(coordinates[0][1]).toBeCloseTo(19, 6);
+    expect(coordinates[1]).toEqual([72.01, 19]);
+  });
+
+  it('re-routes after a sustained detour at walking speed', () => {
+    const drawnRoute = {
+      route_id: 'r1', path_points: [[0, 0], [0, 0.01]], distance_km: 1, eta_minutes: 5,
+      safety_score: 1, recalculated_at_hlc: '1:0',
+    };
+    useRouteStore.setState({ lastValidLocation: fix(0, 0.005) as never });
+    useRidesStore.setState({ rides: [rideDoc() as never], loaded: true });
+    mount();
+    const initialCalls = mockClient.scheduleRecalculation.mock.calls.length;
+    act(() => { useRouteStore.setState({ route: drawnRoute as never }); });
+    const walkingFix = { ...fix(0.0005, 0.005), speed_mps: 1.0 };
+    act(() => { useRouteStore.setState({ lastValidLocation: walkingFix as never }); });
+    expect(mockClient.scheduleRecalculation).toHaveBeenCalledTimes(initialCalls);
+    act(() => { jest.advanceTimersByTime(6000); });
+    act(() => { useRouteStore.setState({ lastValidLocation: { ...walkingFix, timestamp_hlc: '6000:0' } as never }); });
+    expect(mockClient.scheduleRecalculation).toHaveBeenCalledTimes(initialCalls + 1);
+  });
+
+  it('does not reroute a stationary rider solely because the fix is off-route', () => {
+    const drawnRoute = {
+      route_id: 'r1', path_points: [[0, 0], [0, 0.01]], distance_km: 1, eta_minutes: 5,
+      safety_score: 1, recalculated_at_hlc: '1:0',
+    };
+    useRouteStore.setState({ lastValidLocation: fix(0, 0.005) as never });
+    useRidesStore.setState({ rides: [rideDoc() as never], loaded: true });
+    mount();
+    const initialCalls = mockClient.scheduleRecalculation.mock.calls.length;
+    act(() => { useRouteStore.setState({ route: drawnRoute as never }); });
+    act(() => { useRouteStore.setState({ lastValidLocation: { ...fix(0.0005, 0.005), speed_mps: 0 } as never }); });
+    act(() => { jest.advanceTimersByTime(6000); });
+    act(() => { useRouteStore.setState({ lastValidLocation: { ...fix(0.0005, 0.005), speed_mps: 0, timestamp_hlc: '6000:0' } as never }); });
+    expect(mockClient.scheduleRecalculation).toHaveBeenCalledTimes(initialCalls);
   });
 
   it('drops the previous group route on group change', () => {

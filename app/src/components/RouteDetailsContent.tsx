@@ -7,7 +7,7 @@
  * destination) instead of placeholder numbers.
  * Data: useRouteStore() (Person C), useRidersStore() (Person A).
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { safetyScoreColor } from '@app/theme/theme';
 import { useRouteStore } from '@routing/client/routeStore';
@@ -16,13 +16,14 @@ import { useAppStore } from '@app/store/appStore';
 import { useRidePlanStore } from '@app/store/ridePlanStore';
 import { useStopsStore } from '@app/store/stopsStore';
 import { useToastStore } from '@app/store/toastStore';
-import { getLocationSocket } from '../services/socketService';
+import { publishSharedRoute } from '../services/sharedRoute';
+import { useRidesStore } from '../store/ridesStore';
 import { useStyles, useTheme } from '../theme/ThemeProvider';
 import { Button, Icon, Skeleton, Toggle } from '../ui';
 import AvatarStack from './AvatarStack';
 import { EMPTY_STATE_COPY, routePanelMode } from './routePanelState';
 import { turnIcon } from '../screens/map/live/TurnGuide';
-import { alternativesOf, buildOptions } from '../utils/routeOptions';
+import { alternativesOf, buildOptions, selectAlternative } from '../utils/routeOptions';
 import { isStraightLineEstimate, routeProgress } from '../utils/routeProgress';
 
 export interface RouteDetailsContentProps {
@@ -48,6 +49,9 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
   const lastValidLocation = useRouteStore((st) => st.lastValidLocation);
   const riders = useRidersStore((st) => st.riders);
   const rideStartedAt = useAppStore((st) => st.rideStartedAt);
+  const groupId = useAppStore((st) => st.groupId);
+  const userId = useAppStore((st) => st.userId);
+  const ride = useRidesStore((st) => st.rides.find((r) => r.id === groupId));
   const planStart = useRidePlanStore((st) => st.start);
   const planDestination = useRidePlanStore((st) => st.destination);
   const stops = useStopsStore((st) => st.stops);
@@ -62,14 +66,18 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
   /** Switch the ride onto another route the server offered (its path AND its turns). */
   // Armed 2-tap confirm while a ride is live: one stray tap must not reroute the whole crew.
   const [armedAlt, setArmedAlt] = useState<number | null>(null);
+  // A long journey can have hundreds of instructions. Render them in pages;
+  // every instruction remains accessible without mounting them all at once.
+  const [visibleTurns, setVisibleTurns] = useState(12);
+  useEffect(() => { setVisibleTurns(12); }, [route?.turn_steps]);
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (armTimer.current) clearTimeout(armTimer.current); }, []);
   const takeRoute = (index: number) => {
     const alt = alts[index];
     if (!route || !alt) return;
     // Never claim a route switched when the server could not be told (nothing is queued offline).
-    if (!getLocationSocket().connected) {
-      push('Offline — route switch not sent', 'warn');
+    if (!groupId || !userId || !ride || ride.created_by !== userId) {
+      push('Only the ride organiser can change the group route', 'warn');
       return;
     }
     if (rideStartedAt != null && armedAlt !== index) {
@@ -80,17 +88,11 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
     }
     setArmedAlt(null);
     if (armTimer.current) { clearTimeout(armTimer.current); armTimer.current = null; }
-    setRoute({
-      ...route,
-      route_id: alt.route_id,
-      path_points: alt.path_points,
-      distance_km: alt.distance_km,
-      eta_minutes: alt.eta_minutes,
-      safety_score: alt.safety_score,
-      ...(alt.turn_steps ? { turn_steps: alt.turn_steps } : {}),
-      recalculated_at_hlc: `${Date.now()}:0`,
-    });
-    push('Route updated', 'info');
+    const selected = selectAlternative(route, alt.route_id);
+    void publishSharedRoute(groupId, selected).then(() => {
+      setRoute(selected);
+      push('Route shared with the crew', 'info');
+    }).catch(() => push('Could not share the route. Check your connection and try again.', 'warn'));
   };
 
   const riderNames = Array.from(riders.keys());
@@ -99,13 +101,13 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
   const liveRiders = Array.from(riders.values()).filter((r) => r.markerState !== 'GREY').length + 1;
   // Left-to-ride from the live position along the actual path — never the
   // planned totals (those do not shrink as the rider moves).
-  const progress = route
+  const progress = useMemo(() => route
     ? routeProgress(
         route.path_points,
         lastValidLocation ? { lat: lastValidLocation.lat, lng: lastValidLocation.lng } : null,
         route.eta_minutes,
       )
-    : null;
+    : null, [route, lastValidLocation]);
   const eta = progress?.remainingMin != null ? Math.round(progress.remainingMin) : null;
   const distance = progress ? progress.remainingKm.toFixed(1) : null;
   const safety = route?.safety_score ?? null;
@@ -264,13 +266,16 @@ export default function RouteDetailsContent({ avoidHazards = false, onToggleAvoi
         <View style={{ marginTop: 24 }} testID="route-turns">
           <Text style={type.label}>TURNS</Text>
           <View style={{ marginTop: 6 }}>
-            {route.turn_steps.map((st, i) => (
+            {route.turn_steps.slice(0, visibleTurns).map((st, i) => (
               <View key={`${i}-${st.lat}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 }}>
                 <Icon name={turnIcon(st)} size={18} color={colors.pri} />
                 <Text style={[type.body, { flex: 1 }]} numberOfLines={2}>{st.instruction}</Text>
                 <Text style={[type.tab, { color: colors.ink3 }]}>{st.distance >= 1000 ? `${(st.distance / 1000).toFixed(1)} km` : `${Math.round(st.distance)} m`}</Text>
               </View>
             ))}
+            {visibleTurns < route.turn_steps.length ? (
+              <Button label={`Show more turns (${route.turn_steps.length - visibleTurns} remaining)`} variant="soft" onPress={() => setVisibleTurns((n) => n + 20)} accessibilityLabel="Show more turn instructions" />
+            ) : null}
           </View>
         </View>
       ) : null}

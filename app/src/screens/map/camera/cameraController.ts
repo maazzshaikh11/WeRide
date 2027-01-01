@@ -120,7 +120,7 @@ export class CameraController {
    * Re-entry (after any mode change or a gesture) eases; steady follow is
    * linearTo with the real gap between fixes.
    */
-  follow(fix: FollowFix): boolean {
+  follow(fix: FollowFix, mini = false): boolean {
     if (this._mode !== 'FOLLOW') this.setMode('FOLLOW');
     const now = this.deps.now?.() ?? Date.now();
     if (now < this.busyUntil) return false; // single-flight: never re-stop an animation
@@ -142,10 +142,10 @@ export class CameraController {
     this.writeNow(
       {
         centerCoordinate: [fix.lng, fix.lat],
-        zoomLevel: this.deps.followZoom ?? T.FOLLOW_ZOOM_FALLBACK,
-        pitch: T.FOLLOW_PITCH,
+        zoomLevel: mini ? 16 : (this.deps.followZoom ?? T.FOLLOW_ZOOM_FALLBACK),
+        pitch: mini ? 0 : T.FOLLOW_PITCH,
         heading: h,
-        padding: followPadding(this.viewportHeight()),
+        padding: mini ? padZero() : followPadding(this.viewportHeight()),
         animationDuration: duration,
         animationMode: reentry ? 'easeTo' : 'linearTo',
       },

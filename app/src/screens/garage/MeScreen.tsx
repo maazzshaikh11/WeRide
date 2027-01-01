@@ -4,8 +4,8 @@
  * OS permission status) and Sign out.
  */
 import React, { useCallback, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
-import { Button, Icon, List, ListItem, Screen, SectionLabel, Toggle } from '../../ui';
+import { Text, View } from 'react-native';
+import { Button, Icon, List, ListItem, Screen, SectionLabel, Sheet as BottomSheet, Toggle } from '../../ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import { usePrefsStore } from '../../store/prefsStore';
 import { useProfileStore } from '../../store/profileStore';
@@ -43,6 +43,8 @@ export default function MeScreen({ navigation }: { navigation?: NavLike }) {
   const totals = logTotals(logs);
   const push = useToastStore((s) => s.push);
   const [sheet, setSheet] = useState<Sheet>(null);
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const { statuses, loaded, refresh } = usePermissionStatuses(true);
 
   const go = (name: string, params?: object) => navigation?.navigate?.(name, params);
@@ -57,22 +59,20 @@ export default function MeScreen({ navigation }: { navigation?: NavLike }) {
     else navigation?.reset?.({ index: 0, routes: [{ name }] });
   };
 
-  const confirmSignOut = () => {
-    Alert.alert('Sign out?', 'You’ll need to sign in again after this.', [
-      { text: 'Stay' },
-      { text: 'Sign out', style: 'destructive', onPress: () => void logOut() },
-    ]);
-  };
-
   const logOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
     try {
       await signOut();
     } catch (e) {
       // eslint-disable-next-line no-console
       console.warn('[MeScreen] sign out failed:', e);
+      setSigningOut(false);
+      setConfirmingSignOut(false);
       push('Could not sign out. Check your connection and try again.', 'error');
       return;
     }
+    setConfirmingSignOut(false);
     resetTo('Splash');
     push('Signed out', 'success');
   };
@@ -90,6 +90,14 @@ export default function MeScreen({ navigation }: { navigation?: NavLike }) {
           <FamilySheet visible={sheet === 'family'} onClose={closeSheet} />
           <VoicePrefsSheet visible={sheet === 'voice'} onClose={closeSheet} />
           <PermsSheet visible={sheet === 'perms'} onClose={closeSheet} onChanged={refresh} />
+          <BottomSheet visible={confirmingSignOut} onClose={() => { if (!signingOut) setConfirmingSignOut(false); }} testID="sheet-signout" accessibilityLabel="Sign out confirmation">
+            <Text style={type.h2} accessibilityRole="header">Sign out?</Text>
+            <Text style={[type.body, { marginTop: 8, color: colors.ink2 }]}>You’ll need to sign in again after this.</Text>
+            <View style={{ marginTop: 24, gap: 10 }}>
+              <Button label="Stay signed in" variant="dark" onPress={() => setConfirmingSignOut(false)} disabled={signingOut} testID="signout-stay" />
+              <Button label="Sign out" accessibilityLabel="Confirm sign out" variant="ghost" onPress={() => void logOut()} loading={signingOut} testID="signout-confirm" />
+            </View>
+          </BottomSheet>
         </>
       }
     >
@@ -122,7 +130,7 @@ export default function MeScreen({ navigation }: { navigation?: NavLike }) {
       <SectionLabel>Account</SectionLabel>
       <List>
         <ListItem first icon="log" title="Diagnostics" subtitle="Flags, errors, last ride" onPress={() => go('Diagnostics')} testID="me-diagnostics" />
-        <ListItem icon="back" title="Sign out" titleColor={colors.bad} onPress={confirmSignOut} testID="me-signout" accessibilityLabel="Sign out" />
+        <ListItem icon="back" title="Sign out" titleColor={colors.bad} onPress={() => setConfirmingSignOut(true)} testID="me-signout" accessibilityLabel="Sign out" />
       </List>
 
       <Text style={[type.sm, { marginTop: 24, textAlign: 'center' }]} testID="me-footer">

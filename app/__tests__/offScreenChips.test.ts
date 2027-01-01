@@ -1,5 +1,5 @@
 /** B3 — off-screen chips: inside/outside, bearing, edge placement, cap. */
-import { offScreenChips } from '../src/screens/map/live/liveGeometry';
+import { regionBounds, offScreenChips } from '../src/screens/map/live/liveGeometry';
 
 const view = { width: 400, height: 800, west: 73.84, south: 18.51, east: 73.86, north: 18.53 };
 const own = { lat: 18.52, lng: 73.85 };
@@ -30,4 +30,12 @@ describe('offScreenChips', () => {
   it('nothing without an own position', () => {
     expect(offScreenChips(null, [rider('c', 18.9, 73.9)], view)).toEqual([]);
   });
+});
+
+it('reads MapLibre corners in either order and rejects incomplete viewports', () => {
+  const expected = { west: 72, south: 18, east: 73, north: 19 };
+  expect(regionBounds([[73, 19], [72, 18]])).toEqual(expected);
+  expect(regionBounds([[72, 18], [73, 19]])).toEqual(expected);
+  expect(regionBounds([[73, 19], [NaN, 18]])).toBeNull();
+  expect(regionBounds(undefined)).toBeNull();
 });

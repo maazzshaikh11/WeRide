@@ -48,9 +48,11 @@ t = t[:i] + "\\section*{References}\n" + "\n\n".join(f"REF[{k}] {r.strip()}" for
 g = lambda e: re.search(r"\\begin\{%s\}(.*?)\\end\{%s\}" % (e, e), t, re.S)[1].strip()
 body = t[t.index("\\end{IEEEkeywords}") + 18:]
 block = t[t.index("\\author{"):t.index("\\maketitle")]
-parts = re.findall(r"\\IEEEauthorblockN\{(.*?)\}\s*\n\\IEEEauthorblockA\{(.*)\}\}", block, re.S)[0]
-lines = [parts[0]] + [re.sub(r"\\textit\{((?:[^{}])*)\}", r"\1", x).strip() for x in parts[1].split("\\\\")]
-authors = "".join("\n\nAUTH" + x for x in lines)
+people = []
+for name, affil in zip(re.findall(r"\\IEEEauthorblockN\{([^}]*)\}", block), re.split(r"\\IEEEauthorblockA\{", block)[1:]):
+    affil = re.sub(r"\\textit\{((?:[^{}]|\([^()]*\))*)\}", r"\1", affil.split("\\and")[0].split("\\linebreakand")[0]).strip().rstrip("}")
+    people.append([name] + [x.strip() for x in affil.split("\\\\")])
+authors = "\n\nAUTHGRID"
 tex = ("\\documentclass{article}\\usepackage{amsmath,booktabs,graphicx}\\begin{document}\nTITLE" + re.search(r"\\title\{([^}]*)\}", t)[1]
        + authors
        + "\n\nABST" + g("abstract") + "\n\nKEYW" + g("IEEEkeywords") + "\n\n" + body)
@@ -79,6 +81,16 @@ for name, z in (("Normal", 10), ("Body Text", 10), ("First Paragraph", 10), ("Co
 z = doc.styles.element.find(".//" + qn("w:docDefaults")).find(".//" + qn("w:sz"))
 if z is not None: z.set(qn("w:val"), "20")
 last, wide = None, []
+for p in doc.paragraphs:
+    if p.text == "AUTHGRID":  # two authors per row, no borders
+        g = doc.add_table(rows=(len(people) + 1) // 2, cols=2); g.alignment = 1
+        for k, person in enumerate(people):
+            q = g.cell(k // 2, k % 2).paragraphs[0]
+            for n, line in enumerate(person):
+                r = q.add_run(line); font(r, 11 if n == 0 else 9, italic=n in (1, 2))
+                if n < len(person) - 1: r.add_break()
+            fmt(q, AL.CENTER, 0, 6)
+        p._p.addprevious(g._tbl); last = p; p.runs[0].text = ""
 for p in doc.paragraphs:
     if p.text.startswith("WIDE"): strip(p, "WIDE"); wide.append(p)
     x, st = p.text, p.style.name
@@ -109,6 +121,7 @@ for p in doc.paragraphs:
             base.getparent().remove(base)
         else: font(r, size, **dict(kw, color=RGBColor(200, 0, 0) if red else RGBColor(0, 0, 0)))
 for tb in doc.tables:
+    if "Dept." in tb.cell(0, 0).text: continue
     tb.alignment = 1
     tb.autofit = False
     share = {5: (21, 27, 11, 16, 11), 3: (48, 18, 18)}[len(tb.columns)] if "Noise" in tb.cell(0, 0).text or len(tb.columns) == 3 else (30, 12, 14, 12, 18)

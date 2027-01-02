@@ -47,8 +47,12 @@ refs = re.split(r"\\bibitem\{[^}]+\}", t[i:j])[1:]
 t = t[:i] + "\\section*{References}\n" + "\n\n".join(f"REF[{k}] {r.strip()}" for k, r in enumerate(refs, 1)) + t[j + len("\\end{thebibliography}"):]
 g = lambda e: re.search(r"\\begin\{%s\}(.*?)\\end\{%s\}" % (e, e), t, re.S)[1].strip()
 body = t[t.index("\\end{IEEEkeywords}") + 18:]
+block = t[t.index("\\author{"):t.index("\\maketitle")]
+parts = re.findall(r"\\IEEEauthorblockN\{(.*?)\}\s*\n\\IEEEauthorblockA\{(.*)\}\}", block, re.S)[0]
+lines = [parts[0]] + [re.sub(r"\\textit\{((?:[^{}])*)\}", r"\1", x).strip() for x in parts[1].split("\\\\")]
+authors = "".join("\n\nAUTH" + x for x in lines)
 tex = ("\\documentclass{article}\\usepackage{amsmath,booktabs,graphicx}\\begin{document}\nTITLE" + re.search(r"\\title\{([^}]*)\}", t)[1]
-       + "\n\nAUTH@@Author One, Author Two, Author Three, Author Four@@\n\nAUTH@@Department, Institution, City, India@@\n\nAUTH@@corresponding.author@example.com@@"
+       + authors
        + "\n\nABST" + g("abstract") + "\n\nKEYW" + g("IEEEkeywords") + "\n\n" + body)
 with tempfile.TemporaryDirectory() as d:
     open(d + "/p.tex", "w", encoding="utf8").write(tex)

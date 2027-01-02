@@ -83,9 +83,9 @@ if z is not None: z.set(qn("w:val"), "20")
 last, wide = None, []
 for p in doc.paragraphs:
     if p.text == "AUTHGRID":  # two authors per row, no borders
-        g = doc.add_table(rows=(len(people) + 1) // 2, cols=2); g.alignment = 1
+        g = doc.add_table(rows=(len(people) + 2) // 3, cols=3); g.alignment = 1
         for k, person in enumerate(people):
-            q = g.cell(k // 2, k % 2).paragraphs[0]
+            q = g.cell(k // 3, k % 3).paragraphs[0]
             for n, line in enumerate(person):
                 r = q.add_run(line); font(r, 11 if n == 0 else 9, italic=n in (1, 2))
                 if n < len(person) - 1: r.add_break()

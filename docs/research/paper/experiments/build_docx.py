@@ -137,7 +137,7 @@ for c in wide:  # full-width figure: two columns end, one column holds picture a
     pic = c._p.getprevious()
     while not pic.findall(".//" + qn("w:drawing")): pic = pic.getprevious()
     for e in pic.iter(qn("wp:extent"), qn("a:ext")):
-        if e.get("cx"): h = int(int(e.get("cy")) * Mm(170) / int(e.get("cx"))); e.set("cx", str(int(Mm(170)))); e.set("cy", str(h))
+        if e.get("cx"): h = int(int(e.get("cy")) * Mm(145) / int(e.get("cx"))); e.set("cx", str(int(Mm(145)))); e.set("cy", str(h))
     brk = copy.deepcopy(c._p)
     for e in list(brk): brk.remove(e)
     pic.addprevious(brk); sect(type(c)(brk, c._parent), 2); sect(c, 1)

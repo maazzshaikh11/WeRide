@@ -21,7 +21,7 @@
 \maketitle
 
 \begin{abstract}
-When friends ride motorcycles together, they use their phones to find the way, stay together and call for help. Phone location can jump around, the network often disappears on remote roads, and normal map apps do not know that the riders are a group. This paper presents WeRide, a phone app with supporting servers that brings live tracking, fake-location checks, shared hazard reports, emergency alerts, route choice, arrival-time prediction, on-phone learning and group voice into one system. An extended Kalman filter combines GPS with the phone's motion sensors. Each emergency alert is saved on the phone before the network is used, so losing signal does not lose the alert. In simulated city rides, the rider's position on the map moved more steadily, with 49--85\% less step-to-step error than raw GPS. For a parked rider, false movement fell by 99.7\%. Our location check lowered wrong fake-location warnings from 19\% to zero in a drift test and still caught four kinds of sudden attack within two updates. On 8,073 real taxi trips kept aside for testing, our arrival-time model had an average error of 4.72~min, which is 18\% lower than a linear model and 42\% lower than a simple rule. We also explain what has been tested only in simulation and what must be tested on the road next.
+When friends ride motorcycles together, they use their phones to find the way, stay together and call for help. Phone location can jump around, the network often disappears on remote roads, and normal map apps do not know that the riders are a group. This paper presents WeRide, a phone app with supporting servers that brings live tracking, fake-location checks, shared hazard reports, emergency alerts, route choice, arrival-time prediction, on-phone learning and group voice into one system. An extended Kalman filter combines GPS with the phone's motion sensors. Each emergency alert is saved on the phone before the network is used, so losing signal does not lose the alert. In simulated city rides, the rider's position on the map moved more steadily, with 49--85\% less step-to-step error than raw GPS. For a parked rider, false movement fell by 99.7\%. Our location check lowered wrong fake-location warnings from 19\% to zero in a drift test and still caught four kinds of sudden attack within two updates. On 8,073 real taxi trips kept aside for testing, our arrival-time model had an average error of 4.72~min, which is 18\% lower than a linear model and 42\% lower than a simple rule. Two riders also used the app on a 9.7~km road ride. We explain what has been tested only in simulation and what must be measured on the road next.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -152,7 +152,7 @@ Up to eight riders can talk over direct phone-to-phone WebRTC links with echo an
 
 \section{How We Tested}
 \subsection{Why Part of the Testing Is Simulated}
-To measure location error, we must know where the rider really was. A phone on a real ride does not tell us this, because its own GPS is what we are testing. It would need a much more accurate receiver on the same motorcycle. In a simulation the true path is known, the same ride can be repeated with different noise, and a fake-location attack can be tried safely. We therefore used simulation for location error, attacks and group learning, and real data where we had it: taxi trips for arrival time and phone recordings for parked behavior.
+To measure location error, we must know where the rider really was. A phone on a real ride does not tell us this, because its own GPS is what we are testing. It would need a much more accurate receiver on the same motorcycle. In a simulation the true path is known, the same ride can be repeated with different noise, and a fake-location attack can be tried safely. We therefore used simulation for location error, attacks and group learning, and real data where we had it: taxi trips for arrival time, phone recordings for parked behavior, and one road ride with two riders.
 
 \subsection{Test Setup}
 \emph{Tracking.} The simulated city ride lasts 300~s, with speeds of 12--15~m/s, three bends and a stop. GPS arrives once per second with a noise level $\sigma$ of 5 or 10~m. The noise is either random at each reading or drifts slowly over about 20~s. Sensor readings include typical errors. Each case was run 30 times with the app's own settings, leaving out the first 10~s. The parked test uses the same settings for 300~s.
@@ -200,8 +200,10 @@ Overall position error is a mixed result. With random noise, the filter lowered 
 
 For a parked rider, raw GPS added 5,316~m of false movement in 300~s. The filter cut this to 14~m, or 99.7\% less.
 
-\subsection{Recordings from Real Phones}
-Real phones show the same parked problem. Before the position hold was added, our app logged a 467~m path for a phone that stayed parked for nine hours. Another parked ride was logged as 6.34~km, although the start and end were 1.1~m apart. In a later recording with the hold in place, raw GPS moved 7.2~m in 46~s while the filtered position stayed fixed throughout its 36~s log. These are single recordings, so they show the effect but not its average size. \todo{[Authors: if Fig. 2(d) is from a real road ride, add one sentence here with the date, phones, number of riders and distance. Delete this note otherwise.]}
+\subsection{Real Phones and a Road Ride}
+Real phones show the same parked problem. Before the position hold was added, our app logged a 467~m path for a phone that stayed parked for nine hours. Another parked ride was logged as 6.34~km, although the start and end were 1.1~m apart. In a later recording with the hold in place, raw GPS moved 7.2~m in 46~s while the filtered position stayed fixed throughout its 36~s log. These are single recordings, so they show the effect but not its average size.
+
+We also used the app on a real road ride. On 2 November 2026, two riders rode 9.7~km in 14~min at an average of 39~km/h. The recap in Fig.~\ref{fig:screens}(d) shows that they stayed within 500~m of each other for the whole ride, with a longest gap of 0.2~km, and that they shared three hazards and four quick signals. This shows that the main ride functions work together on the road. It does not measure location accuracy, because there was no reference receiver.
 
 \subsection{Fake-Location Check}
 In the drift test, the NIS test alone gave a wrong warning for 23 of 121 readings (19\%). With the second condition and related filter changes, there were none. All four attacks were caught within two updates, and 16 normal simulated rides gave no warning. The check is made for sudden changes. An attacker who moves the position slowly, below the limit in (\ref{eq:gate}), would not be caught.
@@ -268,7 +270,7 @@ Total & 3,027 & 3,028 \\
 \end{table}
 
 \section{Limitations}
-\emph{Road testing.} Location error, attacks and group learning were tested in simulation. A ride with several motorcycles and an accurate reference receiver is the most important next step.
+\emph{Road testing.} Location error, attacks and group learning were tested in simulation, and our road ride had only two riders. Longer rides with more motorcycles and an accurate reference receiver are the most important next step.
 
 \emph{Local arrival times.} On six Mumbai routes, our model differed from a commercial map service by 12.1~min on average, while the simple rule differed by 5.8~min. The model must be trained on local motorcycle trips before it is relied on in India.
 
@@ -277,7 +279,7 @@ Total & 3,027 & 3,028 \\
 \emph{Safety claims.} We have not measured crash detection on real crashes, alert delivery time or voice quality, so we do not claim that WeRide prevents injuries. Road trials will need riders' consent and clear rules on how long location and voice data are kept.
 
 \section{Conclusion}
-WeRide puts tracking, hazard sharing, emergency alerts, route choice, arrival time, on-phone learning and voice into one app for group rides. Two simple ideas were the most useful. Saving an alert on the phone before using the network means that a lost signal does not lose the alert. Asking whether a jump is physically possible removes false warnings about fake locations. Next, we plan road trials with several riders, training on Indian trips, group learning on real phones, and tests of alert delivery in places with weak signal.
+WeRide puts tracking, hazard sharing, emergency alerts, route choice, arrival time, on-phone learning and voice into one app for group rides. Two simple ideas were the most useful. Saving an alert on the phone before using the network means that a lost signal does not lose the alert. Asking whether a jump is physically possible removes false warnings about fake locations. Next, we plan road trials with larger groups, training on Indian trips, group learning on real phones, and tests of alert delivery in places with weak signal.
 
 \section*{Acknowledgment}
 The authors thank \todo{[guide's name]} for guidance during this project, and the \todo{[department, college]} for its support. The Microsoft CMT service was used for managing the peer-reviewing process for this conference. This service was provided for free by Microsoft and they bore all expenses, including costs for Azure cloud services as well as for software development and support. The authors used Claude (Anthropic), an AI assistant, to help write and edit the text in all sections, prepare the figures and write the evaluation scripts. The authors take full responsibility for the content.

@@ -11,6 +11,7 @@ OUT = os.path.join(HERE, "..", "figures")
 SHOTS = os.path.join(HERE, "..", "..", "..", "..", "screenshots", "iphone")
 INK, MUT, LINE = "#1a1a19", "#5c5b57", "#d9d8d4"
 BLUE, GREEN, AMBER = "#2a78d6", "#1baf7a", "#eda100"
+NUMBER = (254, 882, 480, 912)  # phone number on the sample SOS screen
 plt.rcParams.update({"font.family": "serif", "font.serif": ["Liberation Serif", "Times New Roman"], "font.size": 8,
                      "text.color": INK, "axes.labelcolor": INK, "xtick.color": MUT, "ytick.color": MUT,
                      "axes.edgecolor": LINE, "pdf.fonttype": 42})
@@ -36,55 +37,78 @@ def arrow(ax, a, b, text="", dx=0.0, dy=0.0, ha="center", style="<->"):
 
 
 def architecture():
-    fig, ax = plt.subplots(figsize=(3.5, 3.15))
-    ax.set_xlim(0, 100); ax.set_ylim(0, 92); ax.axis("off")
-    ax.add_patch(FancyBboxPatch((0.5, 57), 99, 34, boxstyle="round,pad=0,rounding_size=1.5", fc="#ffffff", ec=INK, lw=1))
-    ax.text(50, 88.8, "Rider's phone: React Native app", ha="center", va="top", weight="bold", fontsize=8.5)
-    for x, t, b in ((2, "Tracking", "EKF\nspoof gate\nroute snap"), (26.4, "Safety", "DBSCAN\nOR-Set, HLC\nlocal queue"),
-                    (50.8, "Routing", "route client\nturn guide\ncrew service"), (75.2, "FL, voice", "FedProx client\nclip and noise\nWebRTC mesh")):
-        box(ax, x, 59.5, 22.8, 23, t, b, "#eaf1fb")
-    box(ax, 0.5, 26, 34, 20, "Node.js server", "route ranking, ETA\nvoice signalling, FL")
-    box(ax, 38.5, 26, 24, 20, "Go gateway", "1 Hz ride\nbroadcast")
-    box(ax, 66.5, 26, 33, 20, "Firebase", "auth, Firestore rules\npush function")
-    arrow(ax, (17.5, 57), (17.5, 46), "HTTPS\nSocket.io", 1.5, ha="left")
-    arrow(ax, (50.5, 57), (50.5, 46), "WebSocket", 1.5, ha="left")
-    arrow(ax, (83, 57), (83, 46), "SDK", 1.5, ha="left")
-    box(ax, 0.5, 1, 34, 13, "ETA service", "Python, LightGBM")
-    box(ax, 38.5, 1, 61, 13, "Map provider", "road routes, search, tiles, road snapping")
-    arrow(ax, (17.5, 26), (17.5, 14))
-    arrow(ax, (31, 26), (42, 14))
+    """Full-width system view: what runs on the phone, which server it talks to, and who receives the result."""
+    PHONE, SERVER, OUTSIDE = "#dfeafa", "#dcf3e9", "#f1f0ec"
+    fig, ax = plt.subplots(figsize=(7.16, 3.75))
+    ax.set_xlim(0, 100); ax.set_ylim(-4, 50); ax.axis("off")
+
+    def card(x, y, w, h, title, lines=(), fill=PHONE, size=8.2):
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.7", fc=fill, ec=MUT, lw=0.7))
+        ax.text(x + w / 2, y + h - 1.1, title, ha="center", va="top", weight="bold", fontsize=size)
+        for k, s in enumerate(lines):
+            ax.text(x + w / 2, y + h - 4.1 - 2.35 * k, s, ha="center", va="top", fontsize=7.3)
+
+    ax.add_patch(FancyBboxPatch((0, 24.5), 100, 25.5, boxstyle="round,pad=0,rounding_size=0.8", fc="#ffffff", ec=INK, lw=1.1))
+    ax.text(50, 49.2, "WeRide app on each rider's phone", ha="center", va="top", weight="bold", fontsize=9)
+    card(1.2, 30.2, 20.3, 15.8, "Learning and voice", ("FedProx training on phone", "clip and add noise", "WebRTC group voice", "spoken directions"))
+    card(22.7, 30.2, 20.3, 15.8, "Routing", ("route choices", "hazard count per route", "arrival time", "turn guide"))
+    card(44.2, 30.2, 21.3, 15.8, "Tracking", ("EKF: GPS + motion sensors", "fake-location check", "hold when parked", "snap to route"))
+    card(66.7, 30.2, 32.1, 15.8, "Safety", ("crash detector with 15 s countdown", "CRDT alert store (OR-Set + HLC)", "offline queue, alerts sent first", "DBSCAN hazard groups"))
+    card(1.2, 25.5, 97.6, 3.7, "On-phone storage: alerts, queues, ride log and training data are kept here first", size=7.8)
+
+    card(0, 10.5, 43, 8.6, "Node.js server", ("ranks routes, serves arrival time,", "connects voice calls, averages model updates"), SERVER)
+    card(44.2, 10.5, 21.3, 8.6, "Go gateway", ("sends live positions", "once per second"), SERVER)
+    card(66.7, 10.5, 17.3, 8.6, "Firebase", ("login, access rules,", "shared data, push"), OUTSIDE)
+    card(85.2, 10.5, 14.8, 8.6, "Mobile network", ("SMS, no mobile", "data needed"), OUTSIDE)
+    card(0, -3, 20.3, 7.6, "Arrival-time service", ("Python, LightGBM",), SERVER)
+    card(22.7, -3, 20.3, 7.6, "Map provider", ("road routes, map tiles",), OUTSIDE)
+    card(44.2, -3, 39.8, 7.6, "Other riders' phones", ("live positions, hazards, alerts",), PHONE)
+    card(85.2, -3, 14.8, 7.6, "SOS contacts", ("text with location",), OUTSIDE)
+
+    def ar(x, y0, y1, style="->"):
+        ax.annotate("", xy=(x, y1), xytext=(x, y0), arrowprops=dict(arrowstyle=style, lw=0.9, color=INK, shrinkA=0, shrinkB=0))
+    for x, s in ((11, "<->"), (33, "<->"), (54.8, "<->"), (75.3, "<->"), (92.6, "->")):
+        ar(x, 24.5, 19.1, s)
+    for x, s in ((10, "<->"), (33, "<->"), (54.8, "->"), (75.3, "->"), (92.6, "->")):
+        ar(x, 10.5, 4.6, s)
+    for x, s in ((12, "voice set-up, model updates"), (34, "HTTPS"), (55.8, "WebSocket"), (76.3, "synced when online"), (91.6, "")):
+        ax.text(x, 21.8, s, fontsize=6.9, ha="left", va="center", color=INK)
     save(fig, "architecture")
 
 
 def sos():
-    fig, ax = plt.subplots(figsize=(3.5, 2.25))
-    ax.set_xlim(0, 100); ax.set_ylim(0, 66); ax.axis("off")
-    box(ax, 0.5, 48, 29, 16, "Trigger", "hold button, or\ncrash countdown")
-    box(ax, 35.5, 48, 29, 16, "Save on phone", "OR-Set add,\nHLC stamp", "#eaf1fb")
-    box(ax, 70.5, 48, 29, 16, "SMS fallback", "rider's own\ncontacts")
-    box(ax, 35.5, 24, 29, 12, "Network?")
-    box(ax, 0.5, 21, 27, 17, "Queue", "retry on\nreconnect, restart", "#eaf1fb")
-    box(ax, 70.5, 21, 29, 17, "Firestore", "membership and\nsender checked")
-    box(ax, 70.5, 0.5, 29, 12.5, "Push to crew", "going / arrived")
-    arrow(ax, (29.5, 56), (35.5, 56), style="->"); arrow(ax, (64.5, 56), (70.5, 56), style="->")
-    arrow(ax, (50, 48), (50, 36), style="->")
-    arrow(ax, (35.5, 31.5), (27.5, 31.5), "no", 0, 2.6, style="->")
-    arrow(ax, (27.5, 27), (35.5, 27), style="->")
-    arrow(ax, (64.5, 30), (70.5, 30), "yes", 0, 2.6, style="->")
-    arrow(ax, (85, 21), (85, 13), style="->")
+    fig, ax = plt.subplots(figsize=(3.5, 2.5))
+    ax.set_xlim(0, 100); ax.set_ylim(0, 74); ax.axis("off")
+    box(ax, 0.5, 56, 29, 16, "Trigger", "hold button, or\ncrash countdown")
+    box(ax, 35.5, 56, 29, 16, "Save on phone", "CRDT store\n(OR-Set + HLC)", "#dfeafa")
+    box(ax, 70.5, 56, 29, 16, "SMS, always", "to the rider's\nown contacts")
+    box(ax, 35.5, 29, 29, 12, "Internet?")
+    box(ax, 0.5, 26.5, 27, 17, "Queue", "retry on\nreconnect, restart", "#dfeafa")
+    box(ax, 70.5, 26.5, 29, 17, "Firestore", "membership and\nsender checked")
+    box(ax, 70.5, 1, 29, 16, "Push to group", "riders reply\ngoing / arrived")
+    arrow(ax, (29.5, 64), (35.5, 64), style="->"); arrow(ax, (64.5, 64), (70.5, 64), style="->")
+    arrow(ax, (50, 56), (50, 41), style="->")
+    arrow(ax, (35.5, 37.5), (27.5, 37.5), "no", 0, 2.6, style="->")
+    arrow(ax, (27.5, 31.5), (35.5, 31.5), style="->")
+    arrow(ax, (64.5, 35), (70.5, 35), "yes", 0, 2.6, style="->")
+    arrow(ax, (85, 26.5), (85, 17), style="->")
     save(fig, "sos_flow")
 
 
 def screens():
-    files = (os.path.join(OUT, "screen_a_hazard.png"), os.path.join(SHOTS, "plan-route.png"),
-             os.path.join(SHOTS, "crash-countdown.png"), os.path.join(OUT, "screen_d_recap.png"))
-    fig, axes = plt.subplots(1, 4, figsize=(3.5, 1.95), gridspec_kw=dict(wspace=0.04))
-    for ax, f, lab in zip(axes, files, "abcd"):
+    files = (os.path.join(OUT, "screen_a_hazard.png"), os.path.join(SHOTS, "crash-countdown.png"),
+             os.path.join(SHOTS, "sos-offline-queued.png"), os.path.join(OUT, "screen_d_recap.png"))
+    names = ("(a) Hazard warning", "(b) Crash countdown", "(c) Alert saved offline", "(d) Ride recap")
+    fig, axes = plt.subplots(1, 4, figsize=(7.16, 3.3), gridspec_kw=dict(wspace=0.06))
+    for ax, f, lab in zip(axes, files, names):
         im = Image.open(f).convert("RGBA")
         bg = Image.new("RGB", im.size, "white"); bg.paste(im, (0, 0), im)
         w, h = bg.size
-        ax.imshow(bg.crop((int(w * .055), int(h * .025), int(w * .945), int(h * .925))).resize((430, 890)))
-        ax.set_title(f"({lab})", fontsize=8, y=-0.13); ax.axis("off")
+        if "sos-offline" in f:  # the sample contact's phone number is not needed in print
+            px = bg.load(); x0, y0, x1, y1 = NUMBER
+            bg.paste(px[x0 - 4, y0], (x0, y0, x1, y1))
+        ax.imshow(bg.crop((int(w * .055), int(h * .025), int(w * .945), int(h * .925))), interpolation="lanczos")
+        ax.set_title(lab, fontsize=8.5, y=-0.085); ax.axis("off")
     save(fig, "screens")
 
 

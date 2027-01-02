@@ -22,7 +22,7 @@ WeRide is a working group-ride safety app that brings live tracking, hazards, SO
 5. **Strong ETA model on real trips.** On 8,073 held-out Chicago trips, LightGBM reached 4.72 min MAE. That is 42% below the heuristic and 18% below a fitted linear model.
 6. **Learning that keeps trajectories on the phone.** Only clipped and noised weight changes are uploaded. Training error fell by 87% over 20 simulated rounds.
 7. **Hazard-aware route choice.** Live road routes are ranked by reported hazards, with up to three options for the rider.
-8. **Extensive testing.** 3,026 of 3,027 automated tests pass.
+8. **Extensive testing.** 3,027 of 3,028 automated tests pass.
 
 ## 2. Identity
 
@@ -449,11 +449,11 @@ Clean run on 2026-12-30 [R]:
 | App | 2,087 | 2,088 |
 | Tracking | 185 | 185 |
 | Hazards and SOS | 136 | 136 |
-| Federated learning and voice | 233 | 233 |
+| Federated learning and voice | 234 | 234 |
 | Routing client | 56 | 56 |
 | Routing server | 316 | 316 |
 | Go gateway | 13 | 13 |
-| **Total** | **3,026** | **3,027** |
+| **Total** | **3,027** | **3,028** |
 
 - The remaining test is an iOS settings check that needs updating for the QR camera permission.
 - The app type check passes.

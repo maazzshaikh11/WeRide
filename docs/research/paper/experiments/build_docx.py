@@ -11,6 +11,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 t = open(os.path.join(ROOT, "weride_icetti2027.tex"), encoding="utf8").read()
 keys = re.findall(r"\\bibitem\{([^}]+)\}", t)
 t = re.sub(r"~?\\cite\{([^}]+)\}", lambda m: (" " if m[0][0] == "~" else "") + ", ".join(f"[{keys.index(k.strip()) + 1}]" for k in m[1].split(",")), t)
+t = re.sub(r"\\begin\{figure\*\}(.*?)\\caption\{(.*?)\\end\{figure\*\}", r"\\begin{figure}\1\\caption{WIDE \2\\end{figure}", t, flags=re.S)
 labels, n = {}, {"figure": 0, "table": 0, "equation": 0}
 for m in re.finditer(r"\\begin\{(figure|table|equation)\}.*?\\label\{([^}]+)\}", t, re.S):
     n[m[1]] += 1
@@ -19,7 +20,7 @@ t = re.sub(r"\\ref\{([^}]+)\}", lambda m: labels[m[1]], t)
 def cap(m):
     lab = re.search(r"\\label\{([^}]+)\}", m[0])[1]
     pre = f"TABLE {labels[lab]}. " if m[1] == "table" else f"Fig. {labels[lab]}. "
-    return m[0].replace("\\caption{", "\\caption{" + pre)
+    return m[0].replace("\\caption{", "\\caption{" + pre).replace(pre + "WIDE ", "WIDE" + pre)
 t = re.sub(r"\\begin\{(figure|table)\}.*?\\end\{\1\}", cap, t, flags=re.S)
 def eq(m):
     lab = re.search(r"\\label\{([^}]+)\}", m[0])[1]
@@ -73,8 +74,9 @@ for name, z in (("Normal", 10), ("Body Text", 10), ("First Paragraph", 10), ("Co
     doc.styles[name].font.size = Pt(z)
 z = doc.styles.element.find(".//" + qn("w:docDefaults")).find(".//" + qn("w:sz"))
 if z is not None: z.set(qn("w:val"), "20")
-last = None
+last, wide = None, []
 for p in doc.paragraphs:
+    if p.text.startswith("WIDE"): strip(p, "WIDE"); wide.append(p)
     x, st = p.text, p.style.name
     size, kw = 10, {}
     if x.startswith("TITLE"): strip(p, "TITLE"); fmt(p, AL.CENTER, 0, 10); size = 24
@@ -129,5 +131,15 @@ def cols(x, k):
     y = OxmlElement("w:type"); y.set(qn("w:val"), "continuous"); x.insert(0, y)
 one = copy.deepcopy(sp); cols(one, 1); cols(sp, 2)
 last._element.get_or_add_pPr().append(one); last.paragraph_format.space_after = Pt(14)
+def sect(p, k):
+    x = copy.deepcopy(sp); cols(x, k); p._element.get_or_add_pPr().append(x)
+for c in wide:  # full-width figure: two columns end, one column holds picture and caption, two columns resume
+    pic = c._p.getprevious()
+    while not pic.findall(".//" + qn("w:drawing")): pic = pic.getprevious()
+    for e in pic.iter(qn("wp:extent"), qn("a:ext")):
+        if e.get("cx"): h = int(int(e.get("cy")) * Mm(170) / int(e.get("cx"))); e.set("cx", str(int(Mm(170)))); e.set("cy", str(h))
+    brk = copy.deepcopy(c._p)
+    for e in list(brk): brk.remove(e)
+    pic.addprevious(brk); sect(type(c)(brk, c._parent), 2); sect(c, 1)
 doc.core_properties.title = "WeRide research paper"; doc.core_properties.author = ""
 doc.save(os.path.join(ROOT, "weride_icetti2027.docx"))
